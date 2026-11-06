@@ -1,0 +1,29 @@
+from typing import Protocol
+
+from relay_engine.domain.errors import SendError, SendErrorCategory
+from relay_engine.domain.models import DeliveryIntent, InboundMessage, JsonValue, SendResult
+from relay_engine.domain.repository import BatchCommit, ClaimQuery, DeliveryClaim
+
+
+class InboxRepository[DedupPolicy](Protocol):
+    async def get_checkpoint(self, source_id: str) -> JsonValue: ...
+
+    async def commit_batch(self, commit: BatchCommit[DedupPolicy]) -> int: ...
+
+    async def list_due_events(self, now_ms: int, limit: int) -> tuple[InboundMessage, ...]: ...
+
+    async def complete_routing(
+        self, event_id: str, intents: tuple[DeliveryIntent, ...]
+    ) -> None: ...
+
+    async def fail_routing(self, event_id: str, category: SendErrorCategory) -> None: ...
+
+
+class DeliveryRepository(Protocol):
+    async def claim_due(self, query: ClaimQuery) -> tuple[DeliveryClaim, ...]: ...
+
+    async def finish_success(self, claim: DeliveryClaim, result: SendResult) -> bool: ...
+
+    async def finish_failure(self, claim: DeliveryClaim, error: SendError) -> bool: ...
+
+    async def recover_expired_claims(self, now_ms: int) -> int: ...
