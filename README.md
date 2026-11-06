@@ -1,12 +1,14 @@
 # relay-engine
 
 Python >=3.12 的消息转发引擎，架构基线为单进程 `asyncio` + SQLite。
-当前实现 Phase 0 工程骨架及 Phase 1 公共契约、插件 Schema/发现和配置检查；不提供采集、路由、发送或持久化业务。
+当前完成至 Phase 2：工程骨架、公共契约、插件 Schema/发现、配置检查，以及 SQLite Durable Inbox。
+已支持事务入站、去重、checkpoint、到期事件扫描、路由快照持久化和在线备份；尚无实际采集、路由或发送。
 实施依据为 `python_message_relay_engine_design.md`，不以占位行为冒充已实现能力。
 
 ## Current Commands
 
-No installation is needed to exercise the scaffold from the repository root:
+With the declared dependencies already provisioned, run from the repository root
+without installing or resolving anything:
 
 ```bash
 PYTHONPATH=src python3 -m relay_engine --help
@@ -26,7 +28,8 @@ database. Missing required arguments and unknown commands exit with status 2.
 The example requires the four environment variable names listed in `.env.example`
 to exist; their contents are never included in the snapshot or command output.
 `run` starts an empty `asyncio` runtime and immediately exits with status 0;
-it does not consume configuration in Phase 1.
+it still doesn't consume configuration or open SQLite in Phase 2. Storage is
+available through the Python API, not through a running relay or database CLI.
 
 After the project has been installed in the verified development environment,
 the console script exposes the same entrypoint:
@@ -36,6 +39,32 @@ relayctl --help
 relayctl config check -c configs/relay.example.yaml
 relayctl run
 ```
+
+## Durable Inbox API
+
+Phase 2 的持久化能力通过显式 API 提供，尚未接入 Runtime，也未建立生产数据库。
+完整可运行示例见 [Phase 2 存储决策](docs/decisions/phase-2-durable-inbox.md#public-api-example)，
+使用临时数据库验证重复提交、重开恢复和备份恢复，不访问网络或读取密钥。
+
+Use `async with open_inbox(SqliteSettings(Path(...))) as repo`, persist
+`parsed.snapshot`, then pass a `BatchCommit[DedupPolicy]` with `ExternalIdDedup()`
+to `commit_batch`. The additive `DurableInboxRepository` port also exposes
+`get_checkpoint`, `list_due_events(now_ms, limit)` with `1 <= limit <= 1000`,
+`load_snapshot`, and `backup(destination: Path)`. No SQLite connection crosses
+the public port. The original `InboxRepository` retains future Phase 3 routing
+ports; this adapter doesn't implement them.
+
+`ExternalIdDedup` uses NFC normalization and whitespace trimming, preserves case,
+and scopes uniqueness by `source_id`. `ContentWindowDedup` instead hashes only
+canonical content into fixed receipt-time buckets. 它是弱去重：同桶内真实相同事件会
+合并，跨桶重传会重复，不能承诺强幂等。取消已排队的 `COMMIT` 也可能已经提交，恢复时
+须读取持久化 checkpoint 并按去重契约安全重放，不能把取消等同于回滚。
+
+SQLite uses serialized same-connection reads/writes, `BEGIN IMMEDIATE`,
+`foreign_keys=ON`, `busy_timeout` (default 5000 ms), and `WAL + FULL`.
+Migration `0001` is versioned and never resets existing data. Use a reliable
+local persistent volume with supported WAL locking. Call `backup(Path(...))`
+for SQLite Online Backup; never copy a live `.db` file on its own.
 
 ## Tests And Checks
 
@@ -85,10 +114,14 @@ The AST guard reports the importing module, line, and forbidden dependency.
 Dynamic imports, service locators, and indirect I/O require code review; the guard
 is not a sandbox. Empty package initializers must not re-export implementations.
 
-SQLite 将在后续阶段成为持久化事实来源；内存信号不得替代持久化任务。
-Phase 1 定义公共模型/契约、Schema-only 内置插件描述和可信 Entry Point 发现，
-不实现 Repository adapter、路由器、Sources、Clients 或数据库迁移。密钥、完整
-webhook URL 和消息 payload 不得进入日志。插件导入不是安全沙箱，必须仅安装可信代码。
+SQLite 已作为 Durable Inbox 的持久化事实来源；内存信号不得替代持久化任务。
+`RoutingSnapshot` 定义在 `domain/inbox.py`，配置解析与 Repository 共用该值对象。
+快照按去敏路由投影生成 canonical SHA-256，持久化时验证内容与哈希，数据库 trigger
+禁止 `UPDATE`。实际凭证值不进入快照；管理员仍须保证路由字面量不含密钥。
+
+内置 Source/Processor/Client 仍是 Schema-only 描述。初始 migration 包含后续阶段所需
+表结构，不代表已有 router、fan-out、delivery、DLQ CLI、polling、scheduler 或 retention。
+密钥、完整 webhook URL 和消息 payload 不得进入日志。插件导入不是安全沙箱，必须仅安装可信代码。
 
 ## Dependency Resolution
 
@@ -112,20 +145,24 @@ build-backend = "setuptools.build_meta"
 
 [project]
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7"]
+dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "aiosqlite>=0.22.1,<0.23"]
 
 [dependency-groups]
 dev = ["pytest", "ruff", "mypy", "types-PyYAML"]
 ```
 
 Phase 1 adds PyYAML for safe configuration loading and types-PyYAML for checks.
+Phase 2 adds `aiosqlite>=0.22.1,<0.23`; the user has already provisioned 0.22.1,
+which is recorded in the current lockfile.
 Tool and build-backend requirements remain unconstrained in the manifest; resolved
 versions are recorded in `pylock.toml`. `argparse` replaces the optional Typer
-dependency. Add `httpx`, `websockets`, `aiosqlite`, `APScheduler>=3.11,<4`,
+dependency. Add `httpx`, `websockets`, `APScheduler>=3.11,<4`,
 and Apprise with their owning implementation phases after compatibility
 verification and a corresponding lock refresh.
 
 The lock step resolved the current requirements and their transitive
 dependencies without installing them. The project and development tools were
-already manually provisioned for local checks. Local scaffold checks were run
-on Python 3.14.7; Python 3.12 has not been run.
+already manually provisioned for local checks. Phase 2 verification is limited
+to the current Python 3.14/Linux environment; see the attributed verification
+record in the Phase 2 decision. Python 3.12 has not been run, and passing local
+checks doesn't approve future phases or a production rollout.
