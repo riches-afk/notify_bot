@@ -1,7 +1,7 @@
 # relay-engine
 
 Python >=3.12 的消息转发引擎，架构基线为单进程 `asyncio` + SQLite。
-当前仅实现 Phase 0 工程骨架，不提供采集、路由、发送或持久化业务。
+当前实现 Phase 0 工程骨架及 Phase 1 公共契约、插件 Schema/发现和配置检查；不提供采集、路由、发送或持久化业务。
 实施依据为 `python_message_relay_engine_design.md`，不以占位行为冒充已实现能力。
 
 ## Current Commands
@@ -11,24 +11,29 @@ No installation is needed to exercise the scaffold from the repository root:
 ```bash
 PYTHONPATH=src python3 -m relay_engine --help
 PYTHONPATH=src python3 -m relay_engine config check --help
-PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.yaml
+MARKET_API_AUTH=placeholder STREAM_AUTH=placeholder \
+TELEGRAM_APPRISE_URL=placeholder FEISHU_APPRISE_URL=placeholder \
+PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yaml
 PYTHONPATH=src python3 -m relay_engine run
 ```
 
-`config check -c PATH` / `config check --config PATH` exits with status 1 and
-an explicit not-implemented error. It does not open the file, validate YAML,
-resolve secrets, discover plugins, perform network I/O, or write a database.
-The example path is only a CLI argument; no example config exists yet.
-Missing required arguments and unknown commands exit with status 2.
+`config check -c PATH` / `config check --config PATH` securely loads YAML,
+rejects duplicate keys and unknown fields, validates built-in plugin schemas,
+references, secret environment names and routing snapshots. It may import
+trusted local plugin Entry Points to inspect schema metadata; it does not call
+factories, read secret values into snapshots, perform network I/O or write a
+database. Missing required arguments and unknown commands exit with status 2.
+The example requires the four environment variable names listed in `.env.example`
+to exist; their contents are never included in the snapshot or command output.
 `run` starts an empty `asyncio` runtime and immediately exits with status 0;
-it does not accept or consume configuration in Phase 0.
+it does not consume configuration in Phase 1.
 
 After the project has been installed in the verified development environment,
 the console script exposes the same entrypoint:
 
 ```bash
 relayctl --help
-relayctl config check -c configs/relay.yaml
+relayctl config check -c configs/relay.example.yaml
 relayctl run
 ```
 
@@ -81,10 +86,18 @@ Dynamic imports, service locators, and indirect I/O require code review; the gua
 is not a sandbox. Empty package initializers must not re-export implementations.
 
 SQLite 将在后续阶段成为持久化事实来源；内存信号不得替代持久化任务。
-配置、公共模型、插件发现、Repository、路由器、Sources、Clients、数据库迁移与
-部署文件均不属于当前实现。密钥、完整 webhook URL 和消息 payload 不得进入日志。
+Phase 1 定义公共模型/契约、Schema-only 内置插件描述和可信 Entry Point 发现，
+不实现 Repository adapter、路由器、Sources、Clients 或数据库迁移。密钥、完整
+webhook URL 和消息 payload 不得进入日志。插件导入不是安全沙箱，必须仅安装可信代码。
 
 ## Dependency Resolution
+
+All third-party repositories belong under `extra/`: the user clones them
+from GitHub and manually installs dependencies from those local clones.
+Agents must not clone repositories or install libraries, including via `pip install`.
+`extra/` holds local upstream checkouts and is excluded from phase commits.
+Report newly required phase dependencies; verify availability, versions, APIs
+and compatibility after the user provisions them.
 
 `pylock.toml` records the dependency resolution performed with `pip 26.2.2`
 on Python 3.14/Linux. It is intentionally scoped to that interpreter and
@@ -99,16 +112,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2,<3"]
+dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7"]
 
 [dependency-groups]
-dev = ["pytest", "ruff", "mypy"]
+dev = ["pytest", "ruff", "mypy", "types-PyYAML"]
 ```
 
-Only the design's bounded core dependency is declared in Phase 0. Tool and
-build-backend requirements remain unconstrained in the manifest; resolved
+Phase 1 adds PyYAML for safe configuration loading and types-PyYAML for checks.
+Tool and build-backend requirements remain unconstrained in the manifest; resolved
 versions are recorded in `pylock.toml`. `argparse` replaces the optional Typer
-dependency. Add PyYAML, httpx, websockets, aiosqlite, `APScheduler>=3.11,<4`,
+dependency. Add `httpx`, `websockets`, `aiosqlite`, `APScheduler>=3.11,<4`,
 and Apprise with their owning implementation phases after compatibility
 verification and a corresponding lock refresh.
 
