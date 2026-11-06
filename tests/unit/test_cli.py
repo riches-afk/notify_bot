@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -40,14 +41,14 @@ class CliTests(TestCase):
         self.assertIn("-c", result.stdout)
         self.assertIn("--config", result.stdout)
 
-    def test_fails_explicitly_when_config_check_is_requested(self) -> None:
-        """Given a path; When requesting unimplemented validation; Then fail explicitly."""
+    def test_fails_explicitly_when_config_file_is_missing(self) -> None:
+        """Given a missing path; When requesting validation; Then fail safely."""
         arguments = ("config", "check", "-c", "not-created.yaml")
 
         result = self.invoke(arguments)
 
         self.assertEqual(result.returncode, 1)
-        self.assertIn("not implemented", result.stderr.lower())
+        self.assertIn("config", result.stderr.lower())
         self.assertEqual(result.stdout, "")
 
     def test_rejects_request_when_config_path_is_missing(self) -> None:
@@ -59,16 +60,26 @@ class CliTests(TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("-c", result.stderr)
 
-    def test_skips_config_io_when_path_is_a_directory(self) -> None:
-        """Given a directory path; When checking config; Then fail only as unimplemented."""
+    def test_rejects_config_when_path_is_a_directory(self) -> None:
+        """Given a directory path; When checking config; Then fail without a traceback."""
         with TemporaryDirectory() as directory:
             arguments = ("config", "check", "--config", directory)
 
             result = self.invoke(arguments)
 
             self.assertEqual(result.returncode, 1)
-            self.assertIn("not implemented", result.stderr.lower())
+            self.assertIn("config", result.stderr.lower())
             self.assertNotIn("Traceback", result.stderr)
+
+    def test_validates_example_when_required_environment_is_present(self) -> None:
+        """Given a complete example; When checking the real CLI; Then exit successfully."""
+        from tests.unit.config_fixture import ENVIRONMENT
+
+        with patch.dict(os.environ, ENVIRONMENT):
+            result = self.invoke(("config", "check", "-c", "configs/relay.example.yaml"))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("valid", result.stdout)
 
     def test_exits_cleanly_when_empty_runtime_runs(self) -> None:
         """Given no configured work; When starting the empty runtime; Then exit silently."""
