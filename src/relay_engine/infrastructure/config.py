@@ -10,6 +10,7 @@ import yaml
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from relay_engine.domain.errors import ConfigurationError
+from relay_engine.domain.inbox import RoutingSnapshot
 from relay_engine.infrastructure.config_schema import (
     RelayConfig,
     SourceConfig,
@@ -29,12 +30,6 @@ from relay_engine.infrastructure.secrets import SecretResolver
 from relay_engine.infrastructure.yaml_loader import YamlDocument, load_yaml
 
 LEASE_MARGIN_SECONDS: Final = 5
-
-
-@dataclass(frozen=True, slots=True)
-class RoutingSnapshot:
-    config_hash: str
-    rules_json: str
 
 
 @dataclass(frozen=True, slots=True)
