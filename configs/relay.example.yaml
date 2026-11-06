@@ -1,0 +1,115 @@
+schema_version: 1
+engine:
+  timezone: UTC
+  shutdown_grace_seconds: 30
+  max_event_bytes: 262144
+  max_batch_events: 100
+  log_level: INFO
+
+storage:
+  sqlite_path: ./data/relay.db
+  busy_timeout_ms: 5000
+  retention_days: 30
+
+workers:
+  routing_concurrency: 1
+  routing_scan_interval_seconds: 1
+  dispatch_concurrency: 4
+  dispatch_scan_interval_seconds: 1
+  delivery_lease_seconds: 120
+  backlog_soft_limit: 10000
+  backlog_hard_limit: 50000
+
+retry:
+  routing_max_attempts: 3
+  delivery_max_attempts: 6
+  base_delay_seconds: 2
+  max_delay_seconds: 3600
+
+sources:
+  - id: market_http
+    plugin: http_json_poll
+    enabled: true
+    interval_seconds: 60
+    timeout_seconds: 15
+    dedup:
+      mode: external_id
+    options:
+      url: https://api.example.org/events
+      method: GET
+      headers:
+        Authorization: "${ENV:MARKET_API_AUTH}"
+      items_path: data.items
+      external_id_path: id
+      occurred_at_path: created_at
+      content_path: payload
+      content_kind: json
+      cursor_query_param: after
+      next_checkpoint_path: data.next_cursor
+
+  - id: live_stream
+    plugin: ws_json
+    enabled: true
+    dedup:
+      mode: external_id
+    options:
+      url: wss://stream.example.org/events
+      headers:
+        Authorization: "${ENV:STREAM_AUTH}"
+      subscription_json:
+        action: subscribe
+        channels: [trades]
+      external_id_path: event_id
+      content_path: data
+      content_kind: json
+      heartbeat_seconds: 25
+      reconnect_max_seconds: 60
+      resume_supported: false
+
+clients:
+  - id: notifications
+    plugin: apprise
+    enabled: true
+    options:
+      timeout_seconds: 15
+      internal_retries: 0
+      max_concurrency: 2
+
+targets:
+  - id: telegram_alerts
+    client_id: notifications
+    destination:
+      url_env: TELEGRAM_APPRISE_URL
+  - id: feishu_alerts
+    client_id: notifications
+    destination:
+      url_env: FEISHU_APPRISE_URL
+
+routes:
+  - id: market_notices
+    enabled: true
+    source_ids: [market_http]
+    when:
+      content_kind: json
+      json_field:
+        path: type
+        operator: in
+        values: [alert, critical]
+    processors:
+      - plugin: json_to_text
+        options:
+          template: "事件: {type} | 标题: {title}"
+          missing_field: reject
+    target_ids: [telegram_alerts, feishu_alerts]
+
+  - id: live_stream_telegram
+    enabled: true
+    source_ids: [live_stream]
+    when:
+      content_kind: json
+    processors:
+      - plugin: json_to_text
+        options:
+          template: "交易事件: {symbol} | {price}"
+          missing_field: reject
+    target_ids: [telegram_alerts]
