@@ -1,17 +1,27 @@
+from pathlib import Path
 from typing import Protocol
 
 from relay_engine.domain.errors import SendError, SendErrorCategory
+from relay_engine.domain.inbox import RoutingSnapshot
 from relay_engine.domain.models import DeliveryIntent, InboundMessage, JsonValue, SendResult
 from relay_engine.domain.repository import BatchCommit, ClaimQuery, DeliveryClaim
 
 
-class InboxRepository[DedupPolicy](Protocol):
+class DurableInboxRepository[DedupPolicy](Protocol):
     async def get_checkpoint(self, source_id: str) -> JsonValue: ...
 
     async def commit_batch(self, commit: BatchCommit[DedupPolicy]) -> int: ...
 
     async def list_due_events(self, now_ms: int, limit: int) -> tuple[InboundMessage, ...]: ...
 
+    async def persist_snapshot(self, snapshot: RoutingSnapshot) -> None: ...
+
+    async def load_snapshot(self, config_hash: str) -> RoutingSnapshot | None: ...
+
+    async def backup(self, destination: Path) -> None: ...
+
+
+class InboxRepository[DedupPolicy](DurableInboxRepository[DedupPolicy], Protocol):
     async def complete_routing(
         self, event_id: str, intents: tuple[DeliveryIntent, ...]
     ) -> None: ...
