@@ -11,7 +11,7 @@ class ConfigurationError(Exception):
         return f"invalid configuration at {self.path}: {self.reason}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class ValueConstraintError(ValueError):
     reason: str
 
