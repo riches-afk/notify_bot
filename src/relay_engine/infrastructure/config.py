@@ -15,6 +15,7 @@ from relay_engine.infrastructure.config_schema import (
     RelayConfig,
     SourceConfig,
 )
+from relay_engine.infrastructure.delivery_config import validate_delivery_limits
 from relay_engine.infrastructure.plugin_schemas import (
     HttpOptions,
     WebSocketOptions,
@@ -59,6 +60,7 @@ def parse_configuration(
     resolver = SecretResolver(environment)
     config = _normalize_plugins(config, registry, resolver)
     _validate_references(config)
+    validate_delivery_limits(config)
     validate_route_capabilities(config, registry)
     _validate_secret_references(config, resolver)
     _validate_lease(config)

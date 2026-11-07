@@ -1,5 +1,5 @@
 import re
-from typing import Final, Literal, assert_never
+from typing import Annotated, Final, Literal, assert_never
 
 from pydantic import (
     BaseModel,
@@ -36,12 +36,21 @@ class StorageConfig(StrictModel):
     retention_days: int = Field(default=30, gt=0)
 
 
+class TargetLimitConfig(StrictModel):
+    max_concurrency: int = Field(default=1, gt=0)
+    rate_per_second: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
 class WorkerConfig(StrictModel):
     routing_concurrency: Literal[1] = 1
     routing_scan_interval_seconds: int = Field(default=1, gt=0)
     dispatch_concurrency: int = Field(default=4, gt=0)
     dispatch_scan_interval_seconds: int = Field(default=1, gt=0)
     delivery_lease_seconds: int = Field(default=120, gt=0)
+    delivery_client_rate_limits: dict[str, Annotated[float, Field(gt=0, allow_inf_nan=False)]] = (
+        Field(default_factory=dict)
+    )
+    delivery_target_limits: dict[str, TargetLimitConfig] = Field(default_factory=dict)
     backlog_soft_limit: int = Field(default=10_000, gt=0)
     backlog_hard_limit: int = Field(default=50_000, gt=0)
 

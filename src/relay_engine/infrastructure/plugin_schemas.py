@@ -8,6 +8,7 @@ from pydantic import (
     model_validator,
 )
 
+from relay_engine.domain.client_options import AppriseOptions as AppriseOptions
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.processor_options import CompactOptions as CompactOptions
 from relay_engine.domain.processor_options import JsonFieldOptions as JsonFieldOptions
@@ -92,12 +93,6 @@ class WebSocketOptions(StrictModel):
     def reject_subscription_secret_references(cls, value: JsonValue) -> JsonValue:
         _reject_env_markers(value)
         return value
-
-
-class AppriseOptions(StrictModel):
-    timeout_seconds: int = Field(default=15, gt=0)
-    internal_retries: Literal[0] = 0
-    max_concurrency: int = Field(default=2, gt=0)
 
 
 def _secure_url(value: str, scheme: str) -> str:
