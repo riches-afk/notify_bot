@@ -1,0 +1,9 @@
+from relay_engine.clients.apprise_api import NotifyBase
+
+class NotifyJSON(NotifyBase): ...
+class RequestException(OSError): ...
+
+class Response:
+    status_code: int
+
+def transport_request(method: str, url: str, *, timeout: float) -> Response: ...
