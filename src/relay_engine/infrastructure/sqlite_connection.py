@@ -28,6 +28,40 @@ class SqliteSettings:
             raise ValueConstraintError("batch size limit is outside supported bounds")
 
 
+class _OwnedConnection(aiosqlite.Connection):
+    def __init__(self, database: str | Path, *, uri: bool = False) -> None:
+        def connector() -> sqlite3.Connection:
+            return sqlite3.connect(str(database), uri=uri, isolation_level=None)
+
+        super().__init__(connector, iter_chunk_size=64)
+        self._stop_requested = False
+        self._stop_ack: asyncio.Future[object] | None = None
+
+    async def __aenter__(self) -> aiosqlite.Connection:
+        try:
+            return await super().__aenter__()
+        except sqlite3.Error:
+            await self.wait_stopped()
+            raise
+
+    def stop(self) -> asyncio.Future[object] | None:
+        if not self._stop_requested:
+            self._stop_requested = True
+            self._stop_ack = super().stop()
+        return self._stop_ack
+
+    async def wait_stopped(self) -> None:
+        if self._stop_ack is not None:
+            await self._stop_ack
+
+
+async def _close_connection(connection: _OwnedConnection) -> None:
+    try:
+        await connection.close()
+    finally:
+        await connection.wait_stopped()
+
+
 def _category(error: sqlite3.Error) -> StorageErrorCategory:
     code = getattr(error, "sqlite_errorcode", 0) & 0xFF
     match code:
@@ -61,10 +95,11 @@ def _storage_errors() -> Iterator[None]:
 async def _drain[T](operation: Coroutine[None, None, T]) -> T:
     """Wait through repeated cancellation so queued SQLite cleanup finishes before unlock."""
     task = asyncio.create_task(operation)
+    collector = asyncio.gather(task, return_exceptions=True)
     cancelled = False
-    while not task.done():
+    while not collector.done():
         try:
-            await asyncio.shield(task)
+            await asyncio.shield(collector)
         except asyncio.CancelledError:
             cancelled = True
     result = task.result()
@@ -75,7 +110,7 @@ async def _drain[T](operation: Coroutine[None, None, T]) -> T:
 
 @asynccontextmanager
 async def _open_connection(settings: SqliteSettings) -> AsyncIterator[aiosqlite.Connection]:
-    connection = aiosqlite.connect(settings.database, isolation_level=None)
+    connection = _OwnedConnection(settings.database)
     try:
         with _storage_errors():
             await _drain(connection.__aenter__())
@@ -92,4 +127,4 @@ async def _open_connection(settings: SqliteSettings) -> AsyncIterator[aiosqlite.
         yield connection
     finally:
         with _storage_errors():
-            await _drain(connection.close())
+            await _drain(_close_connection(connection))
