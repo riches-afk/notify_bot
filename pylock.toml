@@ -24,6 +24,17 @@ url = "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8
 sha256 = "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0"
 
 [[packages]]
+name = "apprise"
+version = "2.1.0"
+
+[[packages.wheels]]
+name = "apprise-2.1.0-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/1f/8a/61c171d579df71583a76ac86d38814bce0aa615099d09a72888f36ff0c92/apprise-2.1.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "f743f4bc81dc5a68bddab53d420071b45541630dfea8c907a5e8b2b38555c681"
+
+[[packages]]
 name = "ast-serialize"
 version = "0.13.1"
 
@@ -33,6 +44,50 @@ url = "https://files.pythonhosted.org/packages/c5/fa/da311559dd3dae9af5825cf2166
 
 [packages.wheels.hashes]
 sha256 = "9f99786e0d62082a5b121b3437f3167562133711df22128de1e9886f57f0b226"
+
+[[packages]]
+name = "certifi"
+version = "2026.2.25"
+
+[[packages.wheels]]
+name = "certifi-2026.2.25-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/9a/3c/c17fb3ca2d9c3acff52e30b309f538586f9f5b9c9cf454f3845fc9af4881/certifi-2026.2.25-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "027692e4402ad994f1c42e52a4997a9763c646b73e4096e4d5d6db8af1d6f0fa"
+
+[[packages]]
+name = "charset-normalizer"
+version = "3.4.7"
+
+[[packages.wheels]]
+name = "charset_normalizer-3.4.7-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/47/5c/032c2d5a07fe4d4855fea851209cca2b6f03ebeb6d4e3afdb3358386a684/charset_normalizer-3.4.7-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+
+[packages.wheels.hashes]
+sha256 = "bd6c2a1c7573c64738d716488d2cdd3c00e340e4835707d8fdb8dc1a66ef164e"
+
+[[packages]]
+name = "click"
+version = "8.5.1"
+
+[[packages.wheels]]
+name = "click-8.5.1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37"
+
+[[packages]]
+name = "idna"
+version = "3.11"
+
+[[packages.wheels]]
+name = "idna-3.11-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/0e/61/66938bbb5fc52dbdf84594873d5b51fb1f7c7794e9c0f5bd885f30bc507b/idna-3.11-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "771a87f49d9defaf64091e6e6fe9c18d4833f140bd19464795bc32d966ca37ea"
 
 [[packages]]
 name = "iniconfig"
@@ -57,6 +112,17 @@ url = "https://files.pythonhosted.org/packages/50/07/79007d2165f649ea93e08c0962d
 sha256 = "ca8052401c55d7511dda6760719fda7618067e83535d7d0010096d216c34b667"
 
 [[packages]]
+name = "markdown"
+version = "3.11.3"
+
+[[packages.wheels]]
+name = "markdown-3.11.3-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/81/6f/1fa8970e960e5c832874399e6efa564870ade8206d57fef5d5e296b834f5/markdown-3.11.3-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "e1a31a112232504d753e5c01bb8c2de90d3f0ba986b063e10770cf7695b09e73"
+
+[[packages]]
 name = "mypy"
 version = "2.4.1"
 
@@ -77,6 +143,17 @@ url = "https://files.pythonhosted.org/packages/b5/99/7b1adac7e97ce7bbda34792dc6e
 
 [packages.wheels.hashes]
 sha256 = "993e7a20aa5671eb41a7132cf555af30062da99729601601b9a8382b11cae768"
+
+[[packages]]
+name = "oauthlib"
+version = "4.0.1"
+
+[[packages.wheels]]
+name = "oauthlib-4.0.1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/df/ef/3b8adde1b32a6f540758bff734d3442c621734c83708e5f02b0ba2f43b84/oauthlib-4.0.1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "498a298876e996301950a5b053d12c31628bb7b895db03666430c69ce182eb61"
 
 [[packages]]
 name = "packaging"
@@ -174,6 +251,28 @@ path = "."
 editable = true
 
 [[packages]]
+name = "requests"
+version = "2.33.1"
+
+[[packages.wheels]]
+name = "requests-2.33.1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/d7/8e/7540e8a2036f79a125c1d2ebadf69ed7901608859186c856fa0388ef4197/requests-2.33.1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "4e6d1ef462f3626a1f0a0a9c42dd93c63bad33f9f1c1937509b8c5c8718ab56a"
+
+[[packages]]
+name = "requests-oauthlib"
+version = "2.0.0"
+
+[[packages.wheels]]
+name = "requests_oauthlib-2.0.0-py2.py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/3b/5d/63d4ae3b9daea098d5d6f5da83984853c1bbacd5dc826764b249fe119d24/requests_oauthlib-2.0.0-py2.py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "7dd8a5c40426b779b0868c404bdef9768deccf22749cde15852df527e6269b36"
+
+[[packages]]
 name = "ruff"
 version = "0.17.4"
 
@@ -216,3 +315,14 @@ url = "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8
 
 [packages.wheels.hashes]
 sha256 = "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39"
+
+[[packages]]
+name = "urllib3"
+version = "2.6.3"
+
+[[packages.wheels]]
+name = "urllib3-2.6.3-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/39/08/aaaad47bc4e9dc8c725e68f9d04865dbcb2052843ff09c97b08904852d84/urllib3-2.6.3-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "bf272323e553dfb2e87d9bfd225ca7b0f467b919d7bbd355436d3fd37cb0acd4"
