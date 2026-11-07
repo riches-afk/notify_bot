@@ -178,7 +178,7 @@ def _factory_adapter[OptionsT: BaseModel, AdapterT: PluginAdapter](
     return create
 
 
-def builtin_registry() -> Registry:
+def builtin_registry(*, include_processor_schemas: bool = True) -> Registry:
     registry = Registry()
     text_json: frozenset[ContentKind] = frozenset({"text", "json"})
     text_only: frozenset[ContentKind] = frozenset({"text"})
@@ -225,6 +225,8 @@ def builtin_registry() -> Registry:
         ("clients", "apprise", AppriseOptions, ClientPluginCapabilities(text_json)),
     )
     for group, name, schema, capabilities in schemas:
+        if group == "processors" and not include_processor_schemas:
+            continue
         registry.register_schema(
             SchemaDescriptor(
                 PluginLocation(group, name),
