@@ -1,10 +1,11 @@
 from pathlib import Path
 from typing import Protocol
 
-from relay_engine.domain.errors import SendError, SendErrorCategory
+from relay_engine.domain.errors import SendError
 from relay_engine.domain.inbox import RoutingSnapshot
 from relay_engine.domain.models import DeliveryIntent, InboundMessage, JsonValue, SendResult
 from relay_engine.domain.repository import BatchCommit, ClaimQuery, DeliveryClaim
+from relay_engine.domain.routing_errors import RoutingFailure
 
 
 class DurableInboxRepository[DedupPolicy](Protocol):
@@ -26,7 +27,9 @@ class InboxRepository[DedupPolicy](DurableInboxRepository[DedupPolicy], Protocol
         self, event_id: str, intents: tuple[DeliveryIntent, ...]
     ) -> None: ...
 
-    async def fail_routing(self, event_id: str, category: SendErrorCategory) -> None: ...
+    async def fail_routing(self, event_id: str, failure: RoutingFailure) -> None: ...
+
+    async def read_snapshot_for_routing(self, config_hash: str) -> RoutingSnapshot | None: ...
 
 
 class DeliveryRepository(Protocol):

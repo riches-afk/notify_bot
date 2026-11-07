@@ -1,8 +1,9 @@
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from relay_engine.domain.models import Content, DeliveryIntent, InboundMessage
 
 
+@runtime_checkable
 class Processor(Protocol):
     async def process(self, message: InboundMessage) -> Content | None: ...
 
