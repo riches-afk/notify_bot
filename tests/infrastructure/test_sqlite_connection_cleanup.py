@@ -17,6 +17,7 @@ from relay_engine.infrastructure.sqlite_connection import (
     _open_connection,
     _OwnedConnection,
 )
+from relay_engine.infrastructure.sqlite_dlq import open_dlq_admin, open_dlq_reader
 
 
 async def _callbacks() -> None:
@@ -88,9 +89,25 @@ class SqliteConnectionCleanupTests(IsolatedAsyncioTestCase):
         """Given a held stop ack; When writable connect fails; Then wait before safe failure."""
         await self._assert_failed_open(_open_connection)
 
+    async def test_waits_for_first_stop_when_reader_connect_fails(self) -> None:
+        """Given a held stop ack; When read-only connect fails; Then wait before safe failure."""
+        await self._assert_failed_open(open_dlq_reader)
+
+    async def test_waits_for_first_stop_when_admin_connect_fails(self) -> None:
+        """Given a held stop ack; When admin connect fails; Then wait before safe failure."""
+        await self._assert_failed_open(open_dlq_admin)
+
     async def test_keeps_connect_error_when_writable_cleanup_is_cancelled_twice(self) -> None:
         """Given failed writable connect; When cancelled twice; Then drain and retain I/O error."""
         await self._assert_failed_open(_open_connection, cancel=True)
+
+    async def test_keeps_connect_error_when_reader_cleanup_is_cancelled_twice(self) -> None:
+        """Given failed reader connect; When cancelled twice; Then drain and retain I/O error."""
+        await self._assert_failed_open(open_dlq_reader, cancel=True)
+
+    async def test_keeps_connect_error_when_admin_cleanup_is_cancelled_twice(self) -> None:
+        """Given failed admin connect; When cancelled twice; Then drain and retain I/O error."""
+        await self._assert_failed_open(open_dlq_admin, cancel=True)
 
     async def test_stops_once_when_first_acknowledgement_is_none(self) -> None:
         """Given an unstarted connection; When stop returns None; Then request no second stop."""
