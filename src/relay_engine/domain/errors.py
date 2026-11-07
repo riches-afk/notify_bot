@@ -5,7 +5,7 @@ from typing import Literal
 from relay_engine.domain.delivery_errors import DeliveryErrorCode, delivery_error_category
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class ConfigurationError(Exception):
     path: str
     reason: str
