@@ -9,8 +9,10 @@ from relay_engine.processing.factories import (
 )
 
 
-def processor_registry(*, discover: bool = True) -> Registry:
-    registry = builtin_registry(include_processor_schemas=False)
+def processor_registry(*, discover: bool = True, include_client_schemas: bool = True) -> Registry:
+    registry = builtin_registry(
+        include_processor_schemas=False, include_client_schemas=include_client_schemas,
+    )
     registry.register("processors", "keyword_filter", KEYWORD_FILTER_FACTORY)
     registry.register("processors", "json_field_filter", JSON_FIELD_FILTER_FACTORY)
     registry.register("processors", "text_replace", TEXT_REPLACE_FACTORY)
