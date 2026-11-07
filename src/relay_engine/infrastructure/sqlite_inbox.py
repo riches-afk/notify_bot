@@ -117,7 +117,7 @@ class _SqliteInbox:
             if row is None or row[0] != prepared.rules_json:
                 raise StorageError("snapshot_conflict")
 
-    async def load_snapshot(self, config_hash: str) -> RoutingSnapshot | None:
+    async def _read_snapshot(self, config_hash: str) -> RoutingSnapshot | None:
         async with (
             self._session.read() as connection,
             connection.execute(
@@ -128,8 +128,14 @@ class _SqliteInbox:
         if row is None:
             return None
         rules_json: str = row[0]
+        return RoutingSnapshot(config_hash, rules_json)
+
+    async def load_snapshot(self, config_hash: str) -> RoutingSnapshot | None:
+        snapshot = await self._read_snapshot(config_hash)
+        if snapshot is None:
+            return None
         try:
-            return _prepare_snapshot(RoutingSnapshot(config_hash, rules_json))
+            return _prepare_snapshot(snapshot)
         except ValueConstraintError:
             raise StorageError("corrupt") from None
 
@@ -144,14 +150,22 @@ class _SqliteInbox:
 
 
 @asynccontextmanager
-async def open_inbox(
-    settings: SqliteSettings, *, clock: Callable[[], int] = _now_ms
-) -> AsyncIterator[DurableInboxRepository[DedupPolicy]]:
-    """Own one private serialized connection; return only the Phase 2 repository port."""
+async def _open_inbox_session(
+    settings: SqliteSettings, clock: Callable[[], int]
+) -> AsyncIterator[_SqliteSession]:
     async with _open_connection(settings) as connection:
         session = _SqliteSession(connection)
         try:
             await _migrate(session, clock())
-            yield _SqliteInbox(session, settings, clock)
+            yield session
         finally:
             await _drain(session.aclose())
+
+
+@asynccontextmanager
+async def open_inbox(
+    settings: SqliteSettings, *, clock: Callable[[], int] = _now_ms
+) -> AsyncIterator[DurableInboxRepository[DedupPolicy]]:
+    """Own one private serialized connection; return only the Phase 2 repository port."""
+    async with _open_inbox_session(settings, clock) as session:
+        yield _SqliteInbox(session, settings, clock)
