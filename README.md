@@ -1,11 +1,17 @@
 # relay-engine
 
 Python >=3.12 的消息转发引擎，架构基线为单进程 `asyncio` + SQLite。
-当前 Phase 5 已实现：通过显式连续 HTTP API，连接 polling、持久化入站、
+**当前 Phase 6 已实现：显式 WebSocket/混合采集的源码与 wheel 本地 QA PASS；独立 APPROVE / HIGH，无 blockers。**
+入口为 `application.streaming.open_streaming`，不是 CLI daemon；接口、执行归属与完整
+review binding 见 [Phase 6 决策](docs/decisions/phase-6-websocket.md)。批准仅绑定已审查的
+`review-code-v3` 字节，不覆盖后续 Markdown、使用者验收或生产部署。最终 doc-only 身份与
+实际 README/wheel parity 结果须在主执行者重建审计后绑定外部 execution ledger，不能从本批准推定通过。
+下述 Phase 4/5 历史批准保持各自范围，不覆盖 Phase 6。
+Phase 5 已实现：通过显式连续 HTTP API，连接 polling、持久化入站、
 纯路由、按目标独立发送、APScheduler、背压与停机收尾。保留 Apprise adapter、租约、
 尝试历史、重试恢复，以及 `routing` / `delivery` 两类 DLQ 查看与重投。
 CLI `run` 仍为空，不是该 pipeline 的启动命令，也没有 `run -c PATH` 接线。
-**Phase 5 状态：源码与已审查工件 QA PASS；独立 APPROVE / HIGH，B1 CLOSED，无 blockers。**
+**Phase 5 历史状态：源码与已审查工件 QA PASS；独立 APPROVE / HIGH，B1 CLOSED，无 blockers。**
 首轮候选版（candidate1）的主执行者源码与 wheel metadata/API/loopback QA 已局部 PASS，
 但其 B1 复现证明同步 `scheduler.start()` 异常 A 被后续 `scheduler.aclose()` 异常 B 覆盖，
 未观察到资源泄漏或未收尾任务；首轮独立 gate 的 REJECT / HIGH（B1，MEDIUM）保留为历史。
@@ -47,12 +53,13 @@ database. Missing required arguments and unknown commands exit with status 2.
 The example requires the four environment variable names listed in `.env.example`
 to exist; their contents are never included in the snapshot or command output.
 `run` starts an empty `asyncio` runtime and immediately exits silently with status 0;
-it doesn't consume configuration or open SQLite. Storage, routing, dispatch and polling
+it doesn't consume configuration or open SQLite. Storage, routing, dispatch and acquisition
 remain explicit Python APIs, not a daemon started by this command.
 
 `configs/relay.example.yaml` 含启用的 `ws_json`，只读配置检查仍支持其 schema。
-Phase 5 pipeline 不支持执行 WebSocket，必须在调用者的配置中显式禁用或移除该 Source，
-并保持 route references 有效；否则在 SQLite 与网络 I/O 之前拒绝启动。
+旧 `open_polling` 仍不执行 WebSocket，调用者须显式禁用或移除该 Source 并保持 route
+references 有效，否则在 SQLite 与网络 I/O 之前拒绝启动。Phase 6 入口是独立的
+`open_streaming`；示例中的远端地址不是本地可运行服务，也未授权真实 provider 流量。
 
 After the project has been installed in the verified development environment,
 the console script exposes the same entrypoint:
@@ -225,6 +232,67 @@ application markers。Polling storage 的 `aiosqlite` filter 则从 connection e
 旧 openers 在 guard 外保持原行为。这些防护不是任意 SDK/plugin 日志沙箱；
 可信插件的意外异常仍传播，不能保证所有 traceback 都不含敏感信息。
 
+## WebSocket And Mixed Acquisition API
+
+Phase 6 沿用同一 SQLite、Router、Dispatcher 和 `PollingSession`，不切分原始快照。
+主执行者 `review-code-v3` Pytest 1055 tests / 1045 subtests、unittest 1055 OK，源码与
+完整 wheel API/CLI/manual QA 均 PASS。一次串行独立 gate `bg_cf28da10` 返回
+APPROVE / HIGH，无 blockers；reviewer 独立重跑完整 suites、两种来源的 manual/PTY 与
+201 项 wheel-first regressions。精确时间、工件 hashes 及未独立重跑的项目见 ADR。
+这是显式 Python API，不是 Phase 7 daemon。
+
+Use `application.streaming.open_streaming(settings, *, parsed, secrets,
+reporter: PollingReporter, stream_reporter: StreamReporter, registry=None,
+scheduler_factory=None, max_decoded_response_bytes=33_554_432,
+max_message_bytes=1_048_576, clock=..., jitter=...)` as an async context manager.
+Preflight precedes SQLite; entry persists the original `parsed.snapshot`, but
+starts no jobs, workers or network I/O until explicit `session.run()`.
+The existing `repository`, `deliveries`, `run`, `stop` and `aclose` surface remains;
+one-shot execution, caller-owned signals and the first shared shutdown grace apply.
+Grace expiry requests cancellation; all owned work must physically drain before resources close.
+
+Default composition binds executable HTTP/WS factories. A supplied `Registry`
+must provide all required executable Sources, Clients and Processors; canonical
+`builtin_registry()` Source entries remain schema-only. Old `open_polling` and
+`open_source_runtime` remain HTTP-only and reject enabled `ws_json`.
+
+`WsJsonSource` owns one logical establishment with at most one established WSS
+session. Only `WebSocketSupervisor` reconnects indefinitely, with a one-second
+base and a final jittered delay capped by `reconnect_max_seconds <= 60`.
+Any durable batch progress, including duplicate commits, resets the backoff.
+Generic `ws_json` keeps `resume_supported: Literal[False]` and never updates a
+checkpoint; custom replay requires an explicit typed policy and a real upstream protocol.
+Valid UTF-8 JSON text/binary messages yield one event per batch. Invalid application
+messages are skipped and safely reported on the same connection; SDK message-size
+overflow may close the transport instead. No fabricated ID or time cursor is used.
+
+WSS verifies TLS, uses protocol Ping/Pong, per-establishment timeout, bounded
+subscription/close, `max_queue=1` and `compression=None`. The caller can reduce
+`max_message_bytes` to a positive integer at most 1 MiB. Storage applies the smaller
+caller/engine caps to every Source, defaulting to 256 KiB per event and 100 per batch.
+这些限制不是整个进程的内存上限。SDK 17.4 的 public `connect` 固定原始 host/effective
+port 并设置 `proxy=None`：允许单次 overall `open_timeout` 内有界的 same-origin redirects，
+在目标请求前拒绝 cross-origin 与 TLS downgrade，包括任意 secret-header 名称。
+该 origin 的所有路径均视为凭证可信域；
+不能称为禁用全部 redirects 或严格一次 TCP attempt。
+
+Backlog includes pending events and pending/retry/sending deliveries, including
+future retries. At `B >= soft`, close/drain the stream and wait; hard pressure
+escalates reporting, and `B < soft` resumes while workers keep draining.
+`gap_risk` with `backpressure`, `disconnect` or `shutdown` warns of possible loss
+for non-replayable Sources, not measured loss or a no-loss guarantee.
+这不是容量预留。每批先提交再取下一批；已接纳的 commit 在共享 grace 到期前继续收尾，
+取消已排队的 `COMMIT` 仍可能代表成功，恢复须遵守 durable checkpoint/replay 契约。
+
+Owned SDK protocol/cleanup uses a dedicated unregistered logger with `NullHandler`
+and `propagate=False`, preserving outside WebSocket/application markers without
+global level changes. Shared `aiosqlite` suppression retains the global side effect
+documented above. Typed reporters exclude raw URLs, credentials, payloads and SDK
+close text; unexpected trusted-plugin/reporter/storage errors are fatal, not ordinary
+reconnect failures. 这不是任意插件日志沙箱，也不保证所有 traceback 都不含敏感信息。
+使用范围、源码重跑命令与已完成的主执行者/独立验证证据见
+[Phase 6 验证](docs/decisions/phase-6-websocket.md#verification-status)。
+
 ## Tests And Checks
 
 The tests use standard-library `unittest` classes and are also collected by Pytest.
@@ -253,6 +321,9 @@ python3 -m pytest -v tests/application/test_polling_session_https.py
 该 harness 使用已有 OpenSSL 临时生成证书/密钥，只连接 loopback；`tests/` 不随 wheel
 交付。这不是 installed-wheel 示例或真实 provider QA。完整修复回归及 CLI 重跑命令见
 [Phase 5 验证指令](docs/decisions/phase-5-polling.md#verification-instructions)。
+Phase 6 的 WSS、混合采集与生命周期源码测试命令见
+[Phase 6 验证指令](docs/decisions/phase-6-websocket.md#verification-instructions)；实际 PASS 与
+独立 APPROVE 的字节范围见该 ADR 的 verification status，不由旧阶段结果推定。
 
 `pyproject.toml` configures Pytest's `src` import path, Ruff's Python 3.12 target,
 and strict Mypy checks for both source and tests. CLI tests execute fresh Python
@@ -290,13 +361,14 @@ SQLite 已作为 Durable Inbox 的持久化事实来源；内存信号不得替�
 禁止 `UPDATE`。实际凭证值不进入快照；管理员仍须保证路由字面量不含密钥。
 
 配置用内置 Source registry 仍是 schema-only；Phase 5 的 SourceRuntime 绑定真实 HTTP
-factory，路由与发送装配使用真实 Processor/Client 工厂，`config check` 不执行 factory。
+factory，Phase 6 streaming composition 另绑定 HTTP/WS factories；
+路由与发送装配使用真实 Processor/Client 工厂，`config check` 不执行 factory。
 `CompiledRoutingConfig` 属于 `contracts`，
 谓词、路由错误与重试策略属于 `domain`；既有配置与快照 wire models 仍属于 `infrastructure`。
 `open_routing_inbox` 增加路由端口和 raw snapshot envelope 读取；原 `load_snapshot` 仍严格校验。
 独立的 `open_delivery_inbox` 暴露 `DeliveryRepository`，不扩大旧端口或泄露 SQLite 连接。
 Phase 5 的 polling storage 新增 backlog 端口并共享连接，不扩大旧 openers；
-既有 migration `0001` 不变。尚无 WebSocket 执行、retention、完整生产 Runtime、
+Phase 6 入口复用该 storage，既有 migration `0001` 不变。尚无 retention、完整生产 Runtime、
 `status` / `db` / `queue` 命令、部署或 metrics server。
 密钥、完整 webhook URL 和消息 payload 不得进入日志。SDK 日志防护覆盖已审计的实际
 Apprise/transport emitters 与物理收尾，但不是任意插件的安全沙箱；仅安装可信代码。
@@ -323,7 +395,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "aiosqlite>=0.22.1,<0.23", "apprise>=2.1.0,<2.1.1", "httpx>=0.28.1,<0.29", "APScheduler>=3.11,<4"]
+dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "aiosqlite>=0.22.1,<0.23", "apprise>=2.1.0,<2.1.1", "httpx>=0.28.1,<0.29", "APScheduler>=3.11,<4", "websockets>=17.4,<18"]
 
 [dependency-groups]
 dev = ["pytest", "ruff", "mypy", "types-PyYAML"]
@@ -343,12 +415,19 @@ Pre-existing lock/runtime differences for packaging and Pygments remain unchange
 Tool and build-backend requirements remain unconstrained in the manifest; resolved
 versions are recorded in `pylock.toml`. `argparse` replaces optional Typer.
 Phase 5 adds `httpx>=0.28.1,<0.29` and `APScheduler>=3.11,<4`. The user provisioned
-HTTPX 0.28.1 and APScheduler 3.11.3 through pip. The resolver-generated lock now has
+HTTPX 0.28.1 and APScheduler 3.11.3 through pip. The Phase 5 resolver-generated lock had
 36 records: all 30 earlier records/hashes preserved plus HTTPX, APScheduler,
 AnyIO 4.16.0, httpcore 1.0.9, h11 0.16.0 and tzlocal 5.4.5. Only root `.` is editable;
 the old packaging/Pygments runtime-lock differences remain. Neither new direct SDK
 has `direct_url` metadata, so this isn't a local-checkout or wheel-byte-parity claim.
-本次文档整理没有安装或克隆。Phase 6 才引入 websockets，不提前增加后续依赖。
+Phase 6 adds the seventh requirement `websockets>=17.4,<18`; the user provisioned
+17.4 through pip. Metadata-only resolution performed no installation or cloning:
+the lock now has 37 records, with all 36 previous complete records/hashes unchanged
+and only root `.` editable. Installed websockets has no `Requires-Dist` or `direct_url`
+metadata; this doesn't prove local-checkout origin or installed-wheel byte parity.
+The old packaging/Pygments differences remain. Receipt paths and platform limits are in
+[Phase 6 dependency provenance](docs/decisions/phase-6-websocket.md#dependency-provenance)。
+本次文档整理没有安装或克隆；不提前增加后续阶段依赖。
 
 ## Historical Phase 4 Evidence
 

@@ -3,7 +3,13 @@
 ## Scope
 
 本项目遵循 `python_message_relay_engine_design.md`，并按其 Phase 0-8 顺序实施。
-当前 Phase 5 已实现：显式连续 HTTP pipeline 连接 polling、持久化入站、
+当前 Phase 6 已实现：`application.streaming.open_streaming` 及 HTTP/WS 混合采集的源码
+gates、端到端/手工 QA 与 reviewed wheel audit 均 PASS；一次串行独立 gate 为
+APPROVE / HIGH，无 blockers。精确 reviewed bytes 与执行归属见
+`docs/decisions/phase-6-websocket.md`；批准不覆盖后续 Markdown 或最终 doc-only 工件。
+最终 README-bearing wheel 须由主执行者重建审计，其身份与实际结果绑定外部 execution ledger。
+Phase 4/5 的历史 PASS / APPROVE 保持各自范围，不替代 Phase 6 自身的验证。
+Phase 5 已实现：显式连续 HTTP pipeline 连接 polling、持久化入站、
 既有路由与投递，增加 APScheduler、背压及停机收尾。candidate1 的主执行者源码与
 wheel metadata/API QA 已局部 PASS；首轮独立 Phase 5 gate 为 REJECT / HIGH，唯一
 blocker 为 B1（MEDIUM），保留为历史。四文件根修复、主执行者 corrected-source QA、
@@ -14,7 +20,8 @@ blocker 为 B1（MEDIUM），保留为历史。四文件根修复、主执行者
 Phase 4 的历史主执行者最终本地验证为 PASS，最终独立 Phase 4 gate 为 APPROVE，
 confidence HIGH，无 blockers；该结论仅属于其历史 tree/artifact，不批准 Phase 5。
 不要把空 CLI `run`、配置用 Source schema-only 描述、`pending` deliveries 或后续表结构
-当作自动运行能力。采集须显式调用 `open_polling` session 的 `run()`，不提前增加后续功能。
+当作自动运行能力。HTTP 采集使用旧 `open_polling`；Phase 6 WebSocket/混合采集使用
+独立 `open_streaming`，都须显式调用 session 的 `run()`，不提前增加后续功能。
 Keep `requires-python = ">=3.12"` and the distribution name `relay-engine`.
 Use a `src/relay_engine` layout, single-process `asyncio`, and SQLite as the durable
 inbox source of truth. Follow the design over generic stack defaults.
@@ -44,7 +51,8 @@ SQLite paths. AST checks cannot prove the absence of indirect I/O; review it.
 
 本节保留 Phase 2 的存储边界，旧 API 不执行 Source、路由或发送；新增能力由独立入口装配。
 Phase 5 通过 additive `open_polling` 提供 HTTP polling 与 scheduler，不改变旧 openers。
-保持 CLI `run` 为空、`config check` 只读；仍无 WebSocket 执行、retention、完整生产 Runtime、
+Phase 6 的 `open_streaming` 复用该 storage，不扩大旧 openers。
+保持 CLI `run` 为空、`config check` 只读；仍无 retention、完整生产 Runtime、
 `status` / `db` / `queue` 命令、部署或 metrics server。
 See `docs/decisions/phase-2-durable-inbox.md` for semantics and a public API example.
 
@@ -252,6 +260,93 @@ ADR 中列明的 corrected-b1 review binding，不能从源码 PASS 推定其他
   keep their behavior. This isn't an arbitrary SDK/plugin log sandbox; unexpected trusted
   plugin exceptions propagate, so not every traceback is guaranteed secret-free.
 
+## Phase 6 WebSocket And Mixed Acquisition Boundary
+
+Phase 6 的 `review-code-v3` 已通过主执行者源码与完整 source/wheel QA；新的串行 leaf gate
+`bg_cf28da10` / `ses_e44bb962fffeInSLeqO4M6fnY1` 已返回 APPROVE / HIGH，无 blockers。
+这是已完成的独立 review，不因恢复文档任务再启动一次 review，也不是并行 panel。
+保持已审查 code/test/config fingerprint：
+`fab44082e487be8e0255085f9e4132c6ad251f7543bd1f54982ebcb80282d725`。
+完整 binding、verdict SHA 与主执行者/独立证据见 Phase 6 ADR；不把旧 baseline/component
+checks、文档刷新或使用者代码授权写成生产批准。
+
+主执行者 V3 Pytest 1055 tests / 1045 subtests in 167.16s、unittest 1055 OK in 159.636s、
+architecture 18/178 in 0.26s；独立 reviewer 分别为 1055/1045 in 162.13s、1055 OK in
+153.255s、18/178 in 0.23s。两者 Ruff、Mypy 326 files 与 `pip check` 均 clean；两者
+亲自执行 source/wheel selfcheck、pipeline、pressure、controls、falsy 与真实 PTY CLI，
+201 项 wheel-first regressions 分别为 22.224s / 21.729s，均确认 123 relay module origins。
+Reviewer 独立做了 before/after byte/lock/wheel audits，但未重建 wheel、重跑 resolver、
+tool self-tests 或 LSP；这些主执行者工件仅被检查。全部 57 个 changed Python files 已读，
+maximum 217 pure lines。TLS/scheduler/slow-task diagnostics 在负例与完整 suite 中可见；
+zero-diagnostic 断言只属于受控正向 API/control scenarios。
+
+- Compose with `application.streaming.open_streaming(settings, *, parsed, secrets,
+  reporter: PollingReporter, stream_reporter: StreamReporter, registry=None,
+  scheduler_factory=None, max_decoded_response_bytes=33_554_432,
+  max_message_bytes=1_048_576, clock=..., jitter=...)`, yielding existing `PollingSession`.
+  Keep one SQLite/storage set, Router and Dispatcher. Preflight before DB; persist the
+  original `parsed.snapshot` on entry without starting jobs, workers or network until `run()`.
+  Keep `repository`, `deliveries`, `run`, `stop`, `aclose`, one-shot/overlap/restart rejection
+  and caller-owned signals. Never slice configuration or substitute a different snapshot.
+- Keep `open_polling` / `open_source_runtime` HTTP-only and rejecting enabled `ws_json`.
+  `builtin_registry()` Source entries remain schema-only. Default streaming composition
+  binds executable HTTP/WS factories; a supplied Registry must supply every actual
+  executable Source/Client/Processor factory. Preserve `WebSocketOptions`, credential
+  validators, public Source/Factory contracts, historical hashes and migration `0001`.
+- `WsJsonSource` owns one logical establishment with at most one established WSS session;
+  only `WebSocketSupervisor` reconnects indefinitely. Use per-establishment `open_timeout`,
+  not a stream-lifetime deadline; protocol Ping/Pong, bounded subscription and close.
+  Generic `ws_json` retains `resume_supported: Literal[False]` and supplies no checkpoint.
+  Custom replay requires `StreamingPolicyProvider` with explicit `StreamPolicy("checkpoint")`
+  and a real resume protocol. Never fabricate external IDs or time cursors.
+- Commit each admitted `SourceBatch` before the next iterator advance. Valid UTF-8 JSON
+  text/binary messages map one event with strict object-key paths, string IDs/text,
+  nullable JSON, finite values, depth and size bounds. Skip/report invalid application
+  messages on the same connection; SDK oversized messages may close the transport.
+  `max_message_bytes` is a positive integer at most 1 MiB, reducible by the caller;
+  SDK `max_queue=1`, `compression=None`. Apply the smaller caller/engine storage caps
+  to all custom Sources too, default 256 KiB/event and 100 events/batch. These aren't
+  whole-process memory bounds or transaction capacity reservations.
+- Public SDK 17.4 `connect` pins original URI host/effective port and sets `proxy=None`.
+  Bounded same-origin redirects remain allowed within one overall `open_timeout`;
+  cross-origin/downgrade handoff is rejected before the target request, including
+  arbitrary secret-header names. Trust all paths in that origin for credentials.
+  Don't claim redirects are all disabled or exactly one TCP attempt. No SDK private
+  access, global environment mutation or logger-level changes.
+- Backlog includes pending events and pending/retry/sending deliveries, including future
+  retries. On `B >= soft`, close/drain the stream and wait; escalate at hard, resume below
+  soft while workers drain. Non-replay `gap_risk` reasons `backpressure`, `disconnect`,
+  `shutdown` mean possible loss, not measured loss or guaranteed recovery.
+  Saturate reconnect base from 1 second; cap the final jittered delay at the configured
+  maximum, never above 60 seconds. Reset after any durable progress, including duplicates.
+- Retry expected `SourceError`; propagate `StorageError` and unexpected trusted-plugin/
+  reporter bugs as fatal. A frame-rejection reporter's own `SourceError` becomes a safe
+  `ValueConstraintError` raised `from None`, without retry; other unexpected identities remain.
+  Stop cancels idle iterator advance once and drains before close;
+  admitted commits finish unless the first shared grace expires. Drain through repeated
+  cancellation before closing resources; grace isn't a hard stop. Cancellation after queued
+  COMMIT may mean success; recover via durable checkpoint and the explicit replay contract.
+  Preserve the first fatal exception-object identity; `open_streaming` selects with explicit
+  `None` checks so falsy owned errors survive later body/cleanup failures. Never own a handled
+  caller exception. Factory TLS test injection stays in the Source/test layer, not `application`;
+  the rejected SSL draft was removed without relaxing architecture policy.
+- Use safe typed `StreamReport` / `StreamReporter` fields only. An unregistered SDK logger
+  with `NullHandler` and `propagate=False` spans owned protocol/cleanup without suppressing
+  outside WebSocket/application markers. Keep the documented shared `aiosqlite` global
+  suppression while owned storage is active. This isn't an arbitrary plugin log sandbox;
+  don't promise universally secret-free tracebacks or log raw SDK close/error text.
+
+旧 `application/polling.py` 的 truthiness selection 仅为 inspection-only 历史范围外备注，
+不是新的 Phase 6 blocker，也未在本阶段修复该 opener。本阶段不增加 Phase 7 Runtime/CLI、
+retention、status、metrics server 或部署能力。批准仅绑定 ADR 的 reviewed bytes，不覆盖
+新 Markdown、使用者运行验收、生产部署或跨平台结论。
+Verdict 文档只串行刷新 README、AGENTS 与 Phase 6 ADR；保持 code/test/config fingerprint。
+主执行者每次交付须重建并审计含最终 README 的 wheel/metadata，把 final doc-only 身份与实际
+README parity 结果绑定外部 `../../tmp/opencode/phase6-execution-20261108.md`，不在 ADR 内写
+自引用 final hash，也不由旧批准推定新工件 PASS。主执行者自检不是新的独立 verdict。
+使用者已批准 Phase 6 代码，并授权闭合后执行 31 个 atomic commits 与 prefix checks；
+实际 commit/tree identities 与 prefix results 绑定外部 execution ledger，不 push。
+
 ## Commands
 
 Run from the repository root without resolving or installing anything:
@@ -291,6 +386,10 @@ python3 -m pytest -v tests/application/test_polling_limits.py tests/sources/test
 
 HTTPS harness 仅用 loopback、临时 SQLite、fake Client 与现有 OpenSSL 生成的临时证书/密钥。
 这些命令用于源码 checkout，`tests/` 不包含在 wheel；不能替代最终 wheel API/metadata QA。
+Phase 6 的 WSS/混合采集与 lifecycle 重跑命令见
+`docs/decisions/phase-6-websocket.md#verification-instructions`；已完成的主执行者/独立结果
+及精确工件范围见该 ADR 的 verification status。最终文档交付仍须重建审计 README-bearing
+wheel/metadata，不能用源码 checks 替代。Markdown LSP 未配置时人工审阅，不安装工具。
 
 Write a failing behavior test first. Use normal `test_*_when_*` names and explicit
 Given/When/Then structure. Cover the real command surface as well as pure helpers.
@@ -313,7 +412,7 @@ not introduce competing lockfiles. Refresh it when phase-owned dependencies are
 added, after verifying their versions and APIs.
 The exact requirements are in `pyproject.toml`: Python >=3.12,
 `pydantic>=2,<3`, `PyYAML>=6,<7`, `aiosqlite>=0.22.1,<0.23`, `apprise>=2.1.0,<2.1.1`,
-`httpx>=0.28.1,<0.29`, `APScheduler>=3.11,<4`,
+`httpx>=0.28.1,<0.29`, `APScheduler>=3.11,<4`, `websockets>=17.4,<18`,
 build backend `setuptools`, dev group
 `pytest`, `ruff`, `mypy`, `types-PyYAML`. Add adapter
 dependencies only with the phase that uses them; Typer is optional and unused.
@@ -326,12 +425,21 @@ The Phase 4 parent comparison preserved all 20 original package records includin
 added 10 SDK-related records matching installed versions; only root `.` is editable.
 Pre-existing packaging/Pygments lock/runtime differences remain unchanged.
 Phase 5 adds the HTTPX/APScheduler direct requirements. The user provisioned HTTPX 0.28.1
-and APScheduler 3.11.3 through pip. The resolver lock now has 36 records: 30 earlier
+and APScheduler 3.11.3 through pip. The Phase 5 resolver lock had 36 records: 30 earlier
 records/hashes preserved, six new records for HTTPX, APScheduler, AnyIO 4.16.0,
 httpcore 1.0.9, h11 0.16.0 and tzlocal 5.4.5; only root `.` is editable. Preserve the old
 packaging/Pygments runtime-lock differences. Neither new SDK has `direct_url` metadata;
 don't claim a local-checkout origin or wheel byte parity. No install/clone occurred in
-this documentation pass. Phase 6 owns websockets; don't add later-phase dependencies early.
+that historical Phase 5 documentation pass.
+Phase 6 adds the seventh direct requirement `websockets>=17.4,<18`; the user provisioned
+17.4 through pip. Installed metadata has no `Requires-Dist` or `direct_url`; don't claim
+local-checkout origin or installed-wheel byte parity. Metadata-only resolution, without
+installs/clones, produced 37 records, preserving all 36 previous complete records/hashes
+and only root `.` editable. Keep packaging/Pygments runtime-lock differences unchanged.
+Receipt: `../../tmp/opencode/phase6-dependencies.6L3zD4hj/RECEIPT.md`; parent evidence:
+`../../tmp/opencode/phase6-execution-20261108.md`. Verification remains Python 3.14.7/Linux
+only; Python >=3.12 is a requirement, not a proven cross-version/platform result.
+Don't add later-phase dependencies early.
 
 Keep modules under 250 nonblank, non-comment lines. Do not use `Any`, `cast`,
 `type: ignore`, broad catches, or empty catches. Never log credentials, complete
@@ -405,7 +513,7 @@ delta 或并行 panel。独立批准绑定已审查的 corrected-b1 字节，不
 每次 verdict-doc 刷新须重建并验证最终 README/metadata，最终交付工件身份与实际结果绑定
 外部 ledger，不得据本 review 推定新字节 PASS；保持已批准的 code/test/config fingerprint。
 后续 doc-only 工件的主执行者字节审计不构成一次新的独立 review。
-本次文档整理不执行测试或构建；Markdown LSP 未配置时人工审阅，不安装工具。
+Phase 5 历史文档整理记录：当次未执行测试或构建；Markdown LSP 未配置时人工审阅，未安装工具。
 
 后续实现须保留已确认约束：WebSocket supervisor 无限重连、每次连接有超时、
 backoff cap 为 60s；保留期清理排除 open DLQ origins；Apprise 尽力取消受 transport
