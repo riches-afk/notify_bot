@@ -1,13 +1,26 @@
 # relay-engine
 
 Python >=3.12 的消息转发引擎，架构基线为单进程 `asyncio` + SQLite。
-当前代码已实现至 Phase 4：在持久化入站与纯路由之上，增加按目标独立发送、租约、
-尝试历史、重试恢复、Apprise adapter，以及 `routing` / `delivery` 两类 DLQ 查看与重投。
-发送通过显式 Python API 使用，CLI `run` 仍为空，尚无实际采集或生产 Runtime 接线。
-**状态：Phase 4 已实现，主执行者最终本地验证为 PASS；最终独立 gate 为 APPROVE，confidence HIGH，无 blockers。**
-本地检查、真实 SDK loopback API/CLI、完整 wheel、真实 PTY 与原样 ADR 示例的结果
-统一记录在 [Phase 4 决策](docs/decisions/phase-4-delivery.md#verification-status)。
-阶段实现不代表后续阶段或生产批准；证据的执行者归属与限制也在该记录中单独说明。
+当前 Phase 5 已实现：通过显式连续 HTTP API，连接 polling、持久化入站、
+纯路由、按目标独立发送、APScheduler、背压与停机收尾。保留 Apprise adapter、租约、
+尝试历史、重试恢复，以及 `routing` / `delivery` 两类 DLQ 查看与重投。
+CLI `run` 仍为空，不是该 pipeline 的启动命令，也没有 `run -c PATH` 接线。
+**Phase 5 状态：源码与已审查工件 QA PASS；独立 APPROVE / HIGH，B1 CLOSED，无 blockers。**
+首轮候选版（candidate1）的主执行者源码与 wheel metadata/API/loopback QA 已局部 PASS，
+但其 B1 复现证明同步 `scheduler.start()` 异常 A 被后续 `scheduler.aclose()` 异常 B 覆盖，
+未观察到资源泄漏或未收尾任务；首轮独立 gate 的 REJECT / HIGH（B1，MEDIUM）保留为历史。
+2026-11-08 已完成四文件根修复及主执行者 corrected-source QA：
+Pytest 854 passed / 913 subtests、unittest 854 OK、Ruff/Mypy clean；包含 session 与
+composition 的异常归属修正。主执行者已实际通过 `corrected-b1` frozen gates 与完整 wheel
+metadata/API/manual QA；随后一次新的串行独立 delta gate `bg_fdd09c27` 返回上述批准与 B1 closure，
+不是并行 panel。独立批准仅绑定已审查的 `corrected-b1` fingerprints，不覆盖后续文档字节。
+每次 verdict-doc 刷新须重建并验证最终 README/metadata，最终交付工件身份与实际结果绑定
+外部 ledger，不得据本 review 推定新字节 PASS。
+candidate1 历史、修正源码与工件证据、两次实际 verdict、review binding 及重跑命令见
+[Phase 5 决策](docs/decisions/phase-5-polling.md#verification-status)。
+Phase 4 的历史最终本地验证为 PASS；最终独立 gate 为 APPROVE，confidence HIGH，无 blockers，
+仅绑定 [Phase 4 决策](docs/decisions/phase-4-delivery.md#verification-status) 中的历史 tree 与工件。
+Phase 4 结果不批准 Phase 5；上述验证与独立 gate 均不等于使用者验收、后续阶段或生产批准。
 实施依据为 `python_message_relay_engine_design.md`，按 Phase 0-8 顺序推进，不以占位行为冒充已实现能力。
 
 ## Current Commands
@@ -34,8 +47,12 @@ database. Missing required arguments and unknown commands exit with status 2.
 The example requires the four environment variable names listed in `.env.example`
 to exist; their contents are never included in the snapshot or command output.
 `run` starts an empty `asyncio` runtime and immediately exits silently with status 0;
-it doesn't consume configuration or open SQLite. Storage, routing and dispatch
+it doesn't consume configuration or open SQLite. Storage, routing, dispatch and polling
 remain explicit Python APIs, not a daemon started by this command.
+
+`configs/relay.example.yaml` 含启用的 `ws_json`，只读配置检查仍支持其 schema。
+Phase 5 pipeline 不支持执行 WebSocket，必须在调用者的配置中显式禁用或移除该 Source，
+并保持 route references 有效；否则在 SQLite 与网络 I/O 之前拒绝启动。
 
 After the project has been installed in the verified development environment,
 the console script exposes the same entrypoint:
@@ -162,6 +179,52 @@ for lease recovery. Grace can trigger cancellation but can't kill a thread, so
 physical drain may take longer. Delivery is at-least-once attempts, not exactly-once;
 uncertain sends may duplicate. No hard-stop or strict-order guarantee is made.
 
+## Continuous HTTP Polling API
+
+为显式接入采集而不改变旧 API，Phase 5 新增
+[`application.polling.open_polling`](docs/decisions/phase-5-polling.md#public-api)。
+调用者提供已验证的 `ParsedConfiguration`、`SecretProvider`、非阻塞 `PollingReporter`
+以及指向预期数据库的 `SqliteSettings`；不把完整示例配置冒充可直接运行的 pipeline。
+
+Use `open_polling(settings, *, parsed, secrets, reporter, registry=None,
+scheduler_factory=None, max_decoded_response_bytes=33_554_432, clock=..., jitter=...)`.
+The async context manager preflights Sources, Clients and routing before opening
+SQLite, then persists `parsed.snapshot`. Entry starts no jobs, workers or HTTP.
+The session exposes `repository`, `deliveries`, `run()`, `stop()` and `aclose()`.
+Explicitly await `session.run()` or own its task; one invocation runs continuously
+until stop/failure. A session can't overlap or restart. The caller owns signals.
+Context exit stops admission and physically drains work before resources close.
+The first shutdown grace budget requests cancellation on expiry, not a hard stop.
+
+The default SourceRuntime binds an executable HTTP factory per enabled built-in HTTP Source;
+canonical `builtin_registry()` Source entries stay schema-only. A supplied shared
+`Registry` must provide the executable Source, Client and Processor factories
+required by the configuration. `HttpOptions`, validators, `PollingSource.fetch`,
+`PluginFactory.create` and historical snapshot hashes retain their contracts.
+
+Each tick fetches one HTTPS `GET` page with TLS verification, redirects off and no
+hidden retries or pagination. Mapping preserves item order, uses object-key paths,
+and requires nonblank string external IDs when configured. JSON content may be
+null; text must be a string. Cursor mapping is paired and atomic with ingestion;
+a null next cursor retains the checkpoint, while a missing cursor fails the page.
+Defaults are 100 events per batch, 256 KiB per serialized event and a reducible
+32 MiB decoded-response cap. Storage enforces the smaller caller/engine event and
+batch caps for every Source, preserving the caller's database path and busy timeout.
+The response cap isn't a whole-process memory bound.
+
+Backlog counts pending incoming events plus pending/retry/sending deliveries,
+including future retries. At `B >= soft`, fetch pauses; `B >= hard` reports hard
+pressure. Ticks resume acquisition at `B < soft` while workers keep draining.
+这是采集门控，不是严格容量预留；在途批次和 fan-out 仍可能越过阈值。
+
+Known HTTP response-cleanup `httpx.RequestError` failures become `SourceError("request")`.
+HTTPX/httpcore 日志过滤通过 `ContextVar` 限于 owned Source I/O 与收尾，保留外部 HTTP/
+application markers。Polling storage 的 `aiosqlite` filter 则从 connection entry
+覆盖到物理关闭与首次 public stop acknowledgement，期间会全局抑制该共享 logger，
+包括无关使用者；最后一个 owned context 退出后恢复，不改 logger levels。
+旧 openers 在 guard 外保持原行为。这些防护不是任意 SDK/plugin 日志沙箱；
+可信插件的意外异常仍传播，不能保证所有 traceback 都不含敏感信息。
+
 ## Tests And Checks
 
 The tests use standard-library `unittest` classes and are also collected by Pytest.
@@ -174,11 +237,22 @@ PYTHONPATH=src python3 -m unittest discover -s tests -t . -v
 Once the declared development dependencies are available:
 
 ```bash
-pytest
-pytest tests/architecture
-ruff check .
-mypy
+python3 -m pytest
+python3 -m pytest tests/architecture
+python3 -m ruff check .
+python3 -m mypy
+python3 -m pip check
 ```
+
+重跑使用真实 TLS、native intervals、临时 SQLite 和 fake Client 的源码 API 示例：
+
+```bash
+python3 -m pytest -v tests/application/test_polling_session_https.py
+```
+
+该 harness 使用已有 OpenSSL 临时生成证书/密钥，只连接 loopback；`tests/` 不随 wheel
+交付。这不是 installed-wheel 示例或真实 provider QA。完整修复回归及 CLI 重跑命令见
+[Phase 5 验证指令](docs/decisions/phase-5-polling.md#verification-instructions)。
 
 `pyproject.toml` configures Pytest's `src` import path, Ruff's Python 3.12 target,
 and strict Mypy checks for both source and tests. CLI tests execute fresh Python
@@ -215,13 +289,15 @@ SQLite 已作为 Durable Inbox 的持久化事实来源；内存信号不得替�
 快照按去敏路由投影生成 canonical SHA-256，持久化时验证内容与哈希，数据库 trigger
 禁止 `UPDATE`。实际凭证值不进入快照；管理员仍须保证路由字面量不含密钥。
 
-内置 Source 仍是 Schema-only 描述；路由与发送装配分别使用真实 Processor/Client 工厂，
-`config check` 仍只检查 Schema。`CompiledRoutingConfig` 属于 `contracts`，
+配置用内置 Source registry 仍是 schema-only；Phase 5 的 SourceRuntime 绑定真实 HTTP
+factory，路由与发送装配使用真实 Processor/Client 工厂，`config check` 不执行 factory。
+`CompiledRoutingConfig` 属于 `contracts`，
 谓词、路由错误与重试策略属于 `domain`；既有配置与快照 wire models 仍属于 `infrastructure`。
 `open_routing_inbox` 增加路由端口和 raw snapshot envelope 读取；原 `load_snapshot` 仍严格校验。
 独立的 `open_delivery_inbox` 暴露 `DeliveryRepository`，不扩大旧端口或泄露 SQLite 连接。
-Phase 4 无需迁移，既有 migration `0001` 不变。尚无 HTTP polling、WebSocket、scheduler、
-retention、完整 Runtime、`status` / `db` / `queue` 命令、部署或 metrics server。
+Phase 5 的 polling storage 新增 backlog 端口并共享连接，不扩大旧 openers；
+既有 migration `0001` 不变。尚无 WebSocket 执行、retention、完整生产 Runtime、
+`status` / `db` / `queue` 命令、部署或 metrics server。
 密钥、完整 webhook URL 和消息 payload 不得进入日志。SDK 日志防护覆盖已审计的实际
 Apprise/transport emitters 与物理收尾，但不是任意插件的安全沙箱；仅安装可信代码。
 
@@ -247,7 +323,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "aiosqlite>=0.22.1,<0.23", "apprise>=2.1.0,<2.1.1"]
+dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "aiosqlite>=0.22.1,<0.23", "apprise>=2.1.0,<2.1.1", "httpx>=0.28.1,<0.29", "APScheduler>=3.11,<4"]
 
 [dependency-groups]
 dev = ["pytest", "ruff", "mypy", "types-PyYAML"]
@@ -260,15 +336,21 @@ doesn't change the manifest or lockfile.
 Phase 4 adds only `apprise>=2.1.0,<2.1.1` to direct requirements. The user provided
 `extra/apprise` and manually installed Apprise 2.1.0; source/tag and published wheel
 hash metadata were verified, not installed-source/wheel byte parity.
-The sole PEP 751 lock was refreshed by metadata resolution without installation:
+For Phase 4, the sole PEP 751 lock was refreshed by metadata resolution without installation:
 the parent verified all 20 original package records, including hashes, unchanged,
 10 new SDK-related records matching installed versions, and only root `.` editable.
 Pre-existing lock/runtime differences for packaging and Pygments remain unchanged.
 Tool and build-backend requirements remain unconstrained in the manifest; resolved
 versions are recorded in `pylock.toml`. `argparse` replaces optional Typer.
-Phase 5 owns HTTPX and `APScheduler>=3.11,<4`; Phase 6 owns websockets.
-Add those dependencies only in their implementation phases after verification,
-with a corresponding lock refresh.
+Phase 5 adds `httpx>=0.28.1,<0.29` and `APScheduler>=3.11,<4`. The user provisioned
+HTTPX 0.28.1 and APScheduler 3.11.3 through pip. The resolver-generated lock now has
+36 records: all 30 earlier records/hashes preserved plus HTTPX, APScheduler,
+AnyIO 4.16.0, httpcore 1.0.9, h11 0.16.0 and tzlocal 5.4.5. Only root `.` is editable;
+the old packaging/Pygments runtime-lock differences remain. Neither new direct SDK
+has `direct_url` metadata, so this isn't a local-checkout or wheel-byte-parity claim.
+本次文档整理没有安装或克隆。Phase 6 才引入 websockets，不提前增加后续依赖。
+
+## Historical Phase 4 Evidence
 
 Phase 3 的最终 gate 已批准，该结果不批准 Phase 4。主执行者亲自完成的 Phase 4 最终
 根目录检查、源码与完整 wheel loopback QA、真实 PTY 和原样 ADR 示例均已通过，归属见
