@@ -1,0 +1,113 @@
+import asyncio
+import sys
+from collections.abc import AsyncIterator, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import replace
+from functools import partial
+
+from relay_engine.application.client_runtime import open_client_runtime
+from relay_engine.application.delivery import _jitter
+from relay_engine.application.delivery_dispatcher import now_ms
+from relay_engine.application.polling_session import PollingSession
+from relay_engine.application.polling_tasks import collect
+from relay_engine.application.routing_compiler import RoutingCompiler
+from relay_engine.application.streaming_source_runtime import open_streaming_source_runtime
+from relay_engine.application.ws_supervisor import WebSocketSupervisor
+from relay_engine.contracts.polling import PollingReporter
+from relay_engine.contracts.scheduler import PollingScheduler, PollJob
+from relay_engine.contracts.secrets import SecretProvider
+from relay_engine.contracts.streaming import StreamReporter
+from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
+from relay_engine.domain.errors import ConfigurationError
+from relay_engine.domain.routing_retry import RoutingRetryPolicy
+from relay_engine.infrastructure.config import ParsedConfiguration, _snapshot, _validate_references
+from relay_engine.infrastructure.polling_scheduler import ApsPollingScheduler
+from relay_engine.infrastructure.registry import Registry
+from relay_engine.infrastructure.sqlite_connection import SqliteSettings
+from relay_engine.infrastructure.sqlite_polling import open_polling_storage
+
+
+@asynccontextmanager
+async def open_streaming(
+    settings: SqliteSettings, *, parsed: ParsedConfiguration, secrets: SecretProvider,
+    reporter: PollingReporter, stream_reporter: StreamReporter, registry: Registry | None = None,
+    scheduler_factory: Callable[[], PollingScheduler] | None = None,
+    max_decoded_response_bytes: int = 33_554_432, max_message_bytes: int = 1_048_576,
+    clock: Callable[[], int] = now_ms, jitter: Callable[[], float] = _jitter,
+) -> AsyncIterator[PollingSession]:
+    config = parsed.config
+    _validate_references(config)
+    if _snapshot(config).config_hash != parsed.snapshot.config_hash:
+        raise ConfigurationError("snapshot", "snapshot does not match current configuration")
+    resources = AsyncExitStack()
+    session_owner: PollingSession | None = None
+    completed = False
+    try:
+        sources = await resources.enter_async_context(open_streaming_source_runtime(
+            parsed, secrets=secrets, reporter=stream_reporter, registry=registry,
+            max_decoded_response_bytes=max_decoded_response_bytes,
+            max_message_bytes=max_message_bytes,
+        ))
+        runtime = await resources.enter_async_context(open_client_runtime(
+            config, secrets=secrets, registry=registry,
+        ))
+        compiler = RoutingCompiler(runtime.registry)
+        compiler.compile(parsed.snapshot)
+        for target in config.targets:
+            client = runtime.clients.get(target.client_id)
+            if client is not None:
+                await client.validate_destination(dict(target.destination))
+        scheduler = ApsPollingScheduler() if scheduler_factory is None else scheduler_factory()
+        resources.push_async_callback(scheduler.aclose)
+
+        async def poll(index: int) -> None:
+            await session._poll(index)
+
+        def committed() -> None:
+            session._router.notify()
+
+        for index, source in enumerate(sources.polling):
+            scheduler.add(PollJob(
+                source.binding.source_id, source.interval_seconds, partial(poll, index),
+            ))
+        retry = config.retry
+        effective_settings = replace(
+            settings,
+            max_event_bytes=min(settings.max_event_bytes, config.engine.max_event_bytes),
+            max_batch_events=min(settings.max_batch_events, config.engine.max_batch_events),
+        )
+        storage = await resources.enter_async_context(open_polling_storage(
+            effective_settings, routing_retry_policy=RoutingRetryPolicy(
+                retry.routing_max_attempts, retry.base_delay_seconds, retry.max_delay_seconds,
+            ), delivery_retry_policy=DeliveryRetryPolicy(
+                retry.delivery_max_attempts, retry.base_delay_seconds, retry.max_delay_seconds,
+            ), clock=clock, jitter=jitter,
+        ))
+        await storage.inbox.persist_snapshot(parsed.snapshot)
+        supervisors = tuple(WebSocketSupervisor(
+            owned.source, storage.inbox, owned.binding,
+            backlog_soft_limit=config.workers.backlog_soft_limit,
+            backlog_hard_limit=config.workers.backlog_hard_limit,
+            on_committed=committed, reporter=stream_reporter, jitter=jitter,
+        ) for owned in sources.streaming)
+        session = PollingSession(
+            storage, runtime, compiler=compiler, sources=sources.polling, scheduler=scheduler,
+            config=config, reporter=reporter, clock=clock, supervisors=supervisors,
+        )
+        session_owner = session
+        resources.push_async_callback(session.aclose)
+        yield session
+        completed = True
+    finally:
+        failure = session_owner._lifecycle.error if session_owner is not None else None
+        if failure is None and not completed:
+            failure = sys.exception()
+        closing = asyncio.create_task(resources.aclose())
+        cancellation = await collect(closing)
+        if failure is not None:
+            raise failure
+        if session_owner is not None and session_owner._lifecycle.error is not None:
+            raise session_owner._lifecycle.error
+        closing.result()
+        if cancellation is not None:
+            raise cancellation

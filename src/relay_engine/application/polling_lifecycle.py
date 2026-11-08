@@ -6,13 +6,16 @@ from relay_engine.application.delivery_dispatcher import DeliveryDispatcher
 from relay_engine.application.polling_tasks import PollingTasks, collect
 from relay_engine.application.routing_worker import RoutingWorker
 from relay_engine.application.source_runner import SourceRunner
+from relay_engine.application.ws_supervisor import WebSocketSupervisor
 from relay_engine.contracts.scheduler import PollingScheduler
+
+type _SourceOwner = SourceRunner | WebSocketSupervisor
 
 
 class PollingLifecycle:
     def __init__(
         self, tasks: PollingTasks, scheduler: PollingScheduler, *, router: RoutingWorker,
-        dispatcher: DeliveryDispatcher, sources: tuple[SourceRunner, ...], grace_seconds: float,
+        dispatcher: DeliveryDispatcher, sources: tuple[_SourceOwner, ...], grace_seconds: float,
     ) -> None:
         self.tasks = tasks
         self.scheduler = scheduler

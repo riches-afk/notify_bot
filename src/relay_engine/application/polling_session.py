@@ -10,6 +10,7 @@ from relay_engine.application.routing_compiler import RoutingCompiler
 from relay_engine.application.routing_worker import RoutingWorker
 from relay_engine.application.source_runner import SourceRunner
 from relay_engine.application.source_runtime import OwnedPollingSource
+from relay_engine.application.ws_supervisor import WebSocketSupervisor
 from relay_engine.contracts.polling import PollingReport, PollingReporter, PollingStorage
 from relay_engine.contracts.scheduler import PollingScheduler
 from relay_engine.domain.errors import ValueConstraintError
@@ -22,6 +23,7 @@ class PollingSession:
         self, storage: PollingStorage, runtime: ClientRuntime, *, compiler: RoutingCompiler,
         sources: tuple[OwnedPollingSource, ...], scheduler: PollingScheduler,
         config: RelayConfig, reporter: PollingReporter, clock: Callable[[], int],
+        supervisors: tuple[WebSocketSupervisor, ...] = (),
     ) -> None:
         self.repository = storage.inbox
         self.deliveries = storage.deliveries
@@ -36,10 +38,12 @@ class PollingSession:
             backlog_hard_limit=config.workers.backlog_hard_limit,
             on_committed=self._router.notify, reporter=reporter,
         ) for owned in sources)
+        self._supervisors = supervisors
         self._tasks = PollingTasks(self._fail)
         self._lifecycle = PollingLifecycle(
             self._tasks, scheduler, router=self._router, dispatcher=self._dispatcher,
-            sources=self._sources, grace_seconds=config.engine.shutdown_grace_seconds,
+            sources=(*self._sources, *supervisors),
+            grace_seconds=config.engine.shutdown_grace_seconds,
         )
         self._owner: asyncio.Task[None] | None = None
         self._invoked = False
@@ -64,6 +68,8 @@ class PollingSession:
                 self._lifecycle.monitor = self._tasks.start(self._monitor(), worker=True)
                 self._lifecycle.scheduler.start()
                 self._lifecycle.started = True
+                for supervisor in self._supervisors:
+                    self._tasks.start(self._stream(supervisor), worker=True)
                 await self._lifecycle.stopped.wait()
             completed = True
         except asyncio.CancelledError as interrupted:
@@ -106,6 +112,10 @@ class PollingSession:
 
     async def _recover(self) -> None:
         await self.deliveries.recover_expired_claims(self._clock())
+
+    async def _stream(self, supervisor: WebSocketSupervisor) -> None:
+        if not self._lifecycle.stopped.is_set():
+            await supervisor.run()
 
     async def _monitor(self) -> None:
         try:
