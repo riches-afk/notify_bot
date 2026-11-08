@@ -3,11 +3,18 @@
 ## Scope
 
 本项目遵循 `python_message_relay_engine_design.md`，并按其 Phase 0-8 顺序实施。
-当前代码已实现至 Phase 4：保留纯路由与原子 fan-out，增加按目标独立发送、租约、
-尝试历史、重试恢复、Apprise adapter 与两类 DLQ CLI。主执行者最终本地验证为 PASS，
-最终独立 Phase 4 gate 为 APPROVE，confidence HIGH，无 blockers；不是生产或后续阶段批准。
-不要把空 `run`、Source schema-only 描述、`pending` deliveries 或后续表结构
-当作采集或后台自动发送能力，也不要提前增加后续阶段功能。
+当前 Phase 5 已实现：显式连续 HTTP pipeline 连接 polling、持久化入站、
+既有路由与投递，增加 APScheduler、背压及停机收尾。candidate1 的主执行者源码与
+wheel metadata/API QA 已局部 PASS；首轮独立 Phase 5 gate 为 REJECT / HIGH，唯一
+blocker 为 B1（MEDIUM），保留为历史。四文件根修复、主执行者 corrected-source QA、
+`corrected-b1` frozen gates 与完整 wheel/manual QA 已 PASS；一次新的串行独立 delta gate
+`bg_fdd09c27` 已返回 APPROVE / HIGH，B1 CLOSED，无 blockers，不是并行 panel。
+独立批准绑定 Phase 5 ADR 列明的 reviewed `corrected-b1` bytes，不覆盖后续文档字节，
+也不等于使用者验收或生产批准。
+Phase 4 的历史主执行者最终本地验证为 PASS，最终独立 Phase 4 gate 为 APPROVE，
+confidence HIGH，无 blockers；该结论仅属于其历史 tree/artifact，不批准 Phase 5。
+不要把空 CLI `run`、配置用 Source schema-only 描述、`pending` deliveries 或后续表结构
+当作自动运行能力。采集须显式调用 `open_polling` session 的 `run()`，不提前增加后续功能。
 Keep `requires-python = ">=3.12"` and the distribution name `relay-engine`.
 Use a `src/relay_engine` layout, single-process `asyncio`, and SQLite as the durable
 inbox source of truth. Follow the design over generic stack defaults.
@@ -35,8 +42,9 @@ SQLite paths. AST checks cannot prove the absence of indirect I/O; review it.
 
 ## Phase 2 Storage Boundary
 
-存储契约保持不变，路由与发送通过独立 API 装配。保持 `run` 为空、`config check` 只读；
-尚无 Source 执行、HTTP polling、WebSocket、retention、scheduler、完整生产 Runtime、
+本节保留 Phase 2 的存储边界，旧 API 不执行 Source、路由或发送；新增能力由独立入口装配。
+Phase 5 通过 additive `open_polling` 提供 HTTP polling 与 scheduler，不改变旧 openers。
+保持 CLI `run` 为空、`config check` 只读；仍无 WebSocket 执行、retention、完整生产 Runtime、
 `status` / `db` / `queue` 命令、部署或 metrics server。
 See `docs/decisions/phase-2-durable-inbox.md` for semantics and a public API example.
 
@@ -113,6 +121,7 @@ See `docs/decisions/phase-2-durable-inbox.md` for semantics and a public API exa
 `docs/decisions/phase-4-delivery.md`；主执行者最终根目录检查、源码与完整 wheel 手工重跑、
 真实 PTY 和原样 ADR 示例均已通过，最终独立 gate review 为 APPROVE / HIGH，无 blockers。
 首次 gate 结果无法恢复，仅为历史 INCONCLUSIVE；一次串行重试取得实际结论，不是 panel。
+本节 gate 与验证结论均为 Phase 4 历史，不是 Phase 5 候选版的批准。
 
 - Compose with `application.delivery.open_delivery(settings, *, config: RelayConfig,
   secrets: SecretProvider, retry_policy=None, dispatch_settings=None, registry=None,
@@ -185,6 +194,64 @@ See `docs/decisions/phase-2-durable-inbox.md` for semantics and a public API exa
   arbitrary SDK/plugin log sandboxing; plugins remain trusted code, and overlapping
   guard-owning compositions are rejected.
 
+## Phase 5 Polling Boundary
+
+为显式接入连续采集并保留历史 API，本阶段新增 `application.polling.open_polling`。
+完整行为、主执行者证据及可执行重跑命令见 `docs/decisions/phase-5-polling.md`。
+candidate1 源码 QA 与 wheel metadata/API QA 已局部通过，两项旧 manual QA blockers 已关闭；
+首轮独立 gate `bg_c7129024` 返回 REJECT / HIGH，唯一 blocker 为 B1（MEDIUM）。
+In candidate1, `scheduler.start()` synchronously raises A; later `scheduler.aclose()`
+raises B, and teardown replaces A with B. No resource leak or undrained task was observed.
+2026-11-08 的四文件根修复及主执行者源码 QA 已 PASS：Pytest 854/913、unittest 854、
+Ruff/Mypy clean。主执行者已实际通过 `corrected-b1` capture、frozen gates、wheel metadata
+与完整 wheel-first manual QA；新串行 delta gate `bg_fdd09c27` / `ses_e48a43ac4ffe662LzAuezQruTW`
+已返回 APPROVE / HIGH，B1 CLOSED，无 blockers。首轮 REJECT 不改写；独立批准仅属于
+ADR 中列明的 corrected-b1 review binding，不能从源码 PASS 推定其他工件通过。
+
+- Compose with `open_polling(settings, *, parsed, secrets, reporter, registry=None,
+  scheduler_factory=None, max_decoded_response_bytes=33_554_432, clock=..., jitter=...)`.
+  It yields `PollingSession` with `repository`, `deliveries`, `run`, `stop`, `aclose`.
+  Preflight before SQLite; persist `parsed.snapshot` on entry, but start no jobs,
+  workers or HTTP until explicit `run()`. `settings.database` is the selected path.
+  One invocation runs continuously; overlapping/repeated runs and restart are rejected.
+  The caller owns the run task and signals. There is no CLI `run -c PATH` command.
+- Enabled `ws_json` fails preflight before DB/network work. The full
+  `configs/relay.example.yaml` enables it: explicitly disable/remove that Source in
+  the caller's Phase 5 configuration, retaining valid route references. Don't change
+  the example just to make it a polling configuration; `config check` remains read-only.
+- Default SourceRuntime binds an actual `HttpJsonPollFactory` per enabled built-in
+  HTTP Source. Preserve canonical `HttpOptions`, credential validators, `PollingSource.fetch`,
+  `PluginFactory.create` and historical hashes. A supplied shared `Registry` must have
+  executable Source/Client/Processor factories as required; `builtin_registry()` Source
+  schemas aren't executable. Sources still don't import storage, routing or scheduling.
+- Fetch one HTTPS GET page per tick with TLS verification, redirects off, no hidden
+  retries/pagination. Preserve record order; use object-key paths, strict string IDs,
+  nullable JSON content and string-only text. Pair cursor mapping; missing next cursor
+  fails the page, null retains durable state. Empty/duplicate pages may advance a cursor.
+  Commit the whole batch/checkpoint atomically; fetch failure doesn't advance progress.
+- Enforce event/batch caps at storage ingestion for every Source with
+  `min(settings.max_event_bytes, parsed.config.engine.max_event_bytes)` and
+  `min(settings.max_batch_events, parsed.config.engine.max_batch_events)`, preserving
+  the caller's path and busy timeout. Defaults: 100 events, 256 KiB per serialized event,
+  reducible 32 MiB decoded response. The decoded cap isn't a whole-process memory bound.
+- Backlog is pending incoming events plus pending/retry/sending deliveries, including
+  future retries. `B >= soft` skips fetch, `B >= hard` reports hard pressure, `B < soft`
+  resumes; routing/delivery keep draining. This isn't a strict capacity reservation.
+- Use one interval job per Source with APScheduler v3, UTC, `MemoryJobStore`,
+  `AsyncIOExecutor`, `max_instances=1`, `coalesce=True`, `misfire_grace_time=1`.
+  Recover expired delivery claims before workers/scheduler start. Stop fresh admission,
+  pause scheduling, share the first grace budget, then request cancellation on expiry.
+  Drain through repeated cancellation before closing live resources; grace isn't a hard stop.
+- Reporting accepts only safe `PollingReport` fields. Known HTTP response-cleanup
+  `httpx.RequestError` failures normalize to `SourceError("request")`. HTTPX/httpcore
+  filters use a `ContextVar` for owned Source I/O/cleanup, preserving outside HTTP and
+  application markers. Polling storage holds its `aiosqlite` filter from connection entry
+  through physical close and the first public stop acknowledgement, without level changes.
+  While any owned storage context is active, the shared logger is globally suppressed,
+  including unrelated users; filters restore after exit. Old openers outside the guard
+  keep their behavior. This isn't an arbitrary SDK/plugin log sandbox; unexpected trusted
+  plugin exceptions propagate, so not every traceback is guaranteed secret-free.
+
 ## Commands
 
 Run from the repository root without resolving or installing anything:
@@ -213,11 +280,17 @@ exit 2 means usage error, including missing `-c` or invalid limit.
 After verified dependency installation, run the configured gates:
 
 ```bash
-pytest
-pytest tests/architecture
-ruff check .
-mypy
+python3 -m pytest
+python3 -m pytest tests/architecture
+python3 -m ruff check .
+python3 -m mypy
+python3 -m pip check
+python3 -m pytest -v tests/application/test_polling_session_https.py
+python3 -m pytest -v tests/application/test_polling_limits.py tests/sources/test_http_poll_cleanup.py tests/infrastructure/test_polling_storage_logging.py
 ```
+
+HTTPS harness 仅用 loopback、临时 SQLite、fake Client 与现有 OpenSSL 生成的临时证书/密钥。
+这些命令用于源码 checkout，`tests/` 不包含在 wheel；不能替代最终 wheel API/metadata QA。
 
 Write a failing behavior test first. Use normal `test_*_when_*` names and explicit
 Given/When/Then structure. Cover the real command surface as well as pure helpers.
@@ -240,6 +313,7 @@ not introduce competing lockfiles. Refresh it when phase-owned dependencies are
 added, after verifying their versions and APIs.
 The exact requirements are in `pyproject.toml`: Python >=3.12,
 `pydantic>=2,<3`, `PyYAML>=6,<7`, `aiosqlite>=0.22.1,<0.23`, `apprise>=2.1.0,<2.1.1`,
+`httpx>=0.28.1,<0.29`, `APScheduler>=3.11,<4`,
 build backend `setuptools`, dev group
 `pytest`, `ruff`, `mypy`, `types-PyYAML`. Add adapter
 dependencies only with the phase that uses them; Typer is optional and unused.
@@ -248,16 +322,23 @@ Phase 3 added no dependencies. Phase 4 adds only the Apprise direct requirement;
 the user supplied `extra/apprise` and manually installed 2.1.0. Source/tag identity
 and wheel hash metadata were verified, not byte parity. Metadata-only lock refresh
 used `--no-build-isolation`, temporary constraints and public PyPI, without installs.
-Parent comparison preserved all 20 original package records including hashes and
+The Phase 4 parent comparison preserved all 20 original package records including hashes and
 added 10 SDK-related records matching installed versions; only root `.` is editable.
 Pre-existing packaging/Pygments lock/runtime differences remain unchanged.
-Phase 5 owns HTTPX and `APScheduler>=3.11,<4`; Phase 6 owns websockets. Don't add them early.
+Phase 5 adds the HTTPX/APScheduler direct requirements. The user provisioned HTTPX 0.28.1
+and APScheduler 3.11.3 through pip. The resolver lock now has 36 records: 30 earlier
+records/hashes preserved, six new records for HTTPX, APScheduler, AnyIO 4.16.0,
+httpcore 1.0.9, h11 0.16.0 and tzlocal 5.4.5; only root `.` is editable. Preserve the old
+packaging/Pygments runtime-lock differences. Neither new SDK has `direct_url` metadata;
+don't claim a local-checkout origin or wheel byte parity. No install/clone occurred in
+this documentation pass. Phase 6 owns websockets; don't add later-phase dependencies early.
 
 Keep modules under 250 nonblank, non-comment lines. Do not use `Any`, `cast`,
 `type: ignore`, broad catches, or empty catches. Never log credentials, complete
 webhook URLs, authorization values, or message payloads. Preserve the design input
 and `docs/commit_msg.md`; stage or commit only when explicitly authorized.
-如实报告实际运行命令与缺失工具。Phase 3 证据及已批准 gate 保持历史归属；Phase 4 的
+如实报告实际运行命令与缺失工具。以下保留 Phase 4 历史记录，不是 Phase 5 的最终证据。
+Phase 3 证据及已批准 gate 保持历史归属；Phase 4 的
 早期 component/装配检查与 cleanup 执行者 654-test 报告也不是主执行者最终重跑。
 最终证据见 `docs/decisions/phase-4-delivery.md`：主执行者已亲自完成 pytest
 656 tests / 788 subtests、unittest 656 OK、architecture 18 tests / 178 subtests、
@@ -274,6 +355,57 @@ collector、SQLite first-stop acknowledgement 修复；本次 closure pass 未�
 未执行或授权真实 Telegram/Feishu 发送。
 验证仅限 Python 3.14.7/Linux，不证明 Python 3.12 或其他平台；本地检查不等于使用者验收、
 后续阶段或生产批准。
+
+Phase 5 主执行者截至 2026-11-08 的 candidate1 历史源码证据为 pytest 844 passed /
+910 subtests in 136.57s、unittest 844 OK in 131.110s、Ruff clean、Mypy 274 files clean。
+另亲自通过连续 HTTPS/native interval/SQLite/Router/Dispatcher/fake sink 的 2 events /
+4 sends、500/cursor/run-alive/restart、DEBUG privacy/outside markers/no surviving tasks，
+以及 single flight/Source independence、真实 soft/hard/resume、受控 grace expiry/
+repeated cancellation/one budget/resources live until drain。Custom Source 两类 lower caps
+均拒绝且无 checkpoint，HTTP late cleanup 返回 safe `SourceError`。unittest 的两条既有
+DLQ slow-task notices 与刻意 scheduler warnings 不影响 OK。主执行者随后实际重跑
+architecture 18 tests / 178 subtests、`pip check` clean，以及既有 SDK/API/CLI loopback
+和真实 PTY 的 source/wheel QA；candidate1 wheel metadata/API QA 为局部 PASS。
+Artifacts 位于相对根目录的 `../../tmp/opencode/`，具体路径及首轮完整 fingerprints
+见 Phase 5 ADR；它们不是仓库交付测试或 Phase 5 批准。部分早期 component reports
+无法恢复，不归到主执行者名下。首轮独立 gate 实际为 REJECT / HIGH，仅 B1（MEDIUM）；
+独立 Pytest 844 passed in 134.20s、architecture 18/178、Ruff/Mypy 274/pip check clean，
+其余目标、分层、lock 与 wheel/manual rows 已独立核验；reviewer 未重跑完整 unittest。
+首轮封存 archive/wheel/logs 保留且不改写；review 完成后旧 worktree 已移除。
+B1 根修复已完成于四个既有文件：`src/relay_engine/application/polling_session.py`、
+`src/relay_engine/application/polling.py`、`tests/application/test_polling_lifecycle_failures.py`
+与 `tests/application/test_polling_preflight.py`。两处 `completed` flags 限定注册只发生于
+actual exceptional exit；composition 在 teardown 前保留 owned primary error。
+首个四行补丁的 direct-await handled-caller 回归，以及主执行者在旧 candidate1 复现的
+whole-context inherited-state 问题均已有回归覆盖；不改变 public API、wire、limits 或依赖。
+2026-11-08 主执行者 corrected-source QA：Pytest 854 passed / 913 subtests in 137.09s、
+unittest 854 OK in 130.496s、Ruff clean、Mypy 274 files clean；主执行者已读四文件且 LSP clean。
+`phase5-parent-corrected-first-fatal.log` 中 startup-only/startup+cleanup/cleanup-only
+identities 均为 True，direct-await/whole-context handled-caller controls 均 PASS。
+上述 logs 位于 `../../tmp/opencode/`，完整路径见 ADR；137.09s / 130.496s 仅属于根目录
+源码 QA，不与下述 corrected frozen 结果混用。主执行者实际重跑 corrected-b1 frozen gates：
+Pytest 854/913 in 132.35s、unittest 854 OK in 125.728s、Ruff clean、Mypy 274 files clean。
+Offline wheel audit 已 PASS：116 package files、stubs/migration/RECORD/entrypoint、六项依赖
+与 exact UTF-8 README parity。完整 wheel-first manual set 已 PASS，包含三类 B1 identities、
+direct-await/whole-context handled-caller controls、HTTPS/native intervals/2 events/4 sends、
+500/cursor/run-alive/restart/privacy/no surviving tasks、pressure/single flight/shared grace/
+repeated cancellation/resources live、caps/cleanup，以及 legacy SDK/API/CLI、physical-tail/
+fairness/SDK privacy/真实 PTY（HTTP_POSTS=0）。日志为
+`phase5-parent-corrected-frozen-*.log` 与 `phase5-parent-wheel-corrected-*.log`。
+新串行 leaf gate `bg_fdd09c27` / `ses_e48a43ac4ffe662LzAuezQruTW` 的实际结论为
+APPROVE / HIGH，B1 CLOSED，无 blockers；完整持久 verdict 为
+`../../tmp/opencode/phase5-delta-gate-verdict.md`，完整 reviewed fingerprints 见 ADR。
+Reviewer 实际重跑 Pytest 854 passed in 147.47s、21 项 wheel-first unittest regressions、
+architecture 18/178、Ruff/Mypy 274/pip check，以及 wheel-first B1/continuous/pressure/caps/
+cleanup 与 before/after byte audits，日志为 `phase5-delta-gate-independent-*.log`。
+Reviewer 检查了主执行者 full unittest 854 与 legacy SDK/API/CLI、physical/privacy/PTY logs，
+但未独立重跑完整 unittest 或全部 legacy drivers；不得把这些 parent runs 归为独立重跑。
+这是首轮 REJECT 后一次新的串行 delta review，审查四文件 code/test repair，不是 verdict-only
+delta 或并行 panel。独立批准绑定已审查的 corrected-b1 字节，不覆盖后续 doc-only 字节。
+每次 verdict-doc 刷新须重建并验证最终 README/metadata，最终交付工件身份与实际结果绑定
+外部 ledger，不得据本 review 推定新字节 PASS；保持已批准的 code/test/config fingerprint。
+后续 doc-only 工件的主执行者字节审计不构成一次新的独立 review。
+本次文档整理不执行测试或构建；Markdown LSP 未配置时人工审阅，不安装工具。
 
 后续实现须保留已确认约束：WebSocket supervisor 无限重连、每次连接有超时、
 backoff cap 为 60s；保留期清理排除 open DLQ origins；Apprise 尽力取消受 transport
