@@ -1,7 +1,5 @@
-import os
 import socket
 import ssl
-import subprocess
 import sys
 import threading
 from collections.abc import Iterator, Mapping
@@ -11,9 +9,10 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Queue
-from tempfile import TemporaryDirectory
 from types import MappingProxyType
 from urllib.parse import urlsplit
+
+from tests.sources.tls_fixture import tls_certificate
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,38 +114,21 @@ class _Handler(BaseHTTPRequestHandler):
 
 @contextmanager
 def https_server() -> Iterator[HttpsServer]:
-    with TemporaryDirectory(prefix="relay-https-") as directory:
-        certificate = Path(directory) / "certificate.pem"
-        key = Path(directory) / "key.pem"
-        subprocess.run(
-            [
-                "openssl", "req", "-x509", "-newkey", "ec",
-                "-pkeyopt", "ec_paramgen_curve:prime256v1", "-noenc", "-batch",
-                "-config", os.devnull, "-subj", "/CN=relay-test-loopback", "-days", "1",
-                "-addext", "subjectAltName=IP:127.0.0.1",
-                "-addext", "basicConstraints=critical,CA:TRUE",
-                "-addext", "keyUsage=critical,digitalSignature,keyCertSign",
-                "-addext", "extendedKeyUsage=serverAuth",
-                "-addext", "subjectKeyIdentifier=hash",
-                "-keyout", str(key), "-out", str(certificate),
-            ],
-            check=True, capture_output=True, timeout=10,
+    with (
+        tls_certificate(prefix="relay-https-") as tls,
+        HttpsServer(tls.client_context, tls.certificate_path) as server,
+    ):
+        server.socket = tls.server_context.wrap_socket(
+            server.socket, server_side=True, do_handshake_on_connect=False,
         )
-        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        tls.load_cert_chain(certificate, key)
-        trust = ssl.create_default_context(cafile=str(certificate))
-        with HttpsServer(trust, certificate) as server:
-            server.socket = tls.wrap_socket(
-                server.socket, server_side=True, do_handshake_on_connect=False,
-            )
-            server.thread.start()
-            try:
-                yield server
-            finally:
-                for gate in server._gates:
-                    gate.release.set()
-                server.shutdown()
-                server.server_close()
-                server.thread.join()
-                if not server._errors.empty():
-                    raise server._errors.get_nowait()
+        server.thread.start()
+        try:
+            yield server
+        finally:
+            for gate in server._gates:
+                gate.release.set()
+            server.shutdown()
+            server.server_close()
+            server.thread.join()
+            if not server._errors.empty():
+                raise server._errors.get_nowait()
