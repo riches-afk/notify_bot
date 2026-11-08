@@ -13,5 +13,6 @@ class PollingSource(Source, Protocol):
     async def fetch(self, checkpoint: JsonValue) -> SourceBatch: ...
 
 
+@runtime_checkable
 class StreamingSource(Source, Protocol):
     def stream(self, checkpoint: JsonValue) -> AsyncIterator[SourceBatch]: ...
