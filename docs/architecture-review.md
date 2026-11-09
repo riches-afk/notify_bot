@@ -1,35 +1,124 @@
 # Phase 8 Architecture Review
 
-**Status: IN PROGRESS. 本文是首个已授权文档切片，不是 Phase 8 完成、独立批准或发布声明。**
-阶段起点由协调者提供：`master`，baseline HEAD `9cdfe74`；本切片未运行 Git 核验身份。
-本次只创建本文，检查现有测试及引用，不执行测试、构建、服务或 provider 请求。
+**Status: IN PROGRESS. 主执行者 Phase 8 QA PASS；ONE serial independent gate 与最终 README-bearing 工件仍为 PENDING。**
+本文更新已完成的主执行证据，不是 Phase 8 完成、独立批准或发布声明。
+阶段起点及实际 commit identities 由协调者记录于 repository-root-relative
+`../../tmp/opencode/phase8-execution-20261109.md`；本次文档更新只读该 ledger、测试及引用，未重跑 QA。
 实施按 [Incremental Commit Workflow](../AGENTS.md#incremental-commit-workflow) 分片，
-协调者审阅并立即提交本独立切片后，才进入下一切片；最终 QA 不作为首次提交的前置条件。
+六个既有切片均已由协调者实际提交，未等到 full QA 或最终工件审计后才开始提交。
 
 ## Scope And Evidence Status
 
 依据 [原始设计](../python_message_relay_engine_design.md) §10、§10.1、§12.2 建立逐项追踪。
+该设计是使用者提供的 untracked 外部上下文，保留原件，不属于 tracked source export。
 编号按原文顺序固定：`F01..F19`、`I01..I08`、`D01..D14`，不是原设计已有编号。
 现行接口与限定以 `AGENTS.md` 和 [Phase 7 ADR](decisions/phase-7-runtime.md) 为准，
 不把设计中的示意 API、早期空 CLI 或推荐指标当成当前契约。
 All test paths and commands below are relative to the repository root.
-`path.py::Class::test_method` denotes an existing pytest node ID, not a recorded run.
+`path.py::Class::test_method` identifies a test; execution scope and attribution are recorded below.
 
 | Code | Status | 本文中的含义 |
 | --- | --- | --- |
 | I | inspected-existing-test | 已读现有测试及相关断言，只证明引用和测试意图存在 |
+| V | primary verified | 主执行者已实际执行所引断言或人工核验；只关闭该行明示的范围，不是独立批准 |
 | P | pending execution | 当前候选版尚待实际运行、人工检查或补足证据，不是通过 |
 | L | accepted limitation | 按现行契约保留的语义限制，不是完整设计字面保证 |
 | D | deferred | 使用者明确排除或延期，不算本阶段待安装工具问题 |
 | H | missing historical external evidence | ADR 留有历史记录，原始外部工件未在本阶段重新核验 |
 
-`I/P` 表示已检查测试、待执行；`I/P/L` 还要求按限定解释结果。所有矩阵均为初始状态。
+`V/L` 是按限定核验，不是设计字面全保证；`V/P` 表示已有通过证据但仍有明确未闭合项。
+通过测试不自动关闭更宽的 inventory；`I05` 与 `F19` 另有下述主执行者 public-boundary witnesses。
 阶段开始时 `../../tmp/opencode` 为空，旧 logs、wheel、receipts、ledger 与 verdict 原件不可用。
 Phase 7 ADR 的 `1377` tests、source/wheel `10000/20000`、独立 `APPROVE / HIGH`
 均为 **H：仓库记录的历史**，不是本阶段新跑结果，也不是已重新检查的原始证据。
 不补造旧日志，不把新执行归为历史执行者，不从旧批准推定新 tree 或 wheel 已通过。
 环境边界为已有 **Python 3.14.7/Linux**；`requires-python >=3.12` 是要求，
-不是 Python 3.12、其他解释器或跨平台验证。本文未重新探测环境版本。
+不是 Python 3.12、其他解释器或跨平台验证。
+
+## Primary QA Evidence
+
+以下结果均来自当前 ledger 的主执行者实际 runs，不继承 Phase 7 verdict。
+两个 delegated read-only contributions 分别检查全部五个 core layers 及 input/privacy 路径、
+recovery/snapshot/retention/drain 路径，均未证明生产缺陷；指出的两个覆盖缺口由 E43/E44 补齐。
+这些 contributions、worker development runs 均不是独立 gate，也不冒充主执行者 manual runs。
+主执行者重读全部 changed Python files，亲自检查退出码、摘要与负控失败位置。
+
+| Primary scope | Actual result / evidence boundary |
+| --- | --- |
+| Full source gates, after both test commits | Pytest `1378 passed in 347.13s`; unittest `1378 OK in 339.872s`; architecture `30 passed / 598 subtests in 0.65s`; Ruff clean; strict Mypy `426` files clean; `pip check` clean. Both changed repository Python files have clean LSP and remain below 250 pure lines. |
+| Original explicit P0 selection | E01..E42: `76 passed / 161 subtests in 78.97s`. E43 and expanded E44 have separate focused runs below and are included in the later full source suites; the original selection count is not relabeled. |
+| Candidate wheel API | `141 tests OK in 15.626s`, with `133` audited main-runner relay origins. This does not establish arbitrary subprocess origins; E43 separately audits its actual CLI child. |
+| Source and candidate-wheel real CLI controls | All three scenarios PASS: failed-target-only DLQ requeue/privacy/no sibling resend; intentional SIGKILL, persisted-lease clock injection and live Online Backup/original-ID restore; repeated signals sharing one grace with owner/resources held through physical drain. |
+| Source and candidate-wheel PTY / blocked-loop | Both real daemons have all three descriptors on TTYs, two events/four durable successes, health `0`, TERM `0`, cold health `1`, witness `QA_RELAY_PTY_EXIT=0`. Blocking the loop for over `16s` leaves the sidecar unchanged and makes health `1` while status/SQL gauges and live provenance remain valid; release + TERM exits `0`. Each block produces one recognized scheduler warning, not blanket zero diagnostics. |
+| Protected inputs | Coordinator comparison against baseline `9cdfe74` confirms `src`, `configs`, `pyproject.toml`, `pylock.toml` and `docs/commit_msg.md` unchanged. Version `0.1.0`, seven dependency ranges, migration `0001`, wire/canonical hashes and provider example remain unchanged. |
+
+### Public Boundary Inventory
+
+主执行者另以外部 `boundary_witness.py` 在 source 和 candidate wheel 各执行 `11` 个有效模型
+往返检查，覆盖 text、JSON null/nested values、SourceEvent、InboundMessage 与两类 null-checkpoint
+SourceBatch，检查 message schema version 和 selected import root（各 `18` 个 relay modules）。
+唯一名称的 API-version `2` descriptor 在空 Registry 中被拒绝；同名 version `1` 随后可注册，
+排除 duplicate-name 假阳性。真实 `config check` 与 `run` 均在 DB/sidecar 创建前退出 `1`。
+`config check` 提供 `plugin.processors.phase8_api_mismatch` 路径；`run` 按既有隐私契约保留
+通用脱敏错误，不能宣称启动命令本身回显该插件名。初始外部见证误将两种诊断形态等同，
+失败与诊断记录已保留；按实际 CLI 契约修正见证后两种来源均 PASS，未修改生产输出。
+实际证据为 repository-root-relative `../../tmp/opencode/phase8-source-boundary-witness-corrected.log`
+与 `../../tmp/opencode/phase8-wheel-boundary-witness-corrected.log`；不是新增仓库测试计数或独立 gate。
+
+### Verified Test-Only Additions
+
+- E43: one old unrouted event is committed through a public inbox session that closes before
+  current Processor options and route targets change. A fresh real CLI, without a notify,
+  preserves the original ID/payload/hash and old rendering/two-target fan-out; new HTTPS/WSS
+  inputs use the new hash/rendering/second target. Four delivery IDs, success histories,
+  exact receipts, both snapshots, checkpoints, zero backlog/DLQ and clean exit are checked.
+  主执行者 source run `1 passed in 8.88s` with `-W error`; candidate-wheel run
+  `1 test OK in 8.404s`, `48` main-runner origins plus actual child creation/final origins checked.
+  隔离副本故意误用 current routes 后实际 RED，失败在 old rendering/fan-out；恢复后
+  GREEN `1 passed in 8.78s`。不是 import/setup failure，也不是精确 commit-before-wake crash hook。
+- E44: expanded existing `dlq show/requeue` coverage checks five unknown IDs, including
+  SQL-shaped values. Every invocation requires exit `1`, exact `not_found` JSON, empty
+  stderr, no ID echo and unchanged complete logical DB/schema dump. 主执行者 full module
+  `13 passed / 17 subtests in 24.11s`; isolated unsafe-interpolation control is actual RED:
+  four hostile show subtests fail behavior assertions while the plain ID passes.
+  正常实现为 GREEN，root production SQL 从未修改。Fixture hardcodes checkout `src`，
+  E44 仅为 source 证据，不是 wheel case 或完整安全审计。
+
+### Declared Load And Candidate Binding
+
+主执行者 source 与已审计 candidate wheel 各完成 `10,000` unique inputs、`20,000`
+successful deliveries、durable success attempts 和实际 SDK sends；两次实际退出码均为 `0`。
+First `2000/4000` 与 final `10000/20000` 均 durable-drained、backlog/DLQ `0`，
+event/delivery/receipt digests 完全一致。两者均满足 `<=1024 B/input`、`<=1800s`、
+`<=512 MiB` peak RSS、`<=32 MiB` drained-tail growth。
+
+| Origin | Elapsed | Peak RSS | Drained-tail growth |
+| --- | --- | --- | --- |
+| Source | `612.5148307229997s` | `103309312 B` | `6242304 B` |
+| Candidate wheel | `613.5620025029993s` | `102711296 B` | `4231168 B` |
+
+两者 daemon creation/final origins 均为 `136/147`，final module-byte digest 一致。
+各 `50000` WSS wire frames 是 fixture stable-ID replay，不是 unique inputs、generic resume、
+no-loss、24-hour soak、真实 provider 吞吐或通用内存上限证明。
+实际 logs 为 repository-root-relative `../../tmp/opencode/phase8-source-load.log` 与
+`../../tmp/opencode/phase8-wheel-load.log`；完整 digests、命令与执行归属见当前 ledger。
+
+Candidate wheel SHA-256 为 `061f413f6f71d6ecdd5af11fcb1d787365240f13f11987bc79905bfbe2b30d76`，
+来自已提交 `1620551` export；package inventory/bytes、stubs、migration、RECORD、entrypoint、
+七项依赖与 Python metadata、该次 captured README 的 exact UTF-8 METADATA body parity 均 PASS。
+它不是后续最终 README-bearing 工件，不能替代 G04/G07 的最终重建、审计和身份绑定。
+
+| Already executed slice | Actual commit identity |
+| --- | --- |
+| Acceptance traceability | `2844b663db6bcc06502152ea6816a946d4f99ecc` |
+| Operating runbook | `666483bc14a4800b6d1367dc5db7647d7254d30f` |
+| Unreleased changelog | `58eb5d8d61ac91795336f0f0b28fdd6770942b79` |
+| Current Phase 8 scope/links | `1620551c035ed88c7c3dddd2de08c0ab449f0e18` |
+| E44 SQL-shaped DLQ inputs | `d426b9a9e48883e5512c5a072a583b456f90948a` |
+| E43 fresh-CLI historical snapshot | `5948a45d8b1656e418f00efa7b9b07d1859c6283` |
+
+Full source QA 针对上述最后一个 commit；test-only changes 不改变 candidate wheel 的 runtime bytes。
+本次两份文档更新仍待协调者审阅并立即提交，不预填新 SHA 或自引用 final hash。
 
 ## Contract Qualifications
 
@@ -46,16 +135,17 @@ Phase 7 ADR 的 `1377` tests、source/wheel `10000/20000`、独立 `APPROVE / HI
 | Q09 | Online Backup 成功及 integrity 检查不等于恢复完成。必须恢复原有 pending event/delivery IDs、checkpoint、历史快照及绑定并真正继续处理；切换路径前停止全部 cooperating 和 legacy writers，不替换 live DB。 |
 | Q10 | Runtime/显式 db migrate 的 Linux ownership 是 cooperative，不约束旧 openers 或任意 writer。health 是事件循环最近观察加只读 DB probe，不是即时存活或 provider 健康保证。 |
 
-本切片保持 migration `0001`、版本、依赖、lock、wire/canonical hashes 与 provider example 不变。
+本阶段保持 migration `0001`、版本、依赖、lock、wire/canonical hashes 与 provider example 不变。
 全部 Docker、release/tag、真实 provider 流量、生产部署及完整安全审计均为 D，不产生相应工件。
 常见 YAML/模板注入及 owned-output 泄漏检查仍在本次 review 范围，不等于完整安全审计。
 
-## Existing Test Inventory
+## Test Evidence Inventory
 
-以下 `E` 引用均为 I/P，已检查相应测试实现，但未在本切片执行。矩阵复用编号以便复查。
+E01..E42 的实际 selected run 和 full suites、E43/E44 的 focused results 见 Primary QA Evidence。
+这些均为主执行者证据；除明示 wheel scope 外，其余节点只归为 source tests。
 同一行多个 node IDs 是互补证据；不得把分开的 component tests 写成已完成的整体验证。
 
-| ID | Existing concrete test nodes |
+| ID | Concrete test nodes |
 | --- | --- |
 | E01 | `tests/architecture/test_boundaries.py::ImportBoundaryTests::test_rejects_import_when_adapters_cross_layers`; `tests/architecture/test_boundaries.py::PackageArchitectureTests::test_package_obeys_boundaries_when_all_source_files_are_checked` |
 | E02 | `tests/architecture/test_phase7_cli_boundaries.py::PhaseSevenCliBoundaries::test_rejects_source_client_edge_when_injected_into_a_repository_snapshot`; `tests/architecture/test_phase7_cli_boundaries.py::PhaseSevenCliBoundaries::test_rejects_import_when_cli_helpers_access_drivers_or_third_party_libraries` |
@@ -99,101 +189,103 @@ Phase 7 ADR 的 `1377` tests、source/wheel `10000/20000`、独立 `APPROVE / HI
 | E40 | `tests/application/test_polling_session_https.py::PollingHttpsTests::test_runs_native_intervals_when_https_events_repeat_across_restart` |
 | E41 | `tests/infrastructure/test_inbox_storage.py::MigrationTests::test_reopens_idempotently_when_migration_was_already_applied`; `tests/infrastructure/test_inbox_boundaries.py::InboxBoundaryTests::test_sets_pragmas_when_each_connection_opens` |
 | E42 | `tests/infrastructure/test_delivery_atomicity.py::DeliveryAtomicityTests::test_rolls_back_death_and_history_when_dlq_insert_aborts`; `tests/infrastructure/test_delivery_atomicity.py::DeliveryAtomicityTests::test_rolls_back_success_when_attempt_update_aborts` |
+| E43 | `tests/application/test_runtime_snapshot_restart.py::RuntimeSnapshotRestartTests::test_preserves_historical_work_when_fresh_cli_uses_changed_rules` |
+| E44 | `tests/unit/test_dlq_cli.py::DlqReadCliTests::test_reports_not_found_when_untrusted_id_has_no_record` |
 
 ## Design Section 10 Failure Matrix
 
 每行都是本 review 的 P0 inventory 项，验收断言用 English 精确描述。限定见 Q01..Q10。
-`P` 包括实际执行及未闭合组合场景，不能因找到测试就升级为通过。
+V 仅代表明示断言已经主执行核验；未注入的精确 instruction windows 不据此声称已经复现。
 
-| ID | 原设计故障 | Required assertion / inspected evidence | Initial status |
+| ID | 原设计故障 | Verified assertion / remaining qualification | Current status |
 | --- | --- | --- | --- |
-| F01 | Source 获取失败 | No commit or wake; persisted checkpoint unchanged; E03. | I/P |
-| F02 | Batch 第 N 条校验失败 | Reject the whole batch; zero inserted events and unchanged checkpoint; E04. | I/P |
-| F03 | 入站写后、commit 前中断 | Roll back events and checkpoint; drain repeated cancellation before reuse; E05, E06. | I/P |
-| F04 | commit 后、唤醒前崩溃 | Recover persisted work without notify; E06, E07, E22 are component evidence, not one exact-window process-crash control. | I/P |
-| F05 | 路由零 target | Mark routed with zero deliveries; repeated scans do no work; E08. | I/P |
-| F06 | Processor 抛错 | Typed routing failure retries whole event, then routing DLQ; zero partial deliveries; E08. Unexpected trusted-plugin bugs propagate. | I/P/L |
-| F07 | 部分 fan-out 后事务失败 | Roll back all deliveries and parent routed transition; E09. | I/P |
-| F08 | A 成功、B 失败 | A sends once; only B retries/exhausts; independent attempts and DLQ; E10, E24. | I/P |
-| F09 | B 超时但远端已收到 | Keep started until physical drain, then unknown/send_timeout; remote duplicate remains possible; E11, Q02. | I/P/L |
-| F10 | 发送成功、记账前崩溃 | Expired sending becomes explicit unknown before retry; E12, E37. CLI control kills an admitted send, not every possible post-success instruction window. | I/P/L |
-| F11 | 旧 claim 回包 | Stale token success/failure/refund returns False and changes no durable row; E12. | I/P |
-| F12 | 多次 429 | Generic trusted Retry-After is capped without jitter; sibling remains independent; E13, E24. Repeated-rate-limit integration remains to verify; Apprise Boolean cannot expose 429, Q03. | I/P/L |
-| F13 | 明确权限/永久 4xx | Explicit generic permanent classification creates delivery DLQ atomically; E13, E42. Apprise remote False remains unknown, E14, Q03. | I/P/L |
-| F14 | WS 非法 JSON | Reject/report invalid application messages and process the following valid message; E15. SDK oversize may instead close transport. | I/P/L |
-| F15 | WS 长断网且无 replay | Reconnect indefinitely with capped delay and gap_risk; no fabricated loss/recovery count; E16, Q04. | I/P/L |
-| F16 | SQLite busy/disk full | Preserve batch/checkpoint on busy/FULL; propagate storage failure to stop acquisition, never discard durable work; E17, E03. Runtime alarm verification remains pending. FULL uses SQLite page-limit injection, not host-disk exhaustion. | I/P |
-| F17 | 删除未完结数据 | Retention excludes pending/retry/sending, open family DLQ and unfinished history; E18, Q06. | I/P/L |
-| F18 | 目标密钥未配置 | Config/preflight fails before DB work or sends; E19, E20. Real runtime command boundary still needs fresh controls. | I/P |
-| F19 | 重复插件/API 错误 | Reject invalid registration/discovery; E21. Independently verify API-version rejection and safe plugin-name diagnostics, not just duplicate-name rejection. | I/P |
+| F01 | Source 获取失败 | No commit or wake; persisted checkpoint unchanged; E03. | V |
+| F02 | Batch 第 N 条校验失败 | Reject the whole batch; zero inserted events and unchanged checkpoint; E04. | V |
+| F03 | 入站写后、commit 前中断 | Roll back events and checkpoint; drain repeated cancellation before reuse; E05, E06. | V |
+| F04 | commit 后、唤醒前崩溃 | Fresh CLI resumes old committed pending work after the seeding session closes, without notify; E43 plus E06/E07/E22. This is restart recovery proof, not a literal crash at the commit-before-wake instruction. | V/L |
+| F05 | 路由零 target | Mark routed with zero deliveries; repeated scans do no work; E08. | V |
+| F06 | Processor 抛错 | Typed routing failure retries whole event, then routing DLQ; zero partial deliveries; E08. Unexpected trusted-plugin bugs propagate. | V/L |
+| F07 | 部分 fan-out 后事务失败 | Roll back all deliveries and parent routed transition; E09. | V |
+| F08 | A 成功、B 失败 | A sends once; only B retries/exhausts; independent attempts and DLQ; E10, E24 and source/wheel CLI controls. | V |
+| F09 | B 超时但远端已收到 | Keep started until physical drain, then unknown/send_timeout; remote duplicate remains possible; E11, Q02. | V/L |
+| F10 | 发送成功、记账前崩溃 | CLI is killed after remote receipt while the response is gated; lease recovery and E12/E42 component assertions preserve unknown/atomic accounting. Not an exact post-SDK-return/pre-accounting hook; E37, Q02. | V/L |
+| F11 | 旧 claim 回包 | Stale token success/failure/refund returns False and changes no durable row; E12. | V |
+| F12 | 多次 429 | Generic typed rate_limited/Retry-After cap and sibling isolation are verified separately in E13/E24, with repeated-failure isolation in E10. Not a separately injected repeated-rate-limit composition or Apprise HTTP 429 inference; Q03. | V/L |
+| F13 | 明确权限/永久 4xx | Explicit generic permanent classification creates delivery DLQ atomically; E13, E42. Apprise remote False remains unknown, E14, Q03. | V/L |
+| F14 | WS 非法 JSON | Reject/report invalid application messages and process the following valid message; E15. SDK oversize may instead close transport. | V/L |
+| F15 | WS 长断网且无 replay | Reconnect indefinitely with capped delay and gap_risk; no fabricated loss/recovery count; E16, Q04. | V/L |
+| F16 | SQLite busy/disk full | Real SQL page-limit/lock controls preserve batch/checkpoint; E17. Storage-error propagation E03 and Runtime failed-publication/drain E35 are component proofs, not one host-disk-exhaustion/runtime-alarm scenario. | V/L |
+| F17 | 删除未完结数据 | Retention excludes pending/retry/sending, open family DLQ and unfinished history; E18, Q06. | V/L |
+| F18 | 目标密钥未配置 | Config/preflight fails before DB work or sends; E19, E20. These assertions establish config/application boundaries, not provider authentication. | V |
+| F19 | 重复插件/API 错误 | E21 plus source/wheel public-boundary witnesses reject a unique unsupported API before insertion/DB work. Config check reports the plugin path; run deliberately emits the generic safe configuration error. | V/L |
 
 ## Design Section 10.1 Invariants
 
-| ID | 原设计不变量 | Evidence and required follow-through | Initial status |
+| ID | 原设计不变量 | Evidence and remaining qualification | Current status |
 | --- | --- | --- | --- |
-| I01 | 相同 source/dedup_key 重复提交只保留一条 | E22 tests replay across reopen and source namespaces; audit N-repeat coverage. Content-window cross-bucket replay is not strong idempotency. | I/P/L |
-| I02 | 每个 routed intent 最多一个 Delivery | E23 checks existing tuple preservation and distinct route identities; retain UNIQUE(event_id, route_id, target_id). | I/P |
-| I03 | succeeded 无自动回退 | E24 rejects repeated completion; E10 never resends succeeded sibling; verify recovery paths too. | I/P |
-| I04 | target attempts/next_attempt 互不串改 | E24 compares sibling rows/history; E10 checks six B failures against one A send. | I/P |
-| I05 | Event/Content JSON 往返等价 | E25 covers InboundMessage JSON round trip; complete SourceEvent/text/JSON variant inventory before closing this broader invariant. | I/P |
-| I06 | 同规范化规则同 hash，不同规则不同 hash | E26 covers effective defaults, secret-value independence and semantic ordering; E30 checks changed current rules and forged cache envelopes. | I/P |
-| I07 | 日志/SQLite 无凭证泄漏 | E27, E26, E13, E37 cover owned logs, snapshot projection, fixed error persistence and CLI canaries. Scan resolved-secret canaries, not legitimate message content; Q07/Q08 apply. | I/P/L |
-| I08 | 所有相关模块禁止跨层 import | E01, E02 cover repository AST and forbidden-edge control. Require manual indirect-I/O/call-graph review as a separate gate; AST success alone is insufficient. | I/P |
+| I01 | 相同 source/dedup_key 重复提交只保留一条 | E22 tests replay across reopen and source namespaces; full loads reconcile repeated stable IDs against unique durable inputs. Content-window cross-bucket replay is not strong idempotency. | V/L |
+| I02 | 每个 routed intent 最多一个 Delivery | E23 checks existing tuple preservation and distinct route identities; retain UNIQUE(event_id, route_id, target_id). | V |
+| I03 | succeeded 无自动回退 | E24 rejects repeated completion; E10 never resends succeeded sibling; E12/E37 verify recovery with existing IDs and settled siblings. | V |
+| I04 | target attempts/next_attempt 互不串改 | E24 compares sibling rows/history; E10 checks six B failures against one A send. | V |
+| I05 | Event/Content JSON 往返等价 | E25 plus source/wheel public-boundary witnesses verify 11 representative text/JSON-null/nested-JSON, SourceEvent/InboundMessage and SourceBatch round trips, schema version and checkpoint flag distinctions. | V |
+| I06 | 同规范化规则同 hash，不同规则不同 hash | E26 covers effective defaults, secret-value independence and semantic ordering; E30/E43 verify historical/new rules and hash separation across restart. | V |
+| I07 | 日志/SQLite 无凭证泄漏 | E27/E26/E13 and source/wheel E37 controls verify owned output/snapshot/error-field canaries; E44 adds source-only SQL-shaped ID/no-echo/no-write coverage. Legitimate message content remains in SQLite; Q07/Q08 apply. | V/L |
+| I08 | 所有相关模块禁止跨层 import | E01/E02 AST and forbidden-edge control pass. Bounded manual review reads all five core layers and relevant indirect-I/O/input paths, with no proven violation; not a plugin sandbox or full security audit. | V/L |
 
 ## Design Section 12.2 Definition Of Done
 
-十四项保持原始顺序，不勾选完成；历史数字不用于关闭当前 DoD。
+十四项保持原始顺序；V 是当前主执行证据，不代表全部 gates 完成或独立批准。
 
-| ID | 原设计 DoD | Concrete trace / remaining acceptance | Initial status |
+| ID | 原设计 DoD | Concrete trace / remaining acceptance | Current status |
 | --- | --- | --- | --- |
-| D01 | Source/Processing/Client 无互导或直接具体调用 | I08, E01/E02; review dynamic imports, initializers, service locators and indirect runtime calls manually. | I/P |
-| D02 | SourceBatch/checkpoint 同事务、故障回滚 | F01..F04, E04/E05/E06/E22; execute rollback and queued-COMMIT controls. | I/P |
-| D03 | 不可变快照、路由/fan-out 同事务 | F07, E28/E29/E30/E31/E32; validate stored bytes before cache, old rules after current config changes, and changed-target rejection. | I/P |
-| D04 | 每个 event/route/target 独立重试/死信 | F08/F13, I02/I04, E23/E24/E42; retain lifetime attempts and failed-target-only requeue, E37. | I/P |
-| D05 | sending 租约/token/重启恢复 | F10/F11, E12/E37; explicit unknown, stale CAS rejection and original-ID recovery. | I/P/L |
-| D06 | 不承诺 exactly-once，说明含糊超时重复风险 | F09/F10, E11/E12; wording must retain Q02 in final README/runbook. | I/P/L |
-| D07 | HTTP/WS 本地上游和故障测试 | E40, E15/E16, E37; real TLS mixed source/wheel controls remain pending. | I/P/L |
-| D08 | text/JSON 校验、大小限制、受限模板 | E25/E38/E39; verify storage caps for custom Sources as well as model boundaries. | I/P |
-| D09 | YAML/Registry/Entry Points/密钥与脱敏 | F18/F19, E19/E20/E21/E26/E38; trusted import is not a sandbox. | I/P/L |
-| D10 | Migration/外键/WAL/备份/retention 可执行 | E41/E17/E18/E33/E34; actual pending-ID resume required by Q09, not file-exists proof. | I/P/L |
-| D11 | CLI 启动/config/status/DLQ 查看重投 | E35/E36/E37/E38/E34; execute real command exits 0/1/2, health freshness and real PTY; old inert openers stay explicit. | I/P |
-| D12 | Telegram/飞书 env 凭证、单目标结果 | E19/E14/E10/E37 are adapter/loopback evidence only. Real Telegram/Feishu traffic is deferred; no provider delivery claim. | I/P/L/D |
-| D13 | 本地 E2E 与 10,000 条/日仿真 | Existing driver `tests/manual/phase7_acceptance.py::run_acceptance`; historical Phase 7 counts are H. Fresh full source and final-wheel loads required. | I/P/H |
-| D14 | README/Runbook 操作、限制、排错、备份升级 | Current README/Phase 7 ADR are context only; `docs/operating-runbook.md` is a later planned deliverable, not an existing reference or this slice's edit. | P |
+| D01 | Source/Processing/Client 无互导或直接具体调用 | I08, E01/E02; AST controls and bounded manual five-core-layer review complete; no proven production violation. | V/L |
+| D02 | SourceBatch/checkpoint 同事务、故障回滚 | F01..F04, E04/E05/E06/E22/E43; rollback, queued-COMMIT and fresh-CLI durable-work recovery pass within F04's stated scope. | V/L |
+| D03 | 不可变快照、路由/fan-out 同事务 | F07, E28/E29/E30/E31/E32/E43; stored-byte validation, immutable snapshots, historical/new rules across restart and changed-target rejection pass. | V |
+| D04 | 每个 event/route/target 独立重试/死信 | F08/F13, I02/I04, E23/E24/E42 and source/wheel E37 controls verify independent retries, lifetime attempts and failed-target-only requeue. | V |
+| D05 | sending 租约/token/重启恢复 | F10/F11, E12/E37; explicit unknown, stale CAS rejection and original-ID recovery; F10's exact-window limitation remains. | V/L |
+| D06 | 不承诺 exactly-once，说明含糊超时重复风险 | F09/F10, E11/E12; Q02 remains explicit here, in README and the runbook. Final documentation/artifact binding stays G07. | V/L |
+| D07 | HTTP/WS 本地上游和故障测试 | E40, E15/E16/E37/E43 and primary source/wheel TLS mixed CLI controls pass; generic WS still has no replay guarantee. | V/L |
+| D08 | text/JSON 校验、大小限制、受限模板 | E25/E38/E39 and full source cap regressions pass, including custom Sources; I05 has separate source/wheel public-boundary variant witnesses. | V |
+| D09 | YAML/Registry/Entry Points/密钥与脱敏 | F18/F19, E19/E20/E21/E26/E38/E44 and unique-API source/wheel command witnesses pass within their stated privacy boundaries. Trusted import is not a sandbox. | V/L |
+| D10 | Migration/外键/WAL/备份/retention 可执行 | E41/E17/E18/E33/E34 and source/wheel E37 controls verify original pending-ID resume, checkpoints and bindings under Q09, not file-exists proof. | V/L |
+| D11 | CLI 启动/config/status/DLQ 查看重投 | E35/E36/E37/E38/E34/E43/E44 plus actual exits 0/1/2, real PTY and blocked-loop stale-health/visible-DB controls pass; E44 is source-only. Old inert openers stay explicit. | V/L |
+| D12 | Telegram/飞书 env 凭证、单目标结果 | E19/E14/E10/E37 are adapter/loopback evidence only. Real Telegram/Feishu traffic is deferred; no provider delivery claim. | V/L/D |
+| D13 | 本地 E2E 与 10,000 条/日仿真 | `tests/manual/phase7_acceptance.py::run_acceptance`: fresh source/candidate-wheel 10000/20000 loads PASS with reconciled identities and declared budgets. Accelerated simulation only; final artifact remains G04/G07. | V/L |
+| D14 | README/Runbook 操作、限制、排错、备份升级 | [README](../README.md), [runbook](operating-runbook.md) and [Unreleased changelog](../CHANGELOG.md#unreleased) exist; primary real-CLI rehearsals support operations/recovery guidance. Final verdict refresh and delivery binding remain G06/G07. | V/P |
 
-## P0 Inventory And Open Evidence Gaps
+## P0 Inventory And Qualified Evidence
 
 这里的 P0 是 review inventory，不是仓库 pytest marker；不使用或虚构 `pytest -m p0`。
-Minimum P0 selection = all nodes listed in E01..E42, traced through F01..F19 and
-the invariant/DoD supplements. Expand every E row to all its listed nodes.
-执行清单须逐条绑定 F/I/D、实际命令、退出码、断言、候选字节及执行者，不能只报总 tests 数。
-完整 suite 不能代替下列覆盖缺口的核验；新增行为测试须先实际失败，再按批准范围修复并独立提交。
+Original P0 selection = all nodes in E01..E42, actually run as recorded above.
+Current inventory also includes E43/E44, with separate primary focused/sensitivity evidence.
+完整 suites 不能代替更宽场景的核验；以下保留实际证明边界，不为凑数增加测试或扩大生产修复授权。
 
-| Gap | 为何尚未关闭 | Exact verification required |
+| Gap | Current status | Verified scope / remaining qualification |
 | --- | --- | --- |
-| P0-G01 | import guard 不证明纯计算或无反向运行时调用 | Inspect import/from forms, relative/root-package aliases, nested/type-only imports, dynamic imports, initializers, injected concrete calls and indirect I/O in domain/contracts/processing; run E01/E02 forbidden-edge control. |
-| P0-G02 | component coverage 不等于每个进程故障窗口已注入 | Resolve F04 exact commit-before-wake crash evidence, F10 post-send accounting window, F12 repeated trusted rate-limit sibling isolation, F16 runtime alarm, and F19 independent invalid-API/name diagnostics; add targeted regressions only if existing coverage is insufficient. |
-| P0-G03 | 不变量和隐私尚未做最终候选扫描 | Complete I01/I05 variant inventory; run E26/E28/E29/E30/E31/E32; scan fake-secret canaries across owned logs, snapshots, sidecar, CLI and safe persisted error fields under Q07/Q08. |
-| P0-G04 | 备份存在不等于恢复原任务 | Run E33/E37 and inspect `tests/infrastructure/operations_backup_fixture.py::OperationsBackupFixture::assert_restores_pending_work` plus `tests/manual/phase7_control_recovery.py::crash_backup_control`; compare original IDs, snapshots/bindings/checkpoints, then finish those pending IDs. |
+| P0-G01 | V/L | E01/E02 controls and bounded manual five-core-layer/input review found no proven architecture violation. AST alone is not the proof; trusted plugins remain outside sandbox guarantees. |
+| P0-G02 | V/L | E43 closes the fresh-CLI/historical-work composition gap, not a literal F04 crash hook. F10 uses remote receipt plus lease/atomic-storage proof; F12 uses separate typed-rate-limit/sibling assertions; F16 uses real page-limit/lock plus propagation/Runtime component proof. F19 has independent unique-API rejection and qualified command diagnostics. |
+| P0-G03 | V/L | E26/E28/E29/E30/E31/E32 and source/wheel privacy controls pass under Q07/Q08; E44 adds source-only SQL-shaped-ID/no-write/no-echo coverage with an actual unsafe-query negative control. I05 has separate source/wheel valid-variant round-trip witnesses. |
+| P0-G04 | V/L | E33/E37 and actual source/wheel recovery controls compare original IDs, historical bindings/checkpoints and complete pending work from original and backup. See `tests/infrastructure/operations_backup_fixture.py::OperationsBackupFixture::assert_restores_pending_work` and `tests/manual/phase7_control_recovery.py::crash_backup_control`; test lease-clock injection is not operator recovery guidance. |
 
-## Remaining Gates
+## Gate Status And Pending Delivery
 
-以下是后续协调者工作，不是本切片已执行的命令。先完成各独立切片的 focused checks 和立即提交，
-再做阶段最终验证；发现修复使用新提交，不 amend/squash，也不累计到阶段末才开始提交。
+主执行者 QA 与 inventory 核验已完成，尚不等于阶段完成。下表分开 primary PASS、
+ONE serial independent gate 和最终工件；具体生产修复仍须另行批准。
 
 | Gate | 状态 | Required scope |
 | --- | --- | --- |
-| G01 源码与边界 | P | Full pytest/unittest, architecture plus forbidden-edge control, Ruff, strict Mypy, pip check; relevant Python LSP and module-size audit; protected-byte comparison. |
-| G02 人工架构与风险 | P | Close P0-G01..G04 with code inspection and real-surface evidence; review common injection/privacy boundaries, not a full security audit. |
-| G03 实际运维 | P | Source/wheel API and CLI, real PTY, cold reads without plugins/secrets/create/migrate, blocked-loop stale health with DB gauges visible, DLQ privacy/requeue, lease recovery and shared-grace physical drain. |
-| G04 最终工件 | P | Rebuild final README-bearing wheel without install/resolution; audit package/stubs/migration/RECORD/entrypoint, declared dependencies/Python metadata, exact UTF-8 README/METADATA body parity and wheel import origins. |
-| G05 完整负载 | P/H | Fresh source and final-wheel runs: 10,000 unique inputs, 20,000 successful deliveries, <=1 KiB/input, <=1800s, <=512 MiB peak RSS and <=32 MiB drained-tail growth; reconcile identities, attempts, receipts, backlog/DLQ. |
-| G06 独立审查 | P | ONE serial independent gate after primary source/wheel/manual/full-load evidence; bind exact reviewed bytes and distinguish reviewer reruns from evidence inspection. No parallel panel or inherited verdict. |
-| G07 文档与交付绑定 | P | Later runbook/changelog and approved README limitations; external ledger records final doc/tree/wheel identities, parity, actual commands/results/owners and actual commit identities, never self-referential final hashes. |
+| G01 源码与边界 | V | Full source gates, architecture forbidden-edge control, both changed Python files' Ruff/Mypy/LSP and size checks, protected-byte comparison PASS; actual results above. |
+| G02 人工架构与风险 | V/L | Bounded primary architecture/input/privacy/reliability review complete, no proven production defect; E43/E44 close its two coverage gaps. I05/F19 public-boundary inventory witnesses pass for source and wheel. Not a full security audit. |
+| G03 实际运维 | V/L | Primary source/candidate-wheel API/CLI, real PTY, cold reads, blocked-loop stale health/visible DB, DLQ privacy/requeue, lease/backup restore and shared-grace physical drain PASS within recorded origin/fixture limits. |
+| G04 最终工件 | P | Candidate audit PASS is not final delivery. Rebuild final README-bearing wheel without install/resolution; audit package/stubs/migration/RECORD/entrypoint, dependencies/Python metadata, exact UTF-8 README/METADATA parity and import origins; bind actual final identities. |
+| G05 完整负载 | V/L | Fresh source and audited candidate wheel each PASS 10000 unique inputs/20000 successful deliveries and all declared time/RSS/input budgets, with identical digests and backlog/DLQ0. This binds candidate 061f...d76 only, not a future final wheel. |
+| G06 独立审查 | P | ONE serial independent gate after primary QA and coordinator freeze; bind exact reviewed bytes and distinguish reviewer reruns from evidence inspection. Not yet dispatched/completed here; no parallel panel or inherited verdict. |
+| G07 文档与交付绑定 | P | Runbook/changelog exist; current evidence refresh awaits coordinator review/commit. Final verdict-doc refresh and external final doc/tree/wheel/README parity/actual commit bindings remain pending; no self-referential final hashes. |
 
-### Future Source Commands
+### Source Reproduction Commands
 
-Use only already provisioned dependencies. These commands have not been run for this slice.
+主执行者已运行对应入口，准确命令、退出码与 logs 见当前 ledger；本文更新没有重跑。
+Use only already provisioned dependencies. Run from the repository root.
 
 ```bash
 python3 -m pytest
@@ -206,25 +298,31 @@ PYTHONPATH=src:. timeout --signal=TERM --kill-after=10s 1830s python3 -m tests.m
 PYTHONPATH=.:src timeout --signal=TERM --kill-after=15s 180s python3 -m tests.manual.phase7_controls --relay-path src --scenario all
 ```
 
-### Future Wheel And Load Evidence
+### Wheel Reproduction Scope
 
-`wheel-imports` below is a caller-selected relative extraction of the final audited wheel,
-not a supplied artifact. Do not install it; keep checkout src out of wheel-mode import paths.
+`wheel-imports` below is a caller-selected relative extraction, not a supplied artifact.
+Recorded candidate runs used `../../tmp/opencode/phase8-wheel-imports`; future final-artifact
+checks must select and bind the actual final wheel. Do not install it; keep checkout `src`
+out of wheel-mode import paths and avoid Pytest's source-path injection.
 
 ```bash
 PHASE7_RELAY_PATH=wheel-imports PYTHONPATH=.:wheel-imports python3 -m unittest tests.application.test_phase7_cli_controls -v
+PHASE7_RELAY_PATH=wheel-imports PYTHONPATH=.:wheel-imports python3 -m unittest tests.application.test_runtime_snapshot_restart -v
 PHASE7_RELAY_PATH=wheel-imports PYTHONPATH=.:wheel-imports timeout --signal=TERM --kill-after=10s 1830s python3 -m tests.manual.phase7_acceptance --relay-path wheel-imports
 PHASE7_RELAY_PATH=wheel-imports PYTHONPATH=.:wheel-imports timeout --signal=TERM --kill-after=15s 180s python3 -m tests.manual.phase7_controls --relay-path wheel-imports --scenario all
 ```
 
-这些只是 G03/G05 的既有入口，不替代完整 wheel API/metadata 审计或 source-hardcoded test 筛选。
+这些是 G03/G05/E43 的重跑入口，不替代完整 wheel API/metadata 审计或 source-hardcoded test 筛选。
+E44 的 CLI fixture 固定 checkout `src`，不能列为 wheel coverage。
 完整负载比较 first `2000/4000` 与 final `10000/20000` 的 equivalent durable-drained checkpoints；
 小样本、wire-frame 数、sink 到达或累计 attempts 不能代替唯一任务与持久化终态核对。
 加速模拟不是 24-hour soak、provider 吞吐或通用内存上限证明；fixture stable-ID replay 不改变 Q04。
 
-## Slice Handoff
+## Coordinator Handoff
 
-本切片的可核验产物仅为本文及既有路径/测试符号的静态引用检查，没有新的行为 QA 结果。
-协调者须审阅本文件后立即原子提交，记录实际 commit identity，再开始下一个独立切片。
-本文不写当前文件的自引用 final hash，也不预填尚未发生的测试结果或独立 verdict。
-在 G01..G07 获得真实记录并解释所有缺口前，整体状态继续为 **IN PROGRESS**。
+本次只更新本文与 `CHANGELOG.md`，按现有 ledger 归属已完成的 PRIMARY QA 和 test-only additions，
+执行文档/引用静态核对，不运行 Git、tests、build、services、network 或安装。
+协调者审阅后立即原子提交并记录实际身份，再冻结 candidate 并进行 ONE serial independent gate。
+I05/F19 inventory 已由协调者补充核验；G06 verdict、G04 最终 README-bearing 工件及 G07 final binding 仍为 PENDING。
+不写自引用 final hash，不预填 verdict；主执行 PASS 不等于独立批准、发布或生产批准。
+整体 Phase 8 继续为 **IN PROGRESS**，直到剩余核验、独立 gate 和最终交付审计实际闭合。
