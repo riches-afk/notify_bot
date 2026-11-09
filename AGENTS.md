@@ -1,5 +1,38 @@
 # Project Guidance
 
+## Incremental Commit Workflow
+
+本节适用于今后经使用者批准的实施工作，避免把提交集中到阶段末。旧阶段的闭合指令与提交数量
+仅作历史背景，不是未来提交门槛。本项目流程优先于通用 Git skill 的批量提交与文件数量配额默认，
+但仍以使用者当前明确指令为准；本节不为无关请求或范围提供授权。
+
+- User approval of an implementation plan authorizes its covered changes and local
+  staging/commits throughout implementation. Stay within that approved scope. Don't
+  push or rewrite history; this policy doesn't authorize either operation.
+- Divide work into dependency-ordered behavior slices. Each commit must depend only
+  on already committed work, never uncommitted changes. Choose coherent behavior
+  boundaries, not file-count formulas, minimum commit quotas or target counts.
+- For behavior changes, write and run a failing behavior test first. Then follow:
+  implement -> focused verification -> immediate atomic commit -> next slice.
+  Review the diff and run appropriate focused tests, diagnostics and checks, then
+  actually commit the implementation and its direct tests together before starting
+  the next slice. Stage only this task's changes and preserve unrelated work.
+- If verification or a commit is blocked, report the blocker instead of accumulating
+  unrelated work.
+- Don't wait until all code, final phase QA, independent review or wheel auditing is
+  complete to begin implementation commits.
+- If parallel workers are used, the coordinator alone owns Git and commits
+  dependency-ready, verified slices during implementation, not only after every
+  worker finishes.
+- Run all required full-phase QA at phase end. Record resulting fixes as new commits,
+  with their focused verification; don't amend, squash or otherwise rewrite history.
+- Required final artifact validation, including final README-bearing wheel/metadata
+  audits and external-ledger bindings, remains a final-delivery requirement, not a
+  prerequisite for earlier behavior-slice commits. An AGENTS.md-only workflow edit
+  needs no wheel rebuild when README, package and runtime bytes are unchanged.
+- Report each actual commit SHA and its verification commands/results. Authorization
+  and planned commits aren't evidence that a commit was executed.
+
 ## Scope
 
 本项目遵循 `python_message_relay_engine_design.md`，并按其 Phase 0-8 顺序实施。
@@ -8,9 +41,9 @@
 契约、执行归属与 reviewed-byte binding 见 `docs/decisions/phase-7-runtime.md`；
 批准仅属于已审查 candidate，不自动覆盖后续文档或新工件。
 使用者明确延期 ALL Docker 工作，不是缺工具或安装 blocker；不增加 Docker artifacts/commands、
-Phase 8 release/tag、完整安全审计、真实 provider 流量或部署承诺。使用者已授权实际 QA 后
-自动 atomic commits，不 push；授权及提交计划不表示提交已执行。主执行者每次交付须重建
-并审计含最终 README 的 wheel/metadata，将 final doc/tree/wheel、exact README parity 与
+Phase 8 release/tag、完整安全审计、真实 provider 流量或部署承诺。提交授权与时机遵循上文
+`Incremental Commit Workflow`，不 push；授权及提交计划不表示提交已执行。主执行者在阶段最终
+工件交付时须重建并审计含最终 README 的 wheel/metadata，将 final doc/tree/wheel、exact README parity 与
 实际 commit identities 绑定外部 `../../tmp/opencode/phase7-execution-20261109.md`，
 不写自引用 final hash，也不从旧批准推定新工件通过。
 
@@ -358,8 +391,8 @@ Verdict 文档只串行刷新 README、AGENTS 与 Phase 6 ADR；保持 code/test
 主执行者每次交付须重建并审计含最终 README 的 wheel/metadata，把 final doc-only 身份与实际
 README parity 结果绑定外部 `../../tmp/opencode/phase6-execution-20261108.md`，不在 ADR 内写
 自引用 final hash，也不由旧批准推定新工件 PASS。主执行者自检不是新的独立 verdict。
-使用者已批准 Phase 6 代码，并授权闭合后执行 31 个 atomic commits 与 prefix checks；
-实际 commit/tree identities 与 prefix results 绑定外部 execution ledger，不 push。
+使用者已批准 Phase 6 代码；历史提交计划列有 31 个 atomic commits 与 prefix checks。
+实际执行情况、commit/tree identities 与 prefix results 以外部 Phase 6 execution ledger 为准，不 push。
 
 ## Phase 7 Runtime And Operations Boundary
 
@@ -463,10 +496,11 @@ audits。完整 unittest、两次完整负载、构建、resolver、tool self-te
 
 Manual API/flags 见 `tests/manual/README.md`，已验证 acceptance/control 重跑命令见 Phase 7 ADR
 的 verification instructions；manual README 保留编写时 component-only / PENDING 说明，
-不代表本阶段最终状态，也不在本次修改范围。仅串行刷新 README、AGENTS 与 Phase 7 ADR；
-本次不执行测试、服务、构建或 Git。独立批准仅绑定 reviewed bytes；每次交付由主执行者
-重建并审计最终 README-bearing wheel，将实际 final doc/tree/wheel/README parity 与 commit
-identities 绑定外部 Phase 7 execution ledger，不在文档内写自引用 final hash。
+不代表本阶段最终状态。此前文档整理的范围约定为串行刷新 README、AGENTS 与 Phase 7 ADR，
+不修改 manual README，不执行测试、服务、构建或 Git；该约定仅描述历史文档任务。
+独立批准仅绑定 reviewed bytes；阶段最终工件交付须由主执行者重建并审计最终 README-bearing
+wheel/metadata，将实际 final doc/tree/wheel/README parity 与 commit identities 绑定外部 Phase 7
+execution ledger，不在文档内写自引用 final hash；此项不阻塞先前的 behavior-slice commits。
 
 ## Commands
 
@@ -578,7 +612,9 @@ Don't add later-phase dependencies early.
 Keep modules under 250 nonblank, non-comment lines. Do not use `Any`, `cast`,
 `type: ignore`, broad catches, or empty catches. Never log credentials, complete
 webhook URLs, authorization values, or message payloads. Preserve the design input
-and `docs/commit_msg.md`; stage or commit only when explicitly authorized.
+and `docs/commit_msg.md`; stage or commit only with user authorization, including
+implementation-plan approval for its covered scope under `Incremental Commit Workflow`.
+That authorization doesn't permit unrelated scope, pushes or history rewrites.
 如实报告实际运行命令与缺失工具。以下保留 Phase 4 历史记录，不是 Phase 5 的最终证据。
 Phase 3 证据及已批准 gate 保持历史归属；Phase 4 的
 早期 component/装配检查与 cleanup 执行者 654-test 报告也不是主执行者最终重跑。
@@ -591,8 +627,9 @@ collector、SQLite first-stop acknowledgement 修复；本次 closure pass 未�
 主执行者外部临时 evidence 不是仓库交付测试，工件归属与 reviewed-snapshot wheel 证据见 ADR。
 最终独立 Phase 4 gate 为 APPROVE / HIGH，无 blockers，绑定 116-path frozen review tree
 `e472c0308fb201e55c3d7c5c5f69f45e7df1e81a`。39-prefix CP + Focus 已全部通过并由主执行者审计；
-三份 verdict 文档每次交付均须在 commit 前刷新并通过 C37-C39 CP + Focus，
-并重建、验证包含最终 README 的 wheel 及其 metadata；实际结果须在外部 checkpoint ledger
+三份 verdict 文档刷新、C37-C39 CP + Focus 与最终 README-bearing wheel/metadata 验证属于
+Phase 4 历史闭合要求，不是后续 behavior-slice commits 的前置条件。今后的阶段最终工件交付
+仍须重建并验证包含最终 README 的 wheel 及其 metadata，将实际结果在外部 checkpoint ledger
 中绑定对应 tree/artifact，不得从旧 QA 或 APPROVE 推定新字节已 PASS。
 未执行或授权真实 Telegram/Feishu 发送。
 验证仅限 Python 3.14.7/Linux，不证明 Python 3.12 或其他平台；本地检查不等于使用者验收、
