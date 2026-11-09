@@ -218,16 +218,30 @@ class DlqReadCliTests(DlqApplicationFixture):
         self.assertEqual(self.state(), before)
 
     async def test_reports_not_found_when_untrusted_id_has_no_record(self) -> None:
-        """Given an unknown sensitive ID; When inspecting/administering; Then never echo it."""
+        """Given unknown IDs beside real letters; When show/requeue; Then no leaks or writes."""
+        with closing(sqlite3.connect(self.path)) as connection:
+            before = tuple(connection.iterdump())
+        identities = (
+            "synthetic-secret",
+            "synthetic-secret'",
+            "synthetic-secret' OR '1'='1",
+            "synthetic-secret' OR 1=1 --",
+            "synthetic-secret'; DELETE FROM dead_letters; --",
+        )
         for command in ("show", "requeue"):
+            for identity in identities:
+                with self.subTest(command=command, identity=identity):
 
-            code, output, error = await self.invoke(
-                ("dlq", command, "-c", str(self.config_path), "synthetic-secret"), blocked=True,
-            )
+                    code, output, error = await self.invoke(
+                        ("dlq", command, "-c", str(self.config_path), identity), blocked=True,
+                    )
 
-            self.assertEqual((code, error), (1, ""))
-            self.assertEqual(TypeAdapter(dict[str, str]).validate_json(output),
-                             {"result": "not_found"})
+                    self.assertEqual((code, error), (1, ""))
+                    self.assertEqual(TypeAdapter(dict[str, str]).validate_json(output),
+                                     {"result": "not_found"})
+                    self.assertNotIn(identity, output + error)
+                    with closing(sqlite3.connect(self.path)) as connection:
+                        self.assertEqual(tuple(connection.iterdump()), before)
 
     async def test_preserves_unknown_schema_when_read_or_admin_is_requested(self) -> None:
         """Given unknown migration version; When invoking operators; Then reject without writes."""
