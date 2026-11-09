@@ -1,7 +1,19 @@
 # relay-engine
 
 Python >=3.12 的消息转发引擎，架构基线为单进程 `asyncio` + SQLite。
-**当前 Phase 6 已实现：显式 WebSocket/混合采集的源码与 wheel 本地 QA PASS；独立 APPROVE / HIGH，无 blockers。**
+**当前 Phase 7 非 Docker Runtime/CLI 已实现；源码、source/wheel/manual 与负载 QA PASS，独立 APPROVE / HIGH，无 blockers。**
+`run -c PATH` 现在启动前台 HTTP/WS pipeline，另有只读运维、在线备份、显式迁移和自动 retention。
+契约、实际执行归属及 reviewed-byte binding 见 [Phase 7 决策](docs/decisions/phase-7-runtime.md)。
+独立批准只绑定已审查 candidate 与 wheel，不自动覆盖后续文档或新工件；每次交付须由主执行者
+重建并审计含最终 README 的 wheel/metadata，实际身份与 parity 结果绑定外部 execution ledger。
+全部 Docker 工作由使用者明确延期，不是待安装的 blocker；本阶段不包含 Phase 8 release/tag、
+完整安全审计、真实 provider 流量或生产部署批准。
+验证仅限已有 Python 3.14.7/Linux 环境；Python >=3.12 是要求，不代表跨版本或平台验证。
+
+### Historical Phase 4/5/6 Status
+
+以下证据只属于各阶段原有 reviewed bytes，不批准 Phase 7；旧空 `run` 描述仅为历史行为。
+**Phase 6 已实现：显式 WebSocket/混合采集的源码与 wheel 本地 QA PASS；独立 APPROVE / HIGH，无 blockers。**
 入口为 `application.streaming.open_streaming`，不是 CLI daemon；接口、执行归属与完整
 review binding 见 [Phase 6 决策](docs/decisions/phase-6-websocket.md)。批准仅绑定已审查的
 `review-code-v3` 字节，不覆盖后续 Markdown、使用者验收或生产部署。最终 doc-only 身份与
@@ -10,7 +22,7 @@ review binding 见 [Phase 6 决策](docs/decisions/phase-6-websocket.md)。批�
 Phase 5 已实现：通过显式连续 HTTP API，连接 polling、持久化入站、
 纯路由、按目标独立发送、APScheduler、背压与停机收尾。保留 Apprise adapter、租约、
 尝试历史、重试恢复，以及 `routing` / `delivery` 两类 DLQ 查看与重投。
-CLI `run` 仍为空，不是该 pipeline 的启动命令，也没有 `run -c PATH` 接线。
+Phase 5 当时 CLI `run` 仍为空，不是该 pipeline 的启动命令，也没有 `run -c PATH` 接线。
 **Phase 5 历史状态：源码与已审查工件 QA PASS；独立 APPROVE / HIGH，B1 CLOSED，无 blockers。**
 首轮候选版（candidate1）的主执行者源码与 wheel metadata/API/loopback QA 已局部 PASS，
 但其 B1 复现证明同步 `scheduler.start()` 异常 A 被后续 `scheduler.aclose()` 异常 B 覆盖，
@@ -36,12 +48,12 @@ without installing or resolving anything:
 
 ```bash
 PYTHONPATH=src python3 -m relay_engine --help
+PYTHONPATH=src python3 -m relay_engine run --help
 PYTHONPATH=src python3 -m relay_engine config check --help
 PYTHONPATH=src python3 -m relay_engine dlq --help
 MARKET_API_AUTH=placeholder STREAM_AUTH=placeholder \
 TELEGRAM_APPRISE_URL=placeholder FEISHU_APPRISE_URL=placeholder \
 PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yaml
-PYTHONPATH=src python3 -m relay_engine run
 ```
 
 `config check -c PATH` / `config check --config PATH` securely loads YAML,
@@ -52,14 +64,18 @@ factories, resolve secret values, perform network I/O or write a
 database. Missing required arguments and unknown commands exit with status 2.
 The example requires the four environment variable names listed in `.env.example`
 to exist; their contents are never included in the snapshot or command output.
-`run` starts an empty `asyncio` runtime and immediately exits silently with status 0;
-it doesn't consume configuration or open SQLite. Storage, routing, dispatch and acquisition
-remain explicit Python APIs, not a daemon started by this command.
+**Migration from naked `run`:** `run` now requires `-c PATH` / `--config PATH`;
+omitting it exits 2 instead of silently succeeding. With a real operator configuration,
+it validates/preflights, opens or migrates SQLite, persists the original snapshot and
+runs acquisition, routing and dispatch until stop or fatal failure. Clean stop/drain
+exits 0, fatal failure exits 1, and usage errors exit 2. Startup may perform network
+I/O after preflight, so don't use the provider example with placeholder credentials.
 
 `configs/relay.example.yaml` 含启用的 `ws_json`，只读配置检查仍支持其 schema。
 旧 `open_polling` 仍不执行 WebSocket，调用者须显式禁用或移除该 Source 并保持 route
 references 有效，否则在 SQLite 与网络 I/O 之前拒绝启动。Phase 6 入口是独立的
-`open_streaming`；示例中的远端地址不是本地可运行服务，也未授权真实 provider 流量。
+`open_streaming`，Phase 7 Runtime 复用它；示例中的远端地址不是本地可运行服务，也未授权真实
+provider 流量。上面的 placeholder 命令仅用于只读 `config check`，不用于 `run`。
 
 After the project has been installed in the verified development environment,
 the console script exposes the same entrypoint:
@@ -67,16 +83,49 @@ the console script exposes the same entrypoint:
 ```bash
 relayctl --help
 relayctl config check -c configs/relay.example.yaml
-relayctl run
 ```
 
-For an existing database, use a configuration whose `storage.sqlite_path` points
-to that file. Paths below are operator-supplied, not files created by `run`:
+For actual operation, `PATH` is an operator-supplied configuration with the intended
+`storage.sqlite_path`; relative storage paths are relative to the working directory.
+`DEST` is a new backup path in an existing parent directory. These are command forms,
+not instructions to run the provider example:
 
-```text
-relayctl dlq list -c PATH --limit 50
-relayctl dlq show -c PATH DEAD_LETTER_ID
-relayctl dlq requeue -c PATH DEAD_LETTER_ID
+```bash
+PYTHONPATH=src python3 -m relay_engine run -c PATH
+PYTHONPATH=src python3 -m relay_engine status -c PATH
+PYTHONPATH=src python3 -m relay_engine health -c PATH
+PYTHONPATH=src python3 -m relay_engine queue list -c PATH --limit 50 --status retry
+PYTHONPATH=src python3 -m relay_engine db migrate -c PATH
+PYTHONPATH=src python3 -m relay_engine db backup -c PATH --output DEST
+```
+
+An already installed `relayctl` exposes the same commands. `status` and `health`
+emit the JSON `StatusReport`: `database`, nullable `runtime`, and `healthy`.
+`status` exits 0 on a valid DB read even without a live Runtime; `health` exits 0
+only for a verified `running` observation, heartbeat age in inclusive `0..15s`
+using `CLOCK_BOOTTIME`, and a successful read-only DB probe. Otherwise health exits 1.
+These reads and `queue list` use existing-only `mode=ro`, `query_only` SQLite,
+including committed live-WAL data, without SDK/plugin imports, secrets, DB creation
+or migration. Missing/incompatible DBs fail rather than being initialized.
+Queue output contains safe routing/delivery metadata only; `--limit` defaults to 50
+and accepts `1..1000`, and optional `--status` accepts `pending`, `sending` or `retry`.
+
+`db migrate` explicitly permits create/migrate under exclusive cooperative ownership,
+without plugin/SDK discovery or secrets. It refuses an active Runtime owner.
+`db backup` needs an existing compatible source, never creates/migrates it, and may
+run while a Runtime owns it. It uses Online Backup, rejects source aliases and every
+existing destination, and reserves a new private file. Failure/cancellation normally
+leaves that reservation empty for operator inspection/removal; only normal success
+confirms a usable backup. Filesystem failures can prevent invalidation, so never use
+a failed artifact. Keep backups private because they contain messages. There is no
+manual retention command. Known operation failures exit 1; usage errors exit 2.
+
+Existing DLQ commands retain their contracts:
+
+```bash
+PYTHONPATH=src python3 -m relay_engine dlq list -c PATH --limit 50
+PYTHONPATH=src python3 -m relay_engine dlq show -c PATH DEAD_LETTER_ID
+PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
 ```
 
 `list` / `show` open the existing database read-only, see committed live-WAL data,
@@ -92,7 +141,7 @@ missing `-c` or an invalid limit.
 
 ## Durable Inbox API
 
-Phase 2 的持久化 API 保持原有行为，尚未接入生产 Runtime，也未建立生产数据库。
+Phase 2 的独立持久化 API 保持原有行为，不自行启动 Runtime、采集或 workers；Phase 7 另行装配。
 完整可运行示例见 [Phase 2 存储决策](docs/decisions/phase-2-durable-inbox.md#public-api-example)，
 使用临时数据库验证重复提交、重开恢复和备份恢复，不访问网络或读取密钥。
 
@@ -235,16 +284,17 @@ application markers。Polling storage 的 `aiosqlite` filter 则从 connection e
 ## WebSocket And Mixed Acquisition API
 
 Phase 6 沿用同一 SQLite、Router、Dispatcher 和 `PollingSession`，不切分原始快照。
+本段验证数字与 verdict 均为 Phase 6 历史，不能当作 Phase 7 QA。
 主执行者 `review-code-v3` Pytest 1055 tests / 1045 subtests、unittest 1055 OK，源码与
 完整 wheel API/CLI/manual QA 均 PASS。一次串行独立 gate `bg_cf28da10` 返回
 APPROVE / HIGH，无 blockers；reviewer 独立重跑完整 suites、两种来源的 manual/PTY 与
 201 项 wheel-first regressions。精确时间、工件 hashes 及未独立重跑的项目见 ADR。
-这是显式 Python API，不是 Phase 7 daemon。
+该入口仍是显式 Python API；Phase 7 Runtime 在其外层管理进程生命周期。
 
 Use `application.streaming.open_streaming(settings, *, parsed, secrets,
 reporter: PollingReporter, stream_reporter: StreamReporter, registry=None,
 scheduler_factory=None, max_decoded_response_bytes=33_554_432,
-max_message_bytes=1_048_576, clock=..., jitter=...)` as an async context manager.
+max_message_bytes=1_048_576, clock=..., jitter=..., outcomes=None)` as an async context manager.
 Preflight precedes SQLite; entry persists the original `parsed.snapshot`, but
 starts no jobs, workers or network I/O until explicit `session.run()`.
 The existing `repository`, `deliveries`, `run`, `stop` and `aclose` surface remains;
@@ -293,7 +343,96 @@ reconnect failures. 这不是任意插件日志沙箱，也不保证所有 trace
 使用范围、源码重跑命令与已完成的主执行者/独立验证证据见
 [Phase 6 验证](docs/decisions/phase-6-websocket.md#verification-status)。
 
+## Runtime And Operator Limits
+
+Use `application.runtime.Runtime(config_path: Path, *, session_factory=None)`, then
+explicitly await `runtime.run()`. `runtime.stop()` requests shutdown; `await runtime.aclose()` stops
+and drains it. Instances can't overlap or restart. The optional `SessionFactory`
+accepts `settings`, `parsed`, `secrets`, `reporter`, `stream_reporter` and `outcomes`,
+and returns an async context manager yielding `PollingSession`.
+`bootstrap.run(config_path: Path)` is the synchronous foreground entrypoint owning
+`SIGINT`/`SIGTERM`. Its handler latches stop synchronously and queues shutdown work
+to avoid signal-handler admission reentry. Earlier openers remain inert on entry;
+their callers still explicitly run work and own tasks/signals. `open_streaming` adds
+only optional `outcomes: OutcomeObserver | None = None` for acknowledged repository
+observations; `builtin_registry()` Sources remain schema-only.
+
+Linux ownership is cooperative and applies to the new Runtime and `db migrate`,
+not to old explicit openers or arbitrary SQLite writers. Use a trusted local WAL
+filesystem. The selected DB parent must be owned by the effective UID and not
+group/world writable; symlink paths and hardlinked DBs aren't supported. A sibling
+`.<dbname>.runtime` directory uses `0700`, with `owner.lock` and `snapshot.json`
+at `0600`. Never unlink/replace `owner.lock`: its stable `flock` inode remains owned
+through all physical drain. Live DB/directory/lock swaps and forking an owner are
+unsupported. Read-only inspection doesn't create SQLite or sidecar files.
+
+The atomic sidecar is bounded to 256 KiB. Public reads verify boot identity, PID,
+process start ticks, PID/time namespaces and DB device/inode. A stale or invalid
+sidecar can't hide durable DB gauges, whose SQL `as_of_ms` is separate from the
+filesystem footprint's `sampled_at_ms`. The event loop samples a heartbeat and
+drains bounded log records every 5 seconds, including during physical shutdown.
+Freshness means a recent observation, not instantaneous liveness or provider health.
+A quiet WebSocket isn't a fault. Source `last_success_at_ms` is process-local,
+starts unknown after restart, and advances on acknowledged `poll_ok` / `stream_ok`,
+including valid empty/all-duplicate batches, not handshake or checkpoint timestamps.
+
+Owned JSON logs go to stderr at `engine.log_level`; they exclude payloads, tokens,
+URLs and raw expected SDK errors. Correlation IDs are log fields, not metric labels.
+Every 60 seconds the Runtime emits 27 fixed process-observed aggregate counts as INFO logs,
+separate from current SQL gauges and logging-failure counts. They reset on restart
+and aren't durable all-time totals; SQL counts describe retained inventory.
+Unavailable latency and dead/retry totals aren't fabricated. The bounded record
+buffer may drop diagnostics, not durable work. This scoped logger and existing SDK
+guards aren't a sandbox for arbitrary trusted-plugin logs or tracebacks.
+
+Hourly retention uses `storage.retention_days` (default 30), at most 10 chunks of
+100 parent event families. Each transaction protects open routing/child-delivery
+DLQ origins, active children, recent/missing completion times and unfinished attempt
+histories before atomically pruning eligible events, deliveries and attempts.
+ALL DLQ markers, snapshots and checkpoints are retained indefinitely; an already
+requeued DLQ ID remains a no-op. Pruning ends dedup protection for deleted event IDs.
+No `VACUUM`, hard SQL-row/time bound or disk-size cap is promised.
+
+The default delivery lease remains 120 seconds. The shared shutdown grace defaults
+to 30 seconds and requests cancellation, not forced thread termination. Native SDK
+timeouts and physical send/DB/log tails may outlast grace; keep ownership/resources
+until drain completes. Uncertain attempts remain `unknown` and possibly duplicate.
+Don't copy a live `.db` alone or replace it under an owner; use Online Backup, stop
+all cooperating and legacy writers before switching to a restore, and preserve
+historical bindings. Source and wheel recovery controls passed live Online Backup
+and resumed original pending IDs from both the original DB and its backup, with
+historical bindings intact. See [Phase 7 backup evidence](docs/decisions/phase-7-runtime.md#backup-and-restore).
+
 ## Tests And Checks
+
+Phase 7 的源码、architecture、source/wheel API/CLI、真实 PTY、恢复与停机 controls、
+预声明负载 QA 均已 PASS。主执行者实际完成 Pytest **1377 passed in 337.62s**、
+unittest **1377 OK in 314.995s**、architecture **30 passed in 0.63s**；Ruff、
+Mypy **425 files** 与 `pip check` clean。Wheel-first API 回归为 **266 OK in 128.269s**，
+确认 **141** 个 main-runner relay module origins；另有 **12** 项 cold regressions，**2.118s**。
+
+主执行者亲自完成 source 与 wheel 各 **10,000 unique inputs / 20,000 successful deliveries**，
+均有 **20,000** 次成功 durable attempts 与 SDK sends，backlog/DLQ 为 **0**，身份 digests 一致。
+两次分别用时 **612.4387545s / 595.8191758s**，daemon peak RSS **98.39 / 98.89 MiB**，
+同等 durable-drained checkpoints 间 tail growth **6.15 / 5.79 MiB**，均满足预声明预算。
+这是加速 loopback 模拟，不是 24-hour soak、真实 provider 吞吐或通用内存上限证明。
+WSS wire frames 是稳定 ID 的 fixture 重放，不能当作 unique inputs 或 generic resume/no-loss 保证。
+
+一次串行独立 gate `bg_4b145e92` 返回 **APPROVE / HIGH，无 blockers**。Reviewer 亲自重跑
+Pytest **1377 in 331.84s**、architecture **30 in 0.64s**、Ruff/Mypy/pip，以及 wheel-first
+**176 tests in 126.643s** 和额外 **19 backup tests in 2.328s**；另实际完成 source/wheel
+blocked-loop、真实 PTY 与 before/after **445-file** byte/lock/wheel audits。
+完整 unittest、两次完整负载、构建、resolver、tool self-tests 与 LSP 仅审计主执行者证据，
+不是 reviewer 重跑；本阶段没有完整安全审计。
+
+[Phase 7 验证表](docs/decisions/phase-7-runtime.md#verification-status) 记录准确归属与工件，
+[重跑指令](docs/decisions/phase-7-runtime.md#verification-instructions) 列出已验证的 acceptance/control
+driver 命令。[Manual fixtures](tests/manual/README.md) 只提供 test-only API/flags；其编写时的
+component-only / PENDING 说明不是本阶段最新结论。
+独立批准绑定 reviewed bytes，不覆盖后续 doc-only 工件。主执行者每次交付须重建并审计
+含最终 README 的 wheel/metadata；final doc/tree/wheel、exact README parity 与实际 commit
+identities 均绑定外部 `../../tmp/opencode/phase7-execution-20261109.md`，不在本文写自引用 final hash。
+使用者已授权 QA 后自动 atomic commits，不 push；授权和提交计划不是已执行提交的声明。
 
 The tests use standard-library `unittest` classes and are also collected by Pytest.
 Run the complete suite locally without installing tools:
@@ -368,8 +507,9 @@ factory，Phase 6 streaming composition 另绑定 HTTP/WS factories；
 `open_routing_inbox` 增加路由端口和 raw snapshot envelope 读取；原 `load_snapshot` 仍严格校验。
 独立的 `open_delivery_inbox` 暴露 `DeliveryRepository`，不扩大旧端口或泄露 SQLite 连接。
 Phase 5 的 polling storage 新增 backlog 端口并共享连接，不扩大旧 openers；
-Phase 6 入口复用该 storage，既有 migration `0001` 不变。尚无 retention、完整生产 Runtime、
-`status` / `db` / `queue` 命令、部署或 metrics server。
+Phase 6 入口复用该 storage，既有 migration `0001` 不变。Phase 7 在 application 装配
+Runtime、运维与 retention，不改变历史 wire/hash、旧 opener 行为或 schema-only registry。
+仍无 metrics server，也不声称已获生产部署批准。
 密钥、完整 webhook URL 和消息 payload 不得进入日志。SDK 日志防护覆盖已审计的实际
 Apprise/transport emitters 与物理收尾，但不是任意插件的安全沙箱；仅安装可信代码。
 
