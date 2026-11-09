@@ -1,0 +1,295 @@
+# Operating Runbook / 运行手册
+
+本手册面向已有授权配置的操作人员，说明当前单进程 `asyncio` + SQLite 的操作边界。
+这是已授权的 Phase 8 文档切片，不是 Phase 8 PASS、独立 verdict、发布或生产批准。
+[架构审查矩阵](architecture-review.md) 仍为 **IN PROGRESS**；历史批准不覆盖新工件。
+当前契约参照 [README](../README.md#current-commands) 与
+[Phase 7 ADR](decisions/phase-7-runtime.md)。旧阶段的空 `run` 只是历史行为。
+命令可逐项核对 [CLI arguments](../src/relay_engine/cli_arguments.py) 与
+[operations facade](../src/relay_engine/application/operations.py)，不从设计示意推断 flags。
+本文不提供 Docker、metrics HTTP server、真实 provider 联调或部署承诺。
+
+## 1. 执行环境与占位符
+
+Python `>=3.12` is required. Recorded verification is limited to Python `3.14.7/Linux`;
+it does not establish Python 3.12 or other-platform compatibility.
+Use dependencies and tools already provisioned manually by the user. No installation,
+clone or dependency-resolution procedure is part of this runbook.
+
+源码方式从 repository root 执行；已由使用者配置的 installed `relayctl` 提供同一入口：
+
+```bash
+PYTHONPATH=src python3 -m relay_engine --help
+relayctl --help
+```
+
+Use one execution form consistently. Replace `PYTHONPATH=src python3 -m relay_engine`
+with `relayctl` only when using the intended provisioned installation, not another checkout.
+`PATH` is an operator-selected YAML configuration file, `DEST` a new backup filename,
+and `DEAD_LETTER_ID` an ID returned by DLQ inspection. Replace these literal tokens;
+do not assign a configuration filename to the shell's `PATH` environment variable.
+Quote substituted filenames when needed. All examples are command forms, not prepared files.
+Relative `storage.sqlite_path` values resolve against the **working directory**, not
+the YAML directory. Record that directory and use it consistently across all commands.
+
+## 2. 启动前检查
+
+先明确要读取和写入哪个数据库，避免一次拼写错误创建新库，或把测试配置带入运行环境。
+
+- [ ] Confirm the interpreter, selected source/installation, config path and working directory.
+- [ ] Review `storage.sqlite_path`, enabled Sources/Clients, routes and intended destinations.
+- [ ] Use a trusted local persistent filesystem with SQLite WAL locks and Online Backup support.
+- [ ] Keep the DB, backups and configs private; SQLite and backups legitimately contain messages.
+- [ ] Provide required environment names through the process environment, without printing values.
+- [ ] Preserve stable Source/Client/route/target IDs, plugin compatibility and secret-reference meaning.
+- [ ] Arrange an authorized stop/recovery window and identify all writers, including old API callers.
+
+Source secret references use `${ENV:NAME}`; target `destination.url_env` contains an
+environment-variable **name**, not a URL. `.env.example` lists example names, not credentials.
+Keep the meaning of each reference stable: credential rotation for the same destination
+is different from repointing the same target/reference at a different recipient.
+不要把真实 URL、token 或授权值写入 YAML 路由字面量、终端记录或工单。
+
+```bash
+PYTHONPATH=src python3 -m relay_engine config check -c PATH
+```
+
+`config check` validates YAML, schemas, references, required environment names and
+the canonical routing snapshot. It doesn't resolve secret values, call factories,
+write SQLite or access the network. Trusted plugin Entry Points may be imported.
+A successful check is not proof that credentials authenticate or destinations are reachable.
+以下四个 placeholder 只允许用于示例的只读检查，**绝不能用于 `run`**：
+
+```bash
+MARKET_API_AUTH=placeholder STREAM_AUTH=placeholder \
+TELEGRAM_APPRISE_URL=placeholder FEISHU_APPRISE_URL=placeholder \
+PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yaml
+```
+
+Provider example addresses aren't local fixtures. Use a separate operator configuration;
+don't edit the example or disable TLS to manufacture a successful startup.
+
+## 3. 所有权、初始化与前台运行
+
+Linux `flock` is cooperative: Runtime and `db migrate` participate; old explicit openers,
+DLQ mutations and arbitrary SQLite writers aren't excluded by that lock.
+The selected DB parent must be effective-UID-owned and not group/world writable.
+Symlink path components and hardlinked DBs are rejected; live path swaps and owner forks
+aren't supported. Resolve ownership/path issues before starting, not by weakening checks.
+Sibling `.<dbname>.runtime` uses `0700`; `owner.lock` and `snapshot.json` use `0600`.
+**Never unlink or replace `owner.lock`**, even when a snapshot looks stale.
+
+只在明确需要创建或迁移时执行下列写操作；先停掉所有 writer：
+
+```bash
+PYTHONPATH=src python3 -m relay_engine db migrate -c PATH
+PYTHONPATH=src python3 -m relay_engine run -c PATH
+```
+
+`db migrate` needs cooperative ownership, refuses an active Runtime owner, and requires
+no provider secrets, plugins or SDKs. It may create/migrate the selected DB.
+`run -c PATH` preflights before SQLite, may create/migrate it, persists the original
+snapshot and runs HTTP/WS acquisition, routing and dispatch in the foreground.
+Don't run these two commands concurrently. Naked `run` is a usage error, not a no-op.
+Clean stop/drain exits `0`; fatal failure exits `1`; usage errors exit `2`.
+
+## 4. 日常监控与健康判断
+
+```bash
+PYTHONPATH=src python3 -m relay_engine status -c PATH
+PYTHONPATH=src python3 -m relay_engine health -c PATH
+PYTHONPATH=src python3 -m relay_engine queue list -c PATH --limit 50
+PYTHONPATH=src python3 -m relay_engine queue list -c PATH --limit 50 --status retry
+```
+
+这些 cold reads 以及 `dlq list/show` 不需要 provider secrets、SDK 或 plugin discovery。
+They use existing-only `mode=ro` / `query_only` reads, see committed live-WAL data,
+and cannot create or migrate a missing/incompatible DB. Inspection creates no runtime sidecar.
+`queue list` defaults to `--limit 50`, accepts `1..1000`, and optionally filters
+`pending`, `sending` or `retry`. It returns safe routing/delivery metadata, not payloads.
+
+`status` and `health` return JSON with `database`, nullable `runtime` and `healthy`.
+`status` exits `0` for a valid DB read even if no healthy Runtime is observed.
+`health` exits `0` only for verified `running`, a successful read-only DB probe and
+inclusive heartbeat age `0..15s` on `CLOCK_BOOTTIME`; negative ages fail. Otherwise it exits `1`.
+验证还绑定 boot/PID/start ticks、PID/time namespaces 和 DB device/inode，PID 存在本身不够。
+The event loop publishes every `5s`. A fresh observation isn't instant liveness or
+provider health. A quiet WebSocket isn't itself a fault.
+Source `last_success_at_ms` starts unknown after restart and advances only on acknowledged
+`poll_ok` / `stream_ok`, including valid empty/duplicate batches, not handshakes or checkpoints.
+Stale/invalid sidecars don't hide SQL gauges. Compare SQL `as_of_ms` separately from
+`database.footprint.sampled_at_ms`; SQL and filesystem samples aren't one atomic measurement.
+
+观察 retained inventory、oldest pending、open DLQ、DB/WAL 大小与可用空间的趋势，不只看一次 health。
+Backlog is pending events plus pending/retry/sending deliveries, including future retries.
+At the configured soft threshold acquisition pauses; hard pressure is reported;
+below soft it resumes while routing/delivery keep draining. This isn't a capacity reservation.
+Runtime emits `27` fixed process-observed aggregate counts every `60s` as INFO stderr JSON.
+`engine.log_level` may suppress them; restart resets them. SQL gauges aren't all-time totals.
+诊断缓冲可丢日志而不丢持久化工作。没有 metrics HTTP port，也不伪造 unavailable latency/totals。
+
+## 5. 排错顺序与隐私
+
+先记录时间、退出码、安全 error category 与 event/delivery/target IDs，再决定是否停机。
+Keep tokens, authorization values, complete URLs and message payloads out of logs and tickets.
+All plugins and Entry Points are fully trusted code. Owned-output whitelists and SDK guards
+aren't a sandbox or a guarantee that arbitrary plugin logs/tracebacks are secret-free.
+
+| 现象 | Safe next action |
+| --- | --- |
+| Exit `2` | Check the command's `--help`, required `-c PATH`, spelling and limit `1..1000`. |
+| Config/preflight failure | Check environment-name presence, schemas and stable bindings privately; never print secrets. |
+| Missing DB or schema error on cold read | Verify cwd/path and selected artifact; don't use migrate merely to silence inspection failure. |
+| Ownership failure | Identify the actual owner and UID/permissions/path issue; never remove the lock or start a second writer. |
+| `status` succeeds, `health` fails | Inspect phase, freshness/provenance and process state; keep reading DB gauges. Don't edit the sidecar. |
+| `busy`, `full` or `io` storage category | Stop competing writers or address space/filesystem faults; preserve DB/WAL and avoid destructive SQL. |
+| Growing retries/DLQ | Inspect safe DLQ history and relevant credential/destination compatibility before retrying. |
+| Source errors or `gap_risk` | Check authorized connectivity/TLS and upstream protocol; keep TLS verification enabled. |
+
+Apprise `NotifyBase.notify` returns Boolean: remote `False` is normally `unknown`,
+not evidence of HTTP `429`, permission `4xx`, Retry-After or a remote message ID.
+Generic Clients can report trusted rate-limit/permanent categories; don't infer those from SDK Boolean.
+Generic `ws_json` has no replay/checkpoint. Reconnects continue with final jittered delay
+capped at `60s`; `gap_risk` means possible loss, not measured loss or guaranteed recovery.
+
+## 6. DLQ 检查与受控重投
+
+```bash
+PYTHONPATH=src python3 -m relay_engine dlq list -c PATH --limit 50
+PYTHONPATH=src python3 -m relay_engine dlq show -c PATH DEAD_LETTER_ID
+PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
+```
+
+先 `list/show` 确认 routing 或 delivery origin，修正相关 credential 或兼容性问题后再重投。
+`show` includes the latest `100` attempts, total/omitted counts and truncation flag;
+it excludes content, destinations, URLs, tokens, remote IDs and raw persisted error text.
+`list` has default limit `50`, range `1..1000`.
+Requeue validates historical hash/graph and relevant current bindings/secrets without sending.
+It retains origin IDs and lifetime history, resets the retry cycle, and doesn't resend a
+succeeded sibling. An already requeued DLQ ID remains a permanent no-op; later death gets a new ID.
+`requeued` / `already_requeued` exit `0`; not-found/conflict/known errors exit `1`; usage exits `2`.
+已有 Runtime 可以立即捡起重投工作；若需要人工批准后才发送，应先停 Runtime 和其他 workers。
+No current-rule fallback repairs incompatible history. Finalized delivery requires its
+Client; routing requeue also needs compatible historical Processors. Drain or obtain approval
+for an explicit migration rather than changing stored snapshots or stable target meaning.
+
+## 7. 安全 Online Backup
+
+备份包含消息内容，应保存在私有目录并限制访问。正常命令成功只是备份完成，不是恢复验收。
+The source must already exist and have a compatible schema. Backup neither creates nor
+migrates it and may run while Runtime owns it; the source is opened read-only.
+Choose a **new** `DEST` in an **existing** trusted local parent with sufficient space,
+private access and support for hardlinks/WAL locks. No existing destination or source alias
+is accepted, including symlink/hardlink aliases. The command reserves a private `0600` file.
+
+```bash
+PYTHONPATH=src python3 -m relay_engine db backup -c PATH --output DEST
+```
+
+Record the selected source/config/cwd, destination, time, exit code and completion result
+in a private operations record. Normal CLI success is exit `0` with `{"result": "completed"}`.
+Failure/cancellation normally leaves a private empty reservation; filesystem failure may
+prevent invalidation. **Never accept a failed artifact because a file exists or has bytes.**
+For a retry, select another new destination; inspect failed reservations under site policy.
+不要覆盖 live source、WAL、`owner.lock` 或旧备份，也不要单独复制 live `.db`。
+A live backup and a separate `status` sample can differ as work continues. Validate the
+selected backup's own pending inventory, historical snapshots/bindings and checkpoints.
+Integrity/file-existence checks alone don't prove that pending work can resume.
+
+## 8. 恢复检查清单
+
+没有 `restore` CLI。恢复通过新 operator config 的 `storage.sqlite_path` 选择数据库，
+不替换正在使用的 pathname。先在隔离、仅 loopback 的演练中验证流程，再执行获准的恢复。
+
+1. 停止全部写入者。 Stop Runtime and wait for physical drain/process exit; stop old explicit
+   openers, DLQ mutations and arbitrary writers too. Cooperative ownership alone isn't sufficient.
+2. 保留回滚资料。 Leave the old DB and any WAL companions untouched in their private parent;
+   preserve its config, cwd and compatible code/plugins. If readable, take a separate Online Backup.
+3. 选择已验证备份。 Require recorded normal backup success and private access; retain a protected
+   master. To make a working copy, point an operator config at that backup and use `db backup`
+   with a new `DEST`. Don't copy a live database or overwrite the old source.
+4. 建立新配置。 Set a new config's `storage.sqlite_path` to the selected working DB; preserve stable
+   Source/Client/route/target IDs, compatible plugins and destination/secret-reference meanings.
+   Don't copy runtime sidecars or `owner.lock` inodes; the new Runtime establishes its own state.
+5. 核对恢复内容。 Use cold `status`, `queue list` and `dlq list/show` with the new config; compare
+   original pending event/delivery IDs, checkpoints, snapshot hashes and historical bindings
+   through controlled read-only inspection or the recovery harness. Don't insert replacement events.
+6. 实际续跑。 After authorized config/preflight checks, run with the new config, observe fresh health,
+   and verify the **original** pending IDs actually progress with compatible historical bindings.
+   Don't count new input, file existence, receipt arrival alone or an empty new DB as restore success.
+7. 决定回滚。 If validation fails, stop/drain every writer of the restored DB before selecting the
+   preserved original. Reconcile any sends after the backup point; rollback can't undo remote sends.
+
+启动恢复库可能立即发送。不要同时运行旧库和恢复库；它们共享 domain IDs 但有独立锁和文件身份，
+无法彼此阻止重复发送。保留失败现场和私有记录，待核验后再处理旧工件。
+
+## 9. 停机、崩溃与租约恢复
+
+Use Ctrl-C in the foreground terminal or send `SIGTERM` to the verified owned process.
+Stop fresh admission and wait for drain/exit. Repeated signals share the first grace budget;
+they don't reset it. The default `engine.shutdown_grace_seconds` is `30`.
+Grace expiry requests cancellation, not hard thread termination. Native SDK/DB/log physical
+tails may outlast it; ownership remains held until all physical drain completes.
+不要因为超过 30 秒就删除锁、替换 DB 或把 unfinished send 标成 succeeded。
+After clean exit expect cold health `1`; DB gauges and remaining durable work remain inspectable.
+
+After a crash, first confirm the old process and all writers are gone and storage is sound.
+Restart against the same selected DB/config with compatible historical bindings.
+The default `workers.delivery_lease_seconds` is `120`; only expired claims are recoverable.
+Wait for real persisted lease expiry and periodic scans; **don't edit lease timestamps**.
+`sending`/timeout recovery may produce `unknown` and retry. The remote side may already have
+received the message, so duplicates are possible. This isn't exactly-once or strict-order delivery.
+Cancellation after queued `COMMIT` may mean success; recover from durable state/checkpoints,
+not an assumption of rollback. Non-replay WebSocket gaps can't be filled by a restart alone.
+
+## 10. 升级与配置变更
+
+无 hot reload。按维护窗口变更，先保留可回滚资料；依赖和插件仍由使用者手动准备。
+
+1. 检查候选兼容性。 Review the candidate's schema, plugin APIs and historical snapshot support;
+   preserve required dependencies, stable IDs and destination-reference meaning.
+2. 准备回滚。 Take a private Online Backup, record pending IDs/config/cwd/code identity, and
+   rehearse actual pending-work restore on a separate DB. Don't assume downgrade compatibility.
+3. 停旧进程再切换。 Stop/drain all writers; select the intended provisioned code and run
+   `config check -c PATH`. Run `db migrate -c PATH` only when explicitly intended, under ownership.
+4. 重启核验。 Start `run -c PATH`, check health/queue/DLQ and original pending IDs, and keep the
+   old artifacts private until the rollback decision. Stop all new writers before any rollback.
+
+Newly ingested events bind the active routing snapshot hash; old work keeps its historical
+`route_config_hash`. A changed canonical routing projection gives new input a new hash,
+not rewritten old work. Secret-value rotation alone doesn't change that hash.
+Snapshots don't pin plugin distribution versions or isolate code. Missing/incompatible old
+plugins or changed Client/target/reference meaning require drain or a separately approved migration.
+
+## 11. Retention 与空间管理
+
+`storage.retention_days` defaults to `30`; Runtime runs retention hourly, at most `10`
+chunks of `100` parent event families. Active children, open routing/child-delivery DLQ,
+recent/missing completion times and unfinished attempt histories protect the whole family.
+Eligible events/deliveries/attempts are pruned atomically; **all** DLQ markers, snapshots and
+checkpoints remain. Old requeued DLQ IDs stay no-ops even after family pruning.
+Pruning ends deleted IDs' dedup protection. Content-window dedup is weak across time buckets.
+清理不承诺硬 SQL-row、wall-time 或 disk-size 上限，也不自动回收所有文件空间。
+There is no manual retention command or automatic `VACUUM`; don't invent cleanup SQL.
+Monitor free space and DB/WAL growth, keep private backups, and plan capacity before storage fills.
+
+## 12. 可重复演练与证据边界
+
+演练入口见 [manual fixtures](../tests/manual/README.md) 和
+[Phase 7 verification instructions](decisions/phase-7-runtime.md#verification-instructions)。
+Only in a controlled checkout with already provisioned dependencies and OpenSSL:
+
+```bash
+PYTHONPATH=.:src python3 -m tests.manual.phase7_controls --relay-path src --scenario all
+python3 -m pytest tests/architecture tests/infrastructure/test_operations_backup.py tests/infrastructure/test_inbox_snapshots.py
+```
+
+`--scenario` also accepts `dlq`, `recovery` or `shutdown`. These test-only controls own
+temporary DBs, TLS loopback listeners and fake credentials. Recovery intentionally kills its
+owned child and injects a persisted lease clock; **never transfer that SQL/clock manipulation
+to operator recovery**. Controls check failed-target-only requeue/privacy, live backup plus
+original-ID recovery, and shared-grace physical drain with ownership held.
+这不是 provider 流量或完整负载验收；最终 source/wheel、full-load 与独立 gate 仍须分别记录。
+本切片不产生新的行为 QA 或 Phase 8 verdict。实际命令、退出码、执行者和工件身份由协调者
+记录到 repository-root-relative `../../tmp/opencode/phase8-execution-20261109.md`。
+旧外部证据未在本阶段恢复核验，不能从历史 ADR 的 PASS 推定当前恢复演练或新工件通过。
