@@ -15,6 +15,7 @@ from relay_engine.contracts.polling import PollingReport, PollingReporter, Polli
 from relay_engine.contracts.scheduler import PollingScheduler
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.polling import SchedulerError
+from relay_engine.domain.runtime_status import SessionObservation
 from relay_engine.infrastructure.config_schema import RelayConfig
 
 
@@ -49,6 +50,22 @@ class PollingSession:
         self._invoked = False
         self._finished = asyncio.Event()
         self._finished.set()
+
+    @property
+    def observation(self) -> SessionObservation:
+        """Read owned lifecycle and physical drain completion without starting work."""
+        lifecycle = self._lifecycle
+        closing = lifecycle._closing
+        drained = closing is not None and closing.done() and self._finished.is_set()
+        if lifecycle.error is not None:
+            return SessionObservation("failed", lifecycle.error, drained)
+        if drained:
+            return SessionObservation("stopped", None, True)
+        if lifecycle.stopped.is_set():
+            return SessionObservation("stopping", None, False)
+        if self._invoked and lifecycle.started:
+            return SessionObservation("running", None, False)
+        return SessionObservation("starting", None, False)
 
     async def run(self) -> None:
         """Run once explicitly; stop and physically drain before returning or raising."""
