@@ -3,7 +3,19 @@
 ## Scope
 
 本项目遵循 `python_message_relay_engine_design.md`，并按其 Phase 0-8 顺序实施。
-当前 Phase 6 已实现：`application.streaming.open_streaming` 及 HTTP/WS 混合采集的源码
+当前 Phase 7 非 Docker Runtime/CLI 已实现；最终源码、architecture、source/wheel/manual
+与负载 QA 均 PASS，一次串行独立 gate 为 APPROVE / HIGH，无 blockers。
+契约、执行归属与 reviewed-byte binding 见 `docs/decisions/phase-7-runtime.md`；
+批准仅属于已审查 candidate，不自动覆盖后续文档或新工件。
+使用者明确延期 ALL Docker 工作，不是缺工具或安装 blocker；不增加 Docker artifacts/commands、
+Phase 8 release/tag、完整安全审计、真实 provider 流量或部署承诺。使用者已授权实际 QA 后
+自动 atomic commits，不 push；授权及提交计划不表示提交已执行。主执行者每次交付须重建
+并审计含最终 README 的 wheel/metadata，将 final doc/tree/wheel、exact README parity 与
+实际 commit identities 绑定外部 `../../tmp/opencode/phase7-execution-20261109.md`，
+不写自引用 final hash，也不从旧批准推定新工件通过。
+
+以下 Phase 4/5/6 PASS、verdict 与 fingerprints 保留历史 binding，不批准 Phase 7。
+Phase 6 已实现：`application.streaming.open_streaming` 及 HTTP/WS 混合采集的源码
 gates、端到端/手工 QA 与 reviewed wheel audit 均 PASS；一次串行独立 gate 为
 APPROVE / HIGH，无 blockers。精确 reviewed bytes 与执行归属见
 `docs/decisions/phase-6-websocket.md`；批准不覆盖后续 Markdown 或最终 doc-only 工件。
@@ -19,9 +31,9 @@ blocker 为 B1（MEDIUM），保留为历史。四文件根修复、主执行者
 也不等于使用者验收或生产批准。
 Phase 4 的历史主执行者最终本地验证为 PASS，最终独立 Phase 4 gate 为 APPROVE，
 confidence HIGH，无 blockers；该结论仅属于其历史 tree/artifact，不批准 Phase 5。
-不要把空 CLI `run`、配置用 Source schema-only 描述、`pending` deliveries 或后续表结构
-当作自动运行能力。HTTP 采集使用旧 `open_polling`；Phase 6 WebSocket/混合采集使用
-独立 `open_streaming`，都须显式调用 session 的 `run()`，不提前增加后续功能。
+旧空 CLI `run` 是 Phase 0-6 历史，Phase 7 改为必需 `run -c PATH` 的前台 Runtime。
+配置用 Source schema-only 描述与 `pending` deliveries 仍不代表自动运行能力。
+旧 `open_polling` / `open_streaming` 保留显式 session `run()` 和调用者所有的 tasks/signals。
 Keep `requires-python = ">=3.12"` and the distribution name `relay-engine`.
 Use a `src/relay_engine` layout, single-process `asyncio`, and SQLite as the durable
 inbox source of truth. Follow the design over generic stack defaults.
@@ -52,8 +64,8 @@ SQLite paths. AST checks cannot prove the absence of indirect I/O; review it.
 本节保留 Phase 2 的存储边界，旧 API 不执行 Source、路由或发送；新增能力由独立入口装配。
 Phase 5 通过 additive `open_polling` 提供 HTTP polling 与 scheduler，不改变旧 openers。
 Phase 6 的 `open_streaming` 复用该 storage，不扩大旧 openers。
-保持 CLI `run` 为空、`config check` 只读；仍无 retention、完整生产 Runtime、
-`status` / `db` / `queue` 命令、部署或 metrics server。
+历史 Phase 2-6 的 CLI `run` 为空，未提供 retention、Runtime、`status` / `db` / `queue`；
+这不是当前 Phase 7 CLI 行为。`config check` 仍只读，仍无 metrics server 或部署批准。
 See `docs/decisions/phase-2-durable-inbox.md` for semantics and a public API example.
 
 - Compose storage with `async with open_inbox(SqliteSettings(Path(...))) as repo`.
@@ -83,7 +95,7 @@ See `docs/decisions/phase-2-durable-inbox.md` for semantics and a public API exa
 
 ## Phase 3 Routing Boundary
 
-为保持历史规则与事务边界，路由只通过显式 Python API 使用，不接入生产 Runtime。
+Phase 3 当时路由只通过显式 Python API 使用，不接入生产 Runtime；独立入口仍保持此边界。
 完整语义和临时数据库示例见 `docs/decisions/phase-3-routing.md`。
 
 - Compose with `application.routing.open_routing(settings, *, retry_policy=...,
@@ -125,7 +137,7 @@ See `docs/decisions/phase-2-durable-inbox.md` for semantics and a public API exa
 
 ## Phase 4 Delivery And DLQ Boundary
 
-发送与管理操作已实现，但不接入空 `run`。完整契约、loopback 示例与证据归属见
+Phase 4 当时发送与管理操作已实现，但不接入空 `run`。完整契约、loopback 示例与证据归属见
 `docs/decisions/phase-4-delivery.md`；主执行者最终根目录检查、源码与完整 wheel 手工重跑、
 真实 PTY 和原样 ADR 示例均已通过，最终独立 gate review 为 APPROVE / HIGH，无 blockers。
 首次 gate 结果无法恢复，仅为历史 INCONCLUSIVE；一次串行重试取得实际结论，不是 panel。
@@ -222,7 +234,7 @@ ADR 中列明的 corrected-b1 review binding，不能从源码 PASS 推定其他
   Preflight before SQLite; persist `parsed.snapshot` on entry, but start no jobs,
   workers or HTTP until explicit `run()`. `settings.database` is the selected path.
   One invocation runs continuously; overlapping/repeated runs and restart are rejected.
-  The caller owns the run task and signals. There is no CLI `run -c PATH` command.
+  The caller owns the run task and signals. In Phase 5 there was no CLI `run -c PATH` command.
 - Enabled `ws_json` fails preflight before DB/network work. The full
   `configs/relay.example.yaml` enables it: explicitly disable/remove that Source in
   the caller's Phase 5 configuration, retaining valid route references. Don't change
@@ -262,6 +274,8 @@ ADR 中列明的 corrected-b1 review binding，不能从源码 PASS 推定其他
 
 ## Phase 6 WebSocket And Mixed Acquisition Boundary
 
+本节所有“本阶段”、code/test/config freeze 与 verdict-doc/commit 指令均指历史 Phase 6，
+不禁止已授权的 Phase 7 additive implementation，也不描述当前 CLI。
 Phase 6 的 `review-code-v3` 已通过主执行者源码与完整 source/wheel QA；新的串行 leaf gate
 `bg_cf28da10` / `ses_e44bb962fffeInSLeqO4M6fnY1` 已返回 APPROVE / HIGH，无 blockers。
 这是已完成的独立 review，不因恢复文档任务再启动一次 review，也不是并行 panel。
@@ -347,6 +361,113 @@ README parity 结果绑定外部 `../../tmp/opencode/phase6-execution-20261108.m
 使用者已批准 Phase 6 代码，并授权闭合后执行 31 个 atomic commits 与 prefix checks；
 实际 commit/tree identities 与 prefix results 绑定外部 execution ledger，不 push。
 
+## Phase 7 Runtime And Operations Boundary
+
+本节是已实现并验证的当前契约；主执行者源码、source/wheel/manual 与完整负载 QA PASS，
+独立 gate `bg_4b145e92` / `ses_e41062beeffekAeA6fWvOKW0h5` 为 APPROVE / HIGH，无 blockers。
+完整 verdict 为 `../../tmp/opencode/phase7-independent-gate-verdict.md`；SHA-256：
+`b1bb8315f3972e37f7c27d0e39b9b8253d2284eb6713dddfc3a1d3369fc8c4db`。
+保持已审查 code/test/config fingerprint：
+`671b3f704119f3eba26261d4c6d806929d66b2afc8060f26586587a02c40dea6`。
+其余 reviewed candidate/archive/wheel hashes 见 Phase 7 ADR，不能充当当前 doc-only delivery identity。
+验证仅限 Python 3.14.7/Linux 已有开发环境；Python >=3.12 仍是要求，不证明其他版本或平台。
+保持 migration `0001`、配置/snapshot
+wire、canonical hashes、依赖与 lock 不变；不修改 provider example 来伪造本地可运行配置。
+
+- Use `application.runtime.Runtime(config_path: Path, *, session_factory=None)`;
+  explicitly await `run()`, request `stop()`, and await `aclose()` to drain. Reject
+  overlap/restart. `SessionFactory` receives `settings`, `parsed`, `secrets`,
+  `reporter`, `stream_reporter`, `outcomes` and yields the existing `PollingSession`.
+  `bootstrap.run(config_path: Path)` owns foreground signals. Its synchronous stop
+  latch queues shutdown work rather than reentering admission from a signal handler.
+- Runtime reuses `open_streaming` with one acquisition storage set, Router and Dispatcher,
+  original `parsed.snapshot` and preflight before SQLite. Its additive keyword
+  `outcomes: OutcomeObserver | None = None` observes acknowledged repository calls.
+  Earlier openers stay inert on entry with explicit work/task/signal ownership;
+  `builtin_registry()` Source entries stay schema-only. Never use global Runtime access.
+- `run -c PATH` is mandatory: clean stop/drain exits 0, fatal failure 1, usage 2.
+  `status -c PATH` and `health -c PATH` emit JSON `StatusReport`. Status exits 0 for
+  a valid DB read; health exits 0 only for verified `running`, inclusive `0..15s`
+  `CLOCK_BOOTTIME` age and a successful read-only DB probe. Reject negative ages.
+  `queue list` defaults to `--limit 50` in `1..1000`; optional `--status` is
+  `pending`, `sending` or `retry`. Cold reads use existing-only `mode=ro` / `query_only`,
+  without SDK/plugins, secrets, create or migration. SQL inventory isn't all-time totals.
+- `db migrate -c PATH` is explicit create/migrate, needs cooperative ownership and
+  no secrets/plugins/SDKs. `db backup -c PATH --output DEST` uses existing-only Online
+  Backup without source migration and may run under an active owner. Require a new
+  destination in an existing parent; reject aliases and all existing destinations.
+  A failed reservation normally remains a private empty file for operator cleanup;
+  filesystem failure can prevent invalidation, so only normal success validates it.
+  Never copy a live DB alone. Existing DLQ read/requeue semantics stay unchanged.
+- Linux cooperative `flock` protects only the new Runtime/`db migrate`, not old openers
+  or arbitrary writers. Selected DB parent must be effective-UID-owned and not
+  group/world writable; reject symlink paths and hardlinked DBs. Use sibling
+  `.<dbname>.runtime` mode `0700`, `owner.lock` / `snapshot.json` mode `0600`.
+  Keep the stable lock inode through ALL physical drain; never unlink/replace it.
+  Live path swaps and owner fork are unsupported. Inspection creates no DB/sidecar.
+- Bound atomic sidecar publication/read to 256 KiB; verify boot/PID/start ticks,
+  PID/time namespaces and DB device/inode before accepting a public observation.
+  Publish event-loop heartbeats and drain bounded records every 5s through shutdown.
+  Freshness is recent observation, not instant liveness; a quiet WS isn't a fault.
+  Source `last_success_at_ms` starts unknown after restart, advances on acknowledged
+  `poll_ok` / `stream_ok` including valid empty/duplicate batches, never from checkpoint
+  timestamps. Invalid sidecars don't hide SQL gauges; keep DB and filesystem sample times separate.
+- Emit scoped stderr JSON at `engine.log_level`, excluding Source payloads, tokens,
+  URLs and raw expected SDK errors. Correlation IDs are log fields, not metric labels.
+  Emit 27 fixed process-observed aggregate counts every 60s, separately from SQL
+  gauges and logging-failure counts. Don't fabricate unavailable latency/dead/retry
+  totals or claim durable all-time metrics. Bound/drop diagnostic records, never work.
+  SDK protections aren't an arbitrary trusted-plugin log/traceback sandbox.
+- Run retention hourly using `storage.retention_days` (default 30), at most 10 chunks
+  of 100 parent families. Atomically protect open family DLQ, active children,
+  recent/missing completion times and unfinished histories. Retain ALL DLQ markers,
+  snapshots and checkpoints indefinitely; requeued IDs remain no-ops. Pruning ends
+  removed IDs' dedup protection. No manual retention command, `VACUUM`, hard SQL-row,
+  wall-time or disk bound. Back up privately and verify actual pending-work restore.
+- Keep the 120s default claim lease and first shared 30s default shutdown grace.
+  Grace requests cancellation, not hard termination; drain native SDK/DB/log physical
+  tails before releasing ownership/resources. Uncertain sends remain `unknown` /
+  possibly duplicate. Preserve first owned fatal identity, including falsy errors.
+
+主执行者实际结果：Pytest 1377 passed in 337.62s、unittest 1377 OK in 314.995s、
+architecture 30 passed in 0.63s；Ruff、Mypy 425 files 与 `pip check` clean。
+全部 107 changed Python files 的主执行者 LSP clean；maximum changed module 229 pure lines，
+changed production maximum 189。Reviewed wheel 的 154 package files、stubs/migration/RECORD/
+entrypoint、七项依赖、Python requirement 与 captured README/METADATA body parity 均已审计 PASS。
+主执行者 corrected wheel API 266 tests OK in 128.269s，141 main-runner relay origins；
+另有 12 项 cold regressions，2.118s。首次 external-CWD import setup failure 保留在 ADR，
+未改代码或断言；不把 source-hardcoded tests 当作 wheel coverage。
+
+主执行者亲自完成 source 与 wheel 各 10,000 unique inputs / 20,000 successful deliveries，
+均为 20,000 success attempts / SDK sends、backlog/DLQ 0，event/delivery/receipt digests 一致。
+Source 为 612.4387545s、peak 103170048 B（98.39 MiB）、tail 6451200 B（6.15 MiB）；
+wheel 为 595.8191758s、peak 103690240 B（98.89 MiB）、tail 6070272 B（5.79 MiB）。
+首次 2000/4000 与最终 10000/20000 均 durable-drained，满足 1800s / 512 MiB / 32 MiB
+与每个 input 至多 1 KiB 的预声明门槛。两者 final daemon 均有 147 个 relay modules，
+module-byte digest 为 `8285f2246e9683a8f52f46d50861ebb567a20bad7f83b32bce03cd728dc095b9`。
+50000/45000 WSS wire frames 是 fixture stable-ID replays，不是 unique inputs、generic resume
+或 no-loss 保证；这是加速模拟，不是 24-hour/provider/universal-memory 结论。
+
+Source/wheel 三类真实 CLI controls 均 PASS：DLQ privacy/failed-target-only requeue/no sibling
+resend；intentional SIGKILL、仅 persisted lease 的 clock injection、live backup 与 original-ID
+pending-work restore；repeated signals 共享首个 grace，physical tail 完成前保留 owner。
+实际 source/wheel PTY witnesses 分别为 `QA_SOURCE_EXIT=0` / `QA_EXIT=0`。
+两种来源的 blocked-loop control 均从 fresh health0，在 loop 阻塞 16s 且 snapshot 未变、
+live provenance 仍有效时变为 health1，DB gauges 仍可读；release + TERM0。
+
+独立 reviewer 亲自重跑 Pytest 1377 in 331.84s、architecture 30 in 0.64s、Ruff/Mypy425/
+pip clean；wheel-first 176 tests in 126.643s（136 origins）及额外 backup 19 in 2.328s
+（73 origins），source/wheel blocked-loop、真实 PTY 与 before/after 445-file byte/lock/wheel
+audits。完整 unittest、两次完整负载、构建、resolver、tool self-tests 和 LSP 只审计主执行者
+证据，未独立重跑；没有完整安全审计。不能将主执行者 runs 归为独立 runs。
+
+Manual API/flags 见 `tests/manual/README.md`，已验证 acceptance/control 重跑命令见 Phase 7 ADR
+的 verification instructions；manual README 保留编写时 component-only / PENDING 说明，
+不代表本阶段最终状态，也不在本次修改范围。仅串行刷新 README、AGENTS 与 Phase 7 ADR；
+本次不执行测试、服务、构建或 Git。独立批准仅绑定 reviewed bytes；每次交付由主执行者
+重建并审计最终 README-bearing wheel，将实际 final doc/tree/wheel/README parity 与 commit
+identities 绑定外部 Phase 7 execution ledger，不在文档内写自引用 final hash。
+
 ## Commands
 
 Run from the repository root without resolving or installing anything:
@@ -354,19 +475,32 @@ Run from the repository root without resolving or installing anything:
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -t . -v
 PYTHONPATH=src python3 -m relay_engine --help
+PYTHONPATH=src python3 -m relay_engine run --help
 PYTHONPATH=src python3 -m relay_engine dlq --help
-PYTHONPATH=src python3 -m relay_engine run
 MARKET_API_AUTH=placeholder STREAM_AUTH=placeholder \
 TELEGRAM_APPRISE_URL=placeholder FEISHU_APPRISE_URL=placeholder \
 PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yaml
 ```
 
-`run` exits successfully without work. `config check` validates YAML, schemas,
+Use an operator configuration, not placeholder provider credentials, for actual operation:
+
+```bash
+PYTHONPATH=src python3 -m relay_engine run -c PATH
+PYTHONPATH=src python3 -m relay_engine status -c PATH
+PYTHONPATH=src python3 -m relay_engine health -c PATH
+PYTHONPATH=src python3 -m relay_engine queue list -c PATH --limit 50 --status retry
+PYTHONPATH=src python3 -m relay_engine db migrate -c PATH
+PYTHONPATH=src python3 -m relay_engine db backup -c PATH --output DEST
+```
+
+`PATH` / `DEST` are operator-selected; relative storage paths use the working directory.
+Naked `run` now exits 2. `config check` validates YAML, schemas,
 references and required environment variable names. It may import trusted local
 plugin Entry Points to inspect schemas, but never calls factories, resolves secret
 values, writes SQLite, or accesses the network. Missing `-c`
 exits 2. Entry Point imports are trusted code, not a sandbox; see
 `docs/decisions/phase-1-configuration.md`.
+The four placeholders above are only for read-only configuration checking, never `run`.
 The console script after installation is `relayctl`, targeting `relay_engine.cli:main`.
 DLQ `--limit` accepts `1..1000`. Exit 0 means successful reads, `requeued` or
 `already_requeued`; exit 1 means not-found, conflict or a known operation error;
