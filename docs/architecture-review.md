@@ -1,11 +1,12 @@
 # Phase 8 Architecture Review
 
-**Status: IN PROGRESS. 主执行者 Phase 8 QA PASS；ONE serial independent gate 与最终 README-bearing 工件仍为 PENDING。**
-本文更新已完成的主执行证据，不是 Phase 8 完成、独立批准或发布声明。
+**Status: Reviewed Candidate APPROVED. 主执行者 Phase 8 QA PASS；独立 APPROVE / HIGH，无 blockers。**
+最终交付 identities/results 由外部 ledger 绑定。本文记录 candidate verdict，不是正式 v1 发布、
+version freeze 或生产批准，也不把 candidate 批准扩展到本次新文档或最终 README-bearing wheel。
 阶段起点及实际 commit identities 由协调者记录于 repository-root-relative
 `../../tmp/opencode/phase8-execution-20261109.md`；本次文档更新只读该 ledger、测试及引用，未重跑 QA。
 实施按 [Incremental Commit Workflow](../AGENTS.md#incremental-commit-workflow) 分片，
-六个既有切片均已由协调者实际提交，未等到 full QA 或最终工件审计后才开始提交。
+七个既有切片均已由协调者实际提交，未等到 full QA 或最终工件审计后才开始提交。
 
 ## Scope And Evidence Status
 
@@ -25,8 +26,10 @@ All test paths and commands below are relative to the repository root.
 | L | accepted limitation | 按现行契约保留的语义限制，不是完整设计字面保证 |
 | D | deferred | 使用者明确排除或延期，不算本阶段待安装工具问题 |
 | H | missing historical external evidence | ADR 留有历史记录，原始外部工件未在本阶段重新核验 |
+| C | delivery contract | 永久交付要求；具体 final identities/results 由外部 ledger 归属，不预先判定新工件通过 |
 
 `V/L` 是按限定核验，不是设计字面全保证；`V/P` 表示已有通过证据但仍有明确未闭合项。
+G06 单列记录实际独立 verdict；其余 primary V 不因此变成 reviewer 重跑。
 通过测试不自动关闭更宽的 inventory；`I05` 与 `F19` 另有下述主执行者 public-boundary witnesses。
 阶段开始时 `../../tmp/opencode` 为空，旧 logs、wheel、receipts、ledger 与 verdict 原件不可用。
 Phase 7 ADR 的 `1377` tests、source/wheel `10000/20000`、独立 `APPROVE / HIGH`
@@ -116,9 +119,69 @@ Candidate wheel SHA-256 为 `061f413f6f71d6ecdd5af11fcb1d787365240f13f11987bc799
 | Current Phase 8 scope/links | `1620551c035ed88c7c3dddd2de08c0ab449f0e18` |
 | E44 SQL-shaped DLQ inputs | `d426b9a9e48883e5512c5a072a583b456f90948a` |
 | E43 fresh-CLI historical snapshot | `5948a45d8b1656e418f00efa7b9b07d1859c6283` |
+| Primary-evidence documentation / reviewed HEAD | `c9205c4661005da102c030d2daea7cbf855de815` |
 
-Full source QA 针对上述最后一个 commit；test-only changes 不改变 candidate wheel 的 runtime bytes。
-本次两份文档更新仍待协调者审阅并立即提交，不预填新 SHA 或自引用 final hash。
+Full source QA 针对 test-only commit `5948a45d8b1656e418f00efa7b9b07d1859c6283`；
+`c9205c4` 仅记录主执行证据。Test-only/doc changes 不改变 candidate wheel 的 runtime bytes。
+上述都是已执行身份，不是本次 verdict-doc slice 或最终交付身份；不预填新 SHA 或自引用 final hash。
+
+## Independent Gate Status
+
+唯一串行 gate `bg_55393d44` / `ses_e3f0e64bdffeMHZnpakDvLFWXL` 已返回
+**APPROVE / HIGH，Blocking Issues: None**。这是主执行 QA 后在冻结 candidate 上运行的 ONE
+read-only leaf review，无 panel、无 sub-reviewer，不继承历史批准，也不因本次文档刷新重开 gate。
+原样 verdict 保存在 repository-root-relative `../../tmp/opencode/phase8-independent-gate-verdict.md`，
+SHA-256 为 `b1f2685d599fa35be6d0c0cc6e59fc73972de962533001b577e55eadf9494f6b`，保持原件不变。
+
+### Reviewed Candidate Binding
+
+| Object | Exact reviewed identity, not final delivery |
+| --- | --- |
+| Baseline commit | `9cdfe741a9ed20d5c41d6bdf8655ee36968bea14` |
+| Reviewed HEAD | `c9205c4661005da102c030d2daea7cbf855de815` |
+| Reviewed tree, recorded in freeze ledger | `7a6d61a5798c0a9ef113fa2d193c6d2dc6f64256` |
+| 449-path manifest SHA-256 | `ab1b8fd5e950a2857959ef7f26cec3c3d68e92ae62d1a8df4f1a88cf62d9e6f3` |
+| Code/test/config Git-object-list SHA-256 | `c92930a8d8a051659e9ea855ecdb59acf1fadbbe5809d128db30428f99f7a1de` |
+| Full reviewed diff SHA-256 | `20769c8d0147cf555228e7887d16e45e96784480a582efd9f565283e1fae5a92` |
+| Supplied design SHA-256 | `d7f5ff034d88624ef779ddd8536c29fbb087f389a47c74d87b8c9246429b1838` |
+| Candidate wheel SHA-256 / size | `061f413f6f71d6ecdd5af11fcb1d787365240f13f11987bc79905bfbe2b30d76` / `181744 B` |
+| Captured README SHA-256 | `5b1887853b3bf4eec6003d28ff1c8ba9a6676ae19c32b0808bbc4852b553f68f` |
+| Source/wheel package manifest SHA-256, 154 files | `c58be65a56e7efc91ad54858d8cf64185310e50e49fd12468b458b140d8c095f` |
+| Primary execution-ledger SHA-256 as audited | `29b9adfe137e7d1614867d0f791c50e8d6f81499632ee1174b986f942efe4214` |
+| Primary 22-row QA matrix SHA-256 as audited | `20e4a891950e59c834833c4d20ae3a031a283d150912c32a54435f8839707e0f` |
+
+Manifest 与 code inventory 分别为 repository-root-relative
+`../../tmp/opencode/phase8-review-files.sha256` 和 `../../tmp/opencode/phase8-review-code-tree.txt`。
+Code inventory 是 literal Git-object listing，不是历史 Phase 7 fingerprint 算法；reviewer 核对其 hash，
+未重新生成 Git objects 或独立重算 tree ID。其 before/after/final 三次核对均通过全部 449 files。
+Review worktree 只在 terminal verdict 后由协调者解锁移除；clean archive 保留于
+`../../tmp/opencode/phase8-review-source.tar`。本次仅改五份文档，保持 reviewed Python/tests/configs、
+上述 code/test/config inventory、154-file runtime package manifest、依赖、migration 与版本不变。
+
+### Independent Execution Attribution
+
+| Check | Reviewer disposition / actual result |
+| --- | --- |
+| Full source Pytest | Independently reran: `1378 passed in 354.03s`, exit `0`; primary `1378 / 347.13s` remains a separate run. |
+| Architecture and static gates | Independently reran: `30 passed / 598 subtests in 0.68s`; Ruff clean, strict Mypy `426` files clean, `pip check` clean. |
+| Current matrix inventory | Independently collected `78` test nodes in `1.10s`; does not relabel the original primary `76 / 161` selection. |
+| Focused E44 CLI | Independently reran `1 passed / 10 subtests in 5.52s`; source-only, not wheel coverage. |
+| Candidate wheel API | Independently ran `18` modules, `142 tests OK in 22.428s`, `133` main-runner relay origins. E43 separately checks actual child creation/final origins; the wrapper does not prove arbitrary subprocess origins. |
+| Candidate wheel real CLI | Independently ran all three DLQ/recovery/shutdown controls; expected intentional SIGKILL only. Corresponding source control tests also ran in the independent full Pytest suite. |
+| Source and candidate-wheel PTY / blocked loop | Independently ran actual PTYs and stale-heartbeat controls: unchanged sidecar for `16.101173180s` source / `16.101067170s` wheel, health `0` to `1`, status/SQL/provenance still valid, release + TERM `0`. One recognized scheduler warning per intentional block, not universal zero diagnostics. |
+| Source and candidate-wheel boundary witnesses | Independently ran `11` model round trips and unique API2 rejection followed by same-name API1 acceptance, `18` relay modules per origin; config/run exit `1` before DB/sidecar. Detailed config-check path and generic redacted run error remain distinct. |
+| Origin negative control and read-only CLI | Independently reproduced passing behavior followed by wrong-root audit exit `1`; help/read-only example config check exit `0`, naked run exit `2`. No provider run. |
+| Candidate artifact audit | Independently audited `154` package files, `159` archive files/RECORD rows, exact bytes/stubs/migration/entrypoint, seven dependencies, Python metadata and raw UTF-8 README/METADATA parity. Package-after comparison and ZIP integrity also passed. |
+| Full unittest, both full loads, build/tool self-tests/LSP and isolated mutation controls | Audited primary evidence only, not independently rerun. Unittest `1378 OK / 339.872s` and the two `10000/20000` load metrics above remain primary results; behavioral RED/restored GREEN logs were inspected, mutations not recreated. |
+
+准确命令与个人执行证据见原样 verdict 的 Personal Reruns，工件前缀均为 repository-root-relative
+`../../tmp/opencode/phase8-independent-`。Wheel audit receipt 为
+`../../tmp/opencode/phase8-independent-wheel-audit.json`，SHA-256
+`c7f4e7d2406119c20a79db198962ef7784ec956b847f64a97a38e307b32ae1c1`。
+初始 external boundary helper 的失败和修正记录保持原样，不能把 corrected PASS 倒写为首跑通过。
+本批准保留 F04/F10/F12/F16/F19、V/L、source-only E44、隐私、opaque SDK 与 WS replay 的全部限定。
+它仅批准该 review/candidate 范围，不是正式 v1 release/freeze/tag、Docker、真实 provider、完整安全审计、
+生产、跨平台或 24-hour 结论，不覆盖后续新文档字节或新 wheel。
 
 ## Contract Qualifications
 
@@ -251,7 +314,7 @@ V 仅代表明示断言已经主执行核验；未注入的精确 instruction wi
 | D11 | CLI 启动/config/status/DLQ 查看重投 | E35/E36/E37/E38/E34/E43/E44 plus actual exits 0/1/2, real PTY and blocked-loop stale-health/visible-DB controls pass; E44 is source-only. Old inert openers stay explicit. | V/L |
 | D12 | Telegram/飞书 env 凭证、单目标结果 | E19/E14/E10/E37 are adapter/loopback evidence only. Real Telegram/Feishu traffic is deferred; no provider delivery claim. | V/L/D |
 | D13 | 本地 E2E 与 10,000 条/日仿真 | `tests/manual/phase7_acceptance.py::run_acceptance`: fresh source/candidate-wheel 10000/20000 loads PASS with reconciled identities and declared budgets. Accelerated simulation only; final artifact remains G04/G07. | V/L |
-| D14 | README/Runbook 操作、限制、排错、备份升级 | [README](../README.md), [runbook](operating-runbook.md) and [Unreleased changelog](../CHANGELOG.md#unreleased) exist; primary real-CLI rehearsals support operations/recovery guidance. Final verdict refresh and delivery binding remain G06/G07. | V/P |
+| D14 | README/Runbook 操作、限制、排错、备份升级 | [README](../README.md), [runbook](operating-runbook.md) and [Unreleased changelog](../CHANGELOG.md#unreleased) record current guidance, limits and candidate verdict; primary rehearsals and the c9205c4 gate support the reviewed guidance. G06 approves only candidate bytes; G04/G07 define final-artifact verification and external binding, not approval of this refresh. | V/L |
 
 ## P0 Inventory And Qualified Evidence
 
@@ -267,20 +330,21 @@ Current inventory also includes E43/E44, with separate primary focused/sensitivi
 | P0-G03 | V/L | E26/E28/E29/E30/E31/E32 and source/wheel privacy controls pass under Q07/Q08; E44 adds source-only SQL-shaped-ID/no-write/no-echo coverage with an actual unsafe-query negative control. I05 has separate source/wheel valid-variant round-trip witnesses. |
 | P0-G04 | V/L | E33/E37 and actual source/wheel recovery controls compare original IDs, historical bindings/checkpoints and complete pending work from original and backup. See `tests/infrastructure/operations_backup_fixture.py::OperationsBackupFixture::assert_restores_pending_work` and `tests/manual/phase7_control_recovery.py::crash_backup_control`; test lease-clock injection is not operator recovery guidance. |
 
-## Gate Status And Pending Delivery
+## Gate Status And Delivery Contract
 
-主执行者 QA 与 inventory 核验已完成，尚不等于阶段完成。下表分开 primary PASS、
-ONE serial independent gate 和最终工件；具体生产修复仍须另行批准。
+主执行者 QA 与 inventory 核验已完成，唯一独立 candidate gate 已 APPROVE / HIGH，无 blockers。
+下表区分 primary PASS、实际独立批准与永久交付契约；C 不预填未来 final-wheel PASS，
+也不要求交付后反复改写 PENDING 文档。具体生产修复仍须另行批准。
 
 | Gate | 状态 | Required scope |
 | --- | --- | --- |
 | G01 源码与边界 | V | Full source gates, architecture forbidden-edge control, both changed Python files' Ruff/Mypy/LSP and size checks, protected-byte comparison PASS; actual results above. |
 | G02 人工架构与风险 | V/L | Bounded primary architecture/input/privacy/reliability review complete, no proven production defect; E43/E44 close its two coverage gaps. I05/F19 public-boundary inventory witnesses pass for source and wheel. Not a full security audit. |
 | G03 实际运维 | V/L | Primary source/candidate-wheel API/CLI, real PTY, cold reads, blocked-loop stale health/visible DB, DLQ privacy/requeue, lease/backup restore and shared-grace physical drain PASS within recorded origin/fixture limits. |
-| G04 最终工件 | P | Candidate audit PASS is not final delivery. Rebuild final README-bearing wheel without install/resolution; audit package/stubs/migration/RECORD/entrypoint, dependencies/Python metadata, exact UTF-8 README/METADATA parity and import origins; bind actual final identities. |
+| G04 最终工件 | C | After the verdict-doc commit, the coordinator must rebuild the final README-bearing wheel without install/resolution, audit package/stubs/migration/RECORD/entrypoint, dependencies/Python metadata and exact UTF-8 README/METADATA parity, and execute final API/CLI/PTY/runtime/origin checks plus a fresh full 10000/20000 load with reconciled identities and declared budgets. Delivery requires the external ledger to bind the actual final wheel and successful results; candidate PASS is not a substitute or a preclaimed final result. |
 | G05 完整负载 | V/L | Fresh source and audited candidate wheel each PASS 10000 unique inputs/20000 successful deliveries and all declared time/RSS/input budgets, with identical digests and backlog/DLQ0. This binds candidate 061f...d76 only, not a future final wheel. |
-| G06 独立审查 | P | ONE serial independent gate after primary QA and coordinator freeze; bind exact reviewed bytes and distinguish reviewer reruns from evidence inspection. Not yet dispatched/completed here; no parallel panel or inherited verdict. |
-| G07 文档与交付绑定 | P | Runbook/changelog exist; current evidence refresh awaits coordinator review/commit. Final verdict-doc refresh and external final doc/tree/wheel/README parity/actual commit bindings remain pending; no self-referential final hashes. |
+| G06 独立审查 | V | Actual ONE serial leaf gate bg_55393d44 / ses_e3f0e64bdffeMHZnpakDvLFWXL returned APPROVE / HIGH, no blockers, bound only to c9205c4 and the exact reviewed identities above. Reruns and audited-only primary artifacts remain separate. This doc refresh does not reopen the gate or extend independent approval to later bytes. |
+| G07 文档与交付绑定 | C | Delivery is complete only when the external execution ledger binds actual committed final docs/tree/wheel, exact README parity, G04 runtime/full-load results, executors and actual commit identities. Preserve the raw verdict and candidate binding; no self-referential final hash, invented future PASS or new independent verdict from coordinator audit. Final checks do not gate earlier behavior-slice commits. |
 
 ### Source Reproduction Commands
 
@@ -320,9 +384,13 @@ E44 的 CLI fixture 固定 checkout `src`，不能列为 wheel coverage。
 
 ## Coordinator Handoff
 
-本次只更新本文与 `CHANGELOG.md`，按现有 ledger 归属已完成的 PRIMARY QA 和 test-only additions，
-执行文档/引用静态核对，不运行 Git、tests、build、services、network 或安装。
-协调者审阅后立即原子提交并记录实际身份，再冻结 candidate 并进行 ONE serial independent gate。
-I05/F19 inventory 已由协调者补充核验；G06 verdict、G04 最终 README-bearing 工件及 G07 final binding 仍为 PENDING。
-不写自引用 final hash，不预填 verdict；主执行 PASS 不等于独立批准、发布或生产批准。
-整体 Phase 8 继续为 **IN PROGRESS**，直到剩余核验、独立 gate 和最终交付审计实际闭合。
+本次只刷新 `README.md`、`AGENTS.md`、本文、`docs/operating-runbook.md` 与 `CHANGELOG.md`，
+按原样 verdict 记录已完成的唯一独立 candidate APPROVE / HIGH 和主执行 QA 的准确归属。
+本切片只执行文档/引用静态核对，不运行 Git、tests、build、services、network 或安装；原 verdict 不改。
+协调者须手工核验本切片并立即原子提交，记录实际 commit identity，再执行 G04 最终 README-bearing
+wheel 重建、审计、API/CLI/PTY/runtime/origin QA 与 fresh full 10000/20000 load，最后按 G07 绑定实际
+committed docs/tree/wheel、exact README parity、结果与执行者到当前外部 ledger。
+当前 PASS 的完整负载仅属于 source 和 reviewed candidate wheel，不替代新最终 wheel 的 fresh load。
+候选批准不覆盖本次新文档或新 wheel；协调者最终审计不是新独立 verdict，无须再启动 reviewer。
+文档不写自引用 final hash，不预填尚未执行的结果，也不把本次 review/candidate 批准写成正式 v1、
+release/tag/version freeze、Docker、provider、完整安全审计、生产、跨平台或 24-hour 批准。

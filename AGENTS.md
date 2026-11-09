@@ -36,7 +36,8 @@
 ## Scope
 
 本项目遵循 `python_message_relay_engine_design.md`，并按其 Phase 0-8 顺序实施。
-当前 Phase 8 review/candidate 工作为 **IN PROGRESS**，不是 PASS、发布或独立批准。
+当前 Phase 8 主执行者 source/wheel/manual/full-load QA **PASS**；reviewed candidate 的
+一次串行独立 gate 为 **APPROVE / HIGH，无 blockers**，不是正式 v1 发布或生产批准。
 使用者已授权 scoped review/test/docs、source/wheel/manual/full-load QA、一次串行独立 gate 与最终工件审计；
 具体生产修复须另行批准。当前不改核心契约、migration `0001`、配置/snapshot wire、canonical hashes、
 依赖、`pylock.toml` 或版本 `0.1.0`；不作 release/tag/version freeze、完整安全审计、Docker、
@@ -44,9 +45,24 @@
 [运行手册](docs/operating-runbook.md) 与 [Unreleased changelog](CHANGELOG.md#unreleased)。
 阶段起点旧外部证据不可用；历史仓库记录保留，但不补造原件、不继承旧批准。
 新 runs 的命令、结果、执行者与工件身份由当前 ledger `../../tmp/opencode/phase8-execution-20261109.md` 归属。
-主执行者完成 source/wheel/manual/full-load QA 后进行 ONE serial independent gate，不启动并行 panel。
-最终交付须重建并审计最终 README-bearing wheel/metadata，绑定 final doc/tree/wheel、exact README parity
-与实际 commit identities；不写自引用 final hash，也不以最终审计作为早期切片提交前提。
+实际 gate `bg_55393d44` / `ses_e3f0e64bdffeMHZnpakDvLFWXL` 是 ONE serial leaf review，无 panel。
+原样 verdict 为 `../../tmp/opencode/phase8-independent-gate-verdict.md`，SHA-256：
+`b1f2685d599fa35be6d0c0cc6e59fc73972de962533001b577e55eadf9494f6b`。
+批准仅绑定 reviewed HEAD `c9205c4661005da102c030d2daea7cbf855de815`；精确 tree、449-file manifest、
+candidate wheel 与执行归属见 [独立审查记录](docs/architecture-review.md#independent-gate-status)。
+保持 reviewed code/test/config Git-object inventory SHA-256：
+`c92930a8d8a051659e9ea855ecdb59acf1fadbbe5809d128db30428f99f7a1de`。
+本次仅刷新五份 verdict 文档，不改 gate 后的 Python、tests、configs、依赖、migration 或版本。
+Reviewer 实跑 Pytest 1378 in 354.03s、architecture 30/598 in 0.68s、Ruff/Mypy426/pip、
+wheel API 142 OK in 22.428s（133 main-runner origins）及限定 manual/CLI/PTY controls；
+主执行者完整 unittest、两次 10000/20000 loads、build、tool self-tests、LSP 和隔离 mutation
+controls 仅被审计，不是独立重跑。F04/F10/F12/F16/F19、隐私、opaque SDK 与 WS replay 限定保持。
+最终交付仅在当前外部 ledger 绑定实际 committed docs/tree/wheel、exact UTF-8 README/METADATA
+parity、API/CLI/PTY/runtime checks、fresh full 10000/20000 load 结果、执行者与实际 commit identities
+后成立。协调者须在本 verdict-doc commit 后重建并审计最终 README-bearing wheel/metadata，
+candidate approval 不覆盖本次新文档或新 wheel，candidate load 不能替代最终工件 fresh load。
+不写自引用 final hash，不预填未执行结果；最终协调者审计不是新独立 verdict，本次刷新不重开 gate。
+该交付要求不作为早期切片提交前提；验证仍限 Python 3.14.7/Linux，不扩展为跨平台或 24-hour 结论。
 提交授权与时机遵循原样保留的 `Incremental Commit Workflow`；协调者独占 Git，不 push 或改写历史。
 
 ### Historical Phase 7 Delivery Binding

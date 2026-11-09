@@ -4,7 +4,9 @@
 
 本节汇总已实现的消息转发能力与兼容性边界，不代表已发布版本、tag 或发布批准。
 Phase 8 已建立架构追踪矩阵和运行手册，主执行者 source/wheel/manual/full-load QA **PASS**，
-整体 review 仍为 **IN PROGRESS**。ONE serial independent gate 与最终 README-bearing 工件仍为 PENDING。
+reviewed candidate 的唯一串行独立 gate 已 **APPROVE / HIGH，无 blockers**。批准只绑定
+`c9205c4661005da102c030d2daea7cbf855de815` 的 reviewed bytes，不覆盖本次新文档或新 wheel。
+最终交付遵守下方外部 ledger 绑定契约，不从 candidate PASS 预填新最终工件结果。
 本阶段新增两项已批准的 test-only coverage，不引入生产行为变更；生产源码、运行配置、
 依赖、lock、版本、migration 与 wire/canonical hashes 保持不变。
 当前结果由本阶段 execution ledger 归属，不继承历史 ADR 的 PASS 或独立批准。
@@ -60,7 +62,7 @@ Phase 8 已建立架构追踪矩阵和运行手册，主执行者 source/wheel/m
   real `show/requeue` commands, requiring safe `not_found`, no echo and no logical DB/schema
   changes for every invocation. E44 is source-only: its fixture hardcodes checkout `src`.
   No production SQL or validation change, wheel-case claim or full security audit is included.
-- [架构审查矩阵](docs/architecture-review.md) 追踪设计故障、不变量、证据缺口和剩余 gates；
+- [架构审查矩阵](docs/architecture-review.md) 追踪设计故障、不变量、限定证据、实际独立 verdict 与交付契约；
   [运行手册](docs/operating-runbook.md) 说明检查、启停、排错、备份恢复与升级边界。
 
 ### Changed
@@ -78,7 +80,7 @@ Phase 8 已建立架构追踪矩阵和运行手册，主执行者 source/wheel/m
 
 ### Primary Verification
 
-本节只汇总主执行者已完成的当前 runs，准确命令、退出码、logs 和六个实际 commit identities
+本节只汇总主执行者已完成的当前 runs，准确命令、退出码、logs 和七个实际 commit identities
 见 repository-root-relative `../../tmp/opencode/phase8-execution-20261109.md` 及
 [架构审查证据](docs/architecture-review.md#primary-qa-evidence)。本次文档更新没有重跑 QA。
 
@@ -92,11 +94,49 @@ Phase 8 已建立架构追踪矩阵和运行手册，主执行者 source/wheel/m
 - E43/E44 sensitivity controls fail on actual isolated wrong-routing/unsafe-query behavior,
   not import errors. The restored E43 copy returns GREEN; root production bytes stay unchanged.
   Worker development runs and two delegated read-only audit contributions are not the primary
-  manual runs or the pending independent gate. No proven production defect was found.
+  manual runs or the separately recorded independent gate. No proven production defect was found.
 - Audited candidate wheel SHA-256
   `061f413f6f71d6ecdd5af11fcb1d787365240f13f11987bc79905bfbe2b30d76`
   has package/metadata/RECORD/entrypoint and captured README parity PASS. Its API/manual/load
   results do not approve or identify the future final README-bearing artifact.
+
+### Independent Candidate Verdict
+
+一次串行 read-only leaf gate `bg_55393d44` / `ses_e3f0e64bdffeMHZnpakDvLFWXL` 返回
+**APPROVE / HIGH，Blocking Issues: None**，无 panel、无额外 reviewer。
+原样 verdict 为 repository-root-relative `../../tmp/opencode/phase8-independent-gate-verdict.md`，
+SHA-256 `b1f2685d599fa35be6d0c0cc6e59fc73972de962533001b577e55eadf9494f6b`。
+精确 reviewed HEAD/tree、449-file manifest、code/test/config inventory 和 candidate wheel 身份见
+[独立审查记录](docs/architecture-review.md#independent-gate-status)，不是最终交付身份。
+
+- Reviewer independently reran Pytest `1378 passed in 354.03s`, architecture
+  `30 passed / 598 subtests in 0.68s`, Ruff, strict Mypy `426` files and `pip check`, all clean.
+  Current inventory collection: `78` nodes in `1.10s`; focused source-only E44: `1 passed / 10 subtests in 5.52s`.
+- Independently ran candidate-wheel API `142 tests OK in 22.428s` across `18` modules,
+  with `133` main-runner relay origins; E43 also checks actual child origins. Wheel three-scenario
+  CLI controls, source/wheel real PTY and actual blocked-loop controls passed, as did both
+  `11`-round-trip/unique-API witnesses, wrong-root rejection and documented read-only CLI checks.
+- Independently audited candidate package bytes, metadata, stubs/migration/RECORD/entrypoint,
+  exact captured README/METADATA parity and before/after/final `449`-file manifests.
+- Full unittest `1378 OK / 339.872s`, both complete `10000/20000` loads, build, tool self-tests,
+  LSP and isolated mutation controls were **audited primary evidence only**, not independently rerun.
+  The source/candidate-wheel elapsed/RSS/growth results remain primary, not reviewer workloads.
+
+批准保留 F04/F10/F12/F16/F19、V/L、source-only E44、隐私、opaque SDK 与 WS replay 证明边界，
+不改写 initial failed-helper 记录。它仅属于 Phase 8 review/candidate，不是正式 v1、release/tag/freeze、
+Docker、真实 provider、完整安全审计、生产、跨平台或 24-hour 批准。
+
+### Final Delivery Contract
+
+协调者须在本 verdict-doc slice 手工核验并立即原子提交后，重建并审计最终 README-bearing
+wheel/metadata，核对 package/RECORD/entrypoint、依赖/Python metadata 和 exact UTF-8 README parity，
+执行最终 API/CLI/PTY/runtime/origin checks 与 fresh full `10000/20000` load。
+最终交付仅在当前外部 execution ledger 绑定实际 committed docs/tree/wheel、exact README parity、
+成功的运行/完整负载结果、执行者及实际 commit identities 后成立，见
+[G04/G07](docs/architecture-review.md#gate-status-and-delivery-contract)。
+Candidate approval 不覆盖本次新文档或新 wheel，candidate full-load PASS 不能代替最终工件 fresh load。
+不在文档内写自引用 final hash，不预填未来 audit/load PASS；协调者最终审计不是新独立 verdict，
+本次 verdict-only refresh 不重开 gate。这些最终交付要求不是早期切片提交的前置条件。
 
 ### Known Limitations
 
@@ -127,7 +167,3 @@ Phase 8 已建立架构追踪矩阵和运行手册，主执行者 source/wheel/m
 
 - 全部 Docker 工作由使用者明确延期，不是缺工具或安装 blocker。
 - Release/version/tag/freeze、真实 Telegram/Feishu 流量、生产部署与完整安全审计不在本阶段范围。
-- Phase 8 主执行者 QA 与 `I05/F19` public-boundary inventory 均已核验；`run` 的错误脱敏边界保留。
-  ONE serial independent gate、后续 verdict-doc refresh、最终 README-bearing wheel 重建审计及
-  final doc/tree/wheel/README parity/实际 commit 身份绑定仍为 PENDING。
-  当前 candidate-wheel PASS 不能替代最终工件审计，整体阶段尚未完成或获独立批准。

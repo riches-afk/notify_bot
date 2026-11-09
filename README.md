@@ -1,16 +1,23 @@
 # relay-engine
 
 Python >=3.12 的消息转发引擎，架构基线为单进程 `asyncio` + SQLite。
-**当前 Phase 8 review/candidate 工作为 IN PROGRESS，未完成、未发布，也无本阶段独立批准。**
+**当前 Phase 8 reviewed candidate 已获 APPROVE / HIGH，无 blockers；主执行者 source/wheel/manual/full-load QA PASS。**
 已提交文档：[架构审查矩阵](docs/architecture-review.md)、[运行手册](docs/operating-runbook.md)、
 [Unreleased changelog](CHANGELOG.md#unreleased)。
 本阶段已授权 review/test/docs 及 source/wheel/manual/full-load QA；具体生产修复须另行批准。
 核心契约、migration `0001`、wire/canonical hashes、依赖、`pylock.toml` 与版本 `0.1.0` 当前不变。
-主执行者完成 QA 后仅进行 ONE serial independent gate；历史 PASS/APPROVE 不覆盖本阶段。
+一次串行 leaf gate `bg_55393d44` 已完成，不是 panel；批准仅绑定已审查 HEAD
+`c9205c4661005da102c030d2daea7cbf855de815` 的 reviewed bytes，不覆盖本次新文档或新 wheel。
+精确 candidate/tree/wheel binding 与 reviewer 实跑/仅审计的归属见
+[独立审查记录](docs/architecture-review.md#independent-gate-status)。
 阶段起点旧外部证据不可用；新执行与工件归属记入 `../../tmp/opencode/phase8-execution-20261109.md`。
-最终交付仍须重建并审计含最终 README 的 wheel/metadata，绑定 exact README parity 与实际身份；
-该要求不是早期切片提交的前置条件。Docker、release/tag/version freeze、完整安全审计、
-真实 provider 流量与生产部署均不在本次授权内。
+最终交付须在 verdict-doc commit 后重建并审计含最终 README 的 wheel/metadata，实际 committed
+docs/tree/wheel、exact UTF-8 README parity、API/CLI/PTY/runtime 与 fresh full 10000/20000 load
+结果、执行者和实际 commit identities 均须绑定当前外部 ledger；candidate PASS 不能代替这些结果，
+协调者审计也不是新独立 verdict。
+该要求不是早期切片提交的前置条件，不在文档内写自引用 final hash。
+批准限于 Python 3.14.7/Linux 的 Phase 8 review/candidate，不是正式 v1 发布或跨平台结论。
+Docker、release/tag/version freeze、完整安全审计、真实 provider 流量与生产部署均不在本次授权内。
 
 ### Historical Phase 7 Status
 

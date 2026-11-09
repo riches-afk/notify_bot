@@ -1,8 +1,10 @@
 # Operating Runbook / 运行手册
 
 本手册面向已有授权配置的操作人员，说明当前单进程 `asyncio` + SQLite 的操作边界。
-这是已授权的 Phase 8 文档切片，不是 Phase 8 PASS、独立 verdict、发布或生产批准。
-[架构审查矩阵](architecture-review.md) 仍为 **IN PROGRESS**；历史批准不覆盖新工件。
+Phase 8 主执行者 source/wheel/manual/full-load QA **PASS**；reviewed candidate `c9205c4`
+的一次串行独立 gate 为 **APPROVE / HIGH，无 blockers**。精确字节与执行归属见
+[独立审查记录](architecture-review.md#independent-gate-status)，不从历史批准推定本阶段结果。
+批准只属于该 candidate，不覆盖本次新文档或新 wheel，也不是正式 v1 发布、freeze/tag 或生产批准。
 当前契约参照 [README](../README.md#current-commands) 与
 [Phase 7 ADR](decisions/phase-7-runtime.md)。旧阶段的空 `run` 只是历史行为。
 命令可逐项核对 [CLI arguments](../src/relay_engine/cli_arguments.py) 与
@@ -289,7 +291,12 @@ temporary DBs, TLS loopback listeners and fake credentials. Recovery intentional
 owned child and injects a persisted lease clock; **never transfer that SQL/clock manipulation
 to operator recovery**. Controls check failed-target-only requeue/privacy, live backup plus
 original-ID recovery, and shared-grace physical drain with ownership held.
-这不是 provider 流量或完整负载验收；最终 source/wheel、full-load 与独立 gate 仍须分别记录。
-本切片不产生新的行为 QA 或 Phase 8 verdict。实际命令、退出码、执行者和工件身份由协调者
-记录到 repository-root-relative `../../tmp/opencode/phase8-execution-20261109.md`。
+这些 controls 不是 provider 流量或完整负载验收；本阶段 source/candidate-wheel 完整负载与实际
+独立 gate 的结果见当前审查记录，不能把演练入口本身当作执行证据。本次刷新不产生新行为 QA 或新独立 verdict。
+最终交付遵守 [G04/G07 交付契约](architecture-review.md#gate-status-and-delivery-contract)：协调者在
+verdict-doc commit 后重建、审计最终 README-bearing wheel，并执行 API/CLI/PTY/runtime/origin checks
+与 fresh full 10000/20000 load。实际 committed docs/tree/wheel、exact UTF-8 README parity、结果、
+执行者和实际 commit identities 须绑定 repository-root-relative
+`../../tmp/opencode/phase8-execution-20261109.md`；candidate PASS 不代替最终工件结果，不预填 final PASS/hash。
+协调者最终审计不是新独立批准。此手册不提供 Docker、完整安全审计、真实 provider、生产、跨平台或 24-hour 保证。
 旧外部证据未在本阶段恢复核验，不能从历史 ADR 的 PASS 推定当前恢复演练或新工件通过。
