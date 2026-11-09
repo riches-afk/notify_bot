@@ -1,14 +1,14 @@
-import asyncio
+from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 
 from relay_engine.application.runtime import Runtime
+from relay_engine.domain.errors import ConfigurationError
 
 
 class RuntimeTests(IsolatedAsyncioTestCase):
-    async def test_leaves_no_tasks_when_empty_runtime_finishes(self) -> None:
-        """Given an empty runtime; When it finishes; Then no background tasks remain."""
-        runtime = Runtime()
+    async def test_rejects_missing_configuration_when_runtime_runs(self) -> None:
+        """Given a missing configuration; When run; Then reject instead of running a scaffold."""
+        runtime = Runtime(Path("missing-runtime-configuration.yaml"))
 
-        await runtime.run()
-
-        self.assertEqual(asyncio.all_tasks(), {asyncio.current_task()})
+        with self.assertRaises(ConfigurationError):
+            await runtime.run()

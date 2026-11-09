@@ -81,14 +81,16 @@ class CliTests(TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("valid", result.stdout)
 
-    def test_exits_cleanly_when_empty_runtime_runs(self) -> None:
-        """Given no configured work; When starting the empty runtime; Then exit silently."""
+    def test_rejects_run_when_configuration_path_is_missing(self) -> None:
+        """Given unconfigured run; When starting the runtime; Then require an explicit config."""
         arguments = ("run",)
 
         result = self.invoke(arguments)
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((result.stdout, result.stderr), ("", ""))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("-c", result.stderr)
+        self.assertIn("usage:", result.stderr)
 
     def test_rejects_command_when_it_is_unknown(self) -> None:
         """Given an unknown command; When invoking it; Then report a usage error."""

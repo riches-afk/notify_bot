@@ -1,3 +1,99 @@
+from __future__ import annotations
+
+import asyncio
+import os
+from contextlib import AsyncExitStack
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from relay_engine.application.config_check import check_configuration
+from relay_engine.application.polling_tasks import collect
+from relay_engine.application.runtime_support import RuntimeSettings, streaming_session
+from relay_engine.application.runtime_support import SessionFactory as SessionFactory
+from relay_engine.application.runtime_tasks import RuntimeTasks
+from relay_engine.domain.errors import ValueConstraintError
+
+if TYPE_CHECKING:
+    from relay_engine.application.runtime_services import RuntimeServices
+
+
 class Runtime:
+    def __init__(
+        self, config_path: Path, *, session_factory: SessionFactory | None = None,
+    ) -> None:
+        self._config_path = config_path
+        self._factory = streaming_session if session_factory is None else session_factory
+        self._stopped = asyncio.Event()
+        self._stop_requested = False
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._invoked = False
+        self._operation: asyncio.Task[None] | None = None
+        self._services: RuntimeServices | None = None
+        self._tasks = RuntimeTasks(self.stop)
+        self._settings = RuntimeSettings()
+
+    def stop(self) -> None:
+        self._stop_requested = True
+        self._stopped.set()
+        if self._services is not None:
+            self._services.stop()
+
+    def _signal_stop(self) -> None:
+        self._stop_requested = True
+        if self._loop is not None and not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(self.stop)
+
     async def run(self) -> None:
-        """Start and exit without resources or work in the Phase 0 scaffold."""
+        if self._invoked:
+            raise ValueConstraintError("runtime cannot overlap or restart")
+        self._invoked = True
+        self._loop = asyncio.get_running_loop()
+        if self._stop_requested:
+            self.stop()
+        self._operation = asyncio.create_task(self._execute())
+        cancellation = await collect(self._operation, on_cancel=self.stop)
+        self._operation.result()
+        if cancellation is not None:
+            raise cancellation
+
+    async def aclose(self) -> None:
+        self.stop()
+        if self._operation is not None:
+            cancellation = await collect(self._operation, on_cancel=self.stop)
+            self._operation.result()
+            if cancellation is not None:
+                raise cancellation
+
+    async def _execute(self) -> None:
+        if self._stop_requested:
+            return
+        parsed = check_configuration(self._config_path)
+        if self._stop_requested:
+            return
+        from relay_engine.application.runtime_services import RuntimeServices
+        from relay_engine.infrastructure.runtime_sidecar import open_runtime_owner
+        from relay_engine.infrastructure.secrets import SecretResolver
+        from relay_engine.infrastructure.sqlite_connection import SqliteSettings
+
+        config = parsed.config
+        settings = SqliteSettings(
+            Path(config.storage.sqlite_path), busy_timeout_ms=config.storage.busy_timeout_ms,
+            max_event_bytes=config.engine.max_event_bytes,
+            max_batch_events=config.engine.max_batch_events,
+        )
+        resources = AsyncExitStack()
+        completed = False
+        try:
+            publisher = await resources.enter_async_context(open_runtime_owner(settings.database))
+            if not self._stop_requested:
+                self._services = RuntimeServices(
+                    parsed, settings, publisher=publisher, tasks=self._tasks,
+                    stopped=self._stopped, timing=self._settings,
+                )
+                await self._services.run(self._factory, SecretResolver(os.environ))
+            completed = True
+        finally:
+            self._tasks.capture(completed)
+            await self._tasks.finish(resources.aclose())
+            if self._tasks.error is not None:
+                raise self._tasks.error
