@@ -8,12 +8,15 @@ from functools import partial
 from relay_engine.application.client_runtime import open_client_runtime
 from relay_engine.application.delivery import _jitter
 from relay_engine.application.delivery_dispatcher import now_ms
+from relay_engine.application.observed_deliveries import ObservedDeliveryRepository
+from relay_engine.application.observed_inbox import ObservedPollingRepository
 from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.polling_tasks import collect
 from relay_engine.application.routing_compiler import RoutingCompiler
 from relay_engine.application.streaming_source_runtime import open_streaming_source_runtime
 from relay_engine.application.ws_supervisor import WebSocketSupervisor
-from relay_engine.contracts.polling import PollingReporter
+from relay_engine.contracts.observability import OutcomeObserver
+from relay_engine.contracts.polling import PollingReporter, PollingStorage
 from relay_engine.contracts.scheduler import PollingScheduler, PollJob
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.streaming import StreamReporter
@@ -34,6 +37,7 @@ async def open_streaming(
     scheduler_factory: Callable[[], PollingScheduler] | None = None,
     max_decoded_response_bytes: int = 33_554_432, max_message_bytes: int = 1_048_576,
     clock: Callable[[], int] = now_ms, jitter: Callable[[], float] = _jitter,
+    outcomes: OutcomeObserver | None = None,
 ) -> AsyncIterator[PollingSession]:
     config = parsed.config
     _validate_references(config)
@@ -84,6 +88,11 @@ async def open_streaming(
             ), clock=clock, jitter=jitter,
         ))
         await storage.inbox.persist_snapshot(parsed.snapshot)
+        if outcomes is not None:
+            storage = PollingStorage(
+                ObservedPollingRepository(storage.inbox, outcomes),
+                ObservedDeliveryRepository(storage.deliveries, outcomes),
+            )
         supervisors = tuple(WebSocketSupervisor(
             owned.source, storage.inbox, owned.binding,
             backlog_soft_limit=config.workers.backlog_soft_limit,
