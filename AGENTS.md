@@ -36,7 +36,23 @@
 ## Scope
 
 本项目遵循 `python_message_relay_engine_design.md`，并按其 Phase 0-8 顺序实施。
-当前 Phase 7 非 Docker Runtime/CLI 已实现；最终源码、architecture、source/wheel/manual
+当前 Phase 8 review/candidate 工作为 **IN PROGRESS**，不是 PASS、发布或独立批准。
+使用者已授权 scoped review/test/docs、source/wheel/manual/full-load QA、一次串行独立 gate 与最终工件审计；
+具体生产修复须另行批准。当前不改核心契约、migration `0001`、配置/snapshot wire、canonical hashes、
+依赖、`pylock.toml` 或版本 `0.1.0`；不作 release/tag/version freeze、完整安全审计、Docker、
+真实 provider 流量或生产部署。三份已提交文档见 [架构审查矩阵](docs/architecture-review.md)、
+[运行手册](docs/operating-runbook.md) 与 [Unreleased changelog](CHANGELOG.md#unreleased)。
+阶段起点旧外部证据不可用；历史仓库记录保留，但不补造原件、不继承旧批准。
+新 runs 的命令、结果、执行者与工件身份由当前 ledger `../../tmp/opencode/phase8-execution-20261109.md` 归属。
+主执行者完成 source/wheel/manual/full-load QA 后进行 ONE serial independent gate，不启动并行 panel。
+最终交付须重建并审计最终 README-bearing wheel/metadata，绑定 final doc/tree/wheel、exact README parity
+与实际 commit identities；不写自引用 final hash，也不以最终审计作为早期切片提交前提。
+提交授权与时机遵循原样保留的 `Incremental Commit Workflow`；协调者独占 Git，不 push 或改写历史。
+
+### Historical Phase 7 Delivery Binding
+
+以下 Phase 7 段落及旧 ledger 仅为历史交付 binding，不指挥 Phase 8 当前交付。
+历史 Phase 7 非 Docker Runtime/CLI 已实现；最终源码、architecture、source/wheel/manual
 与负载 QA 均 PASS，一次串行独立 gate 为 APPROVE / HIGH，无 blockers。
 契约、执行归属与 reviewed-byte binding 见 `docs/decisions/phase-7-runtime.md`；
 批准仅属于已审查 candidate，不自动覆盖后续文档或新工件。
@@ -396,6 +412,7 @@ README parity 结果绑定外部 `../../tmp/opencode/phase6-execution-20261108.m
 
 ## Phase 7 Runtime And Operations Boundary
 
+本节契约继续适用；以下 QA、verdict 与交付 binding 均为 Phase 7 历史，不批准 Phase 8。
 本节是已实现并验证的当前契约；主执行者源码、source/wheel/manual 与完整负载 QA PASS，
 独立 gate `bg_4b145e92` / `ses_e41062beeffekAeA6fWvOKW0h5` 为 APPROVE / HIGH，无 blockers。
 完整 verdict 为 `../../tmp/opencode/phase7-independent-gate-verdict.md`；SHA-256：

@@ -1,7 +1,20 @@
 # relay-engine
 
 Python >=3.12 的消息转发引擎，架构基线为单进程 `asyncio` + SQLite。
-**当前 Phase 7 非 Docker Runtime/CLI 已实现；源码、source/wheel/manual 与负载 QA PASS，独立 APPROVE / HIGH，无 blockers。**
+**当前 Phase 8 review/candidate 工作为 IN PROGRESS，未完成、未发布，也无本阶段独立批准。**
+已提交文档：[架构审查矩阵](docs/architecture-review.md)、[运行手册](docs/operating-runbook.md)、
+[Unreleased changelog](CHANGELOG.md#unreleased)。
+本阶段已授权 review/test/docs 及 source/wheel/manual/full-load QA；具体生产修复须另行批准。
+核心契约、migration `0001`、wire/canonical hashes、依赖、`pylock.toml` 与版本 `0.1.0` 当前不变。
+主执行者完成 QA 后仅进行 ONE serial independent gate；历史 PASS/APPROVE 不覆盖本阶段。
+阶段起点旧外部证据不可用；新执行与工件归属记入 `../../tmp/opencode/phase8-execution-20261109.md`。
+最终交付仍须重建并审计含最终 README 的 wheel/metadata，绑定 exact README parity 与实际身份；
+该要求不是早期切片提交的前置条件。Docker、release/tag/version freeze、完整安全审计、
+真实 provider 流量与生产部署均不在本次授权内。
+
+### Historical Phase 7 Status
+
+**历史 Phase 7 非 Docker Runtime/CLI 已实现；源码、source/wheel/manual 与负载 QA PASS，独立 APPROVE / HIGH，无 blockers。**
 `run -c PATH` 现在启动前台 HTTP/WS pipeline，另有只读运维、在线备份、显式迁移和自动 retention。
 契约、实际执行归属及 reviewed-byte binding 见 [Phase 7 决策](docs/decisions/phase-7-runtime.md)。
 独立批准只绑定已审查 candidate 与 wheel，不自动覆盖后续文档或新工件；每次交付须由主执行者
@@ -404,6 +417,8 @@ and resumed original pending IDs from both the original DB and its backup, with
 historical bindings intact. See [Phase 7 backup evidence](docs/decisions/phase-7-runtime.md#backup-and-restore).
 
 ## Tests And Checks
+
+以下 Phase 7 结果及旧 ledger binding 仅为历史记录，不是 Phase 8 新结果或当前交付指令。
 
 Phase 7 的源码、architecture、source/wheel API/CLI、真实 PTY、恢复与停机 controls、
 预声明负载 QA 均已 PASS。主执行者实际完成 Pytest **1377 passed in 337.62s**、
