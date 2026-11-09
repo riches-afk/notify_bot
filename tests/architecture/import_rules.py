@@ -23,8 +23,9 @@ PROJECT_LAYERS = {
         }
     ),
     "bootstrap": frozenset({"application"}),
-    "cli": frozenset({"application", "bootstrap", "domain"}),
+    "cli": frozenset({"cli", "application", "bootstrap", "domain"}),
 }
+CLI_MODULE_LAYERS = {"cli": "cli", "cli_arguments": "cli", "cli_operations": "cli"}
 STORAGE_AND_SCHEDULING = frozenset({"sqlite3", "aiosqlite", "sqlalchemy", "apscheduler"})
 EXTERNAL_IO = STORAGE_AND_SCHEDULING | {
     "aiohttp",
@@ -62,7 +63,8 @@ def imported_modules(tree: ast.AST, package: str) -> Iterator[tuple[int, str]]:
 def import_is_allowed(layer: str, dependency: str) -> bool:
     root, _, child = dependency.partition(".")
     if root == "relay_engine":
-        return child.partition(".")[0] in PROJECT_LAYERS[layer]
+        dependency_layer = child.partition(".")[0]
+        return CLI_MODULE_LAYERS.get(dependency_layer, dependency_layer) in PROJECT_LAYERS[layer]
     if layer in {"application", "bootstrap", "cli"}:
         return root in sys.stdlib_module_names and root not in EXTERNAL_IO
     if layer in {"domain", "contracts"}:
@@ -81,7 +83,7 @@ def check_imports(source: str, module: str) -> tuple[str, ...]:
     parts = module.split(".")
     if len(parts) < 2 or parts[0] != "relay_engine":
         return ()
-    layer = parts[1]
+    layer = CLI_MODULE_LAYERS.get(parts[1], parts[1])
     if layer not in PROJECT_LAYERS:
         return ()
     package = module.rpartition(".")[0]
