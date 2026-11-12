@@ -54,6 +54,8 @@
   token refresh 不改变同一 device 的去重范围，已 drain 的队列不解除全局 transaction 上限。
 - Matrix 429 同时保留有效 numeric `Retry-After` 与标准 JSON `retry_after_ms`，以前者优先并统一成秒交给 engine；
   非法、缺失和溢出 hint 不泄露原始响应，也不触发 SDK 内部重试。
+- Matrix facade 不再以随后到达的取消覆盖已经完成的 unexpected fatal，保留首个失败的原始身份，即使该异常为 falsy；
+  取消先发生时的迟到错误、已知发送失败和关闭 drain 语义保持不变。
 
 #### Security
 

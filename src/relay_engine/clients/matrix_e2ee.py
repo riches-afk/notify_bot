@@ -64,8 +64,13 @@ class MatrixClient:
             try:
                 await asyncio.shield(settled)
             except asyncio.CancelledError as cancellation:
+                failure = (
+                    sending.exception() if sending.done() and not sending.cancelled() else None
+                )
                 sending.cancel()
                 await _drain(settled)
+                if failure is not None and not isinstance(failure, SendError):
+                    raise failure from None
                 raise cancellation
             receipt = sending.result()
             return SendResult(remote_message_id=receipt.event_id)
