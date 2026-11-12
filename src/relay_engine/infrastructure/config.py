@@ -17,6 +17,7 @@ from relay_engine.infrastructure.config_schema import (
     SourceConfig,
 )
 from relay_engine.infrastructure.delivery_config import validate_delivery_limits
+from relay_engine.infrastructure.matrix_config import require_matrix_secret_references
 from relay_engine.infrastructure.plugin_schemas import (
     HttpOptions,
     WebSocketOptions,
@@ -92,6 +93,7 @@ def _normalize_plugins(
         options = _validate_options(
             plugin.options_schema, client.options, f"clients.{index}.options"
         )
+        require_matrix_secret_references(options, resolver, index)
         clients.append(client.model_copy(update={"options": _normalized_options(options)}))
     routes = []
     for route_index, route in enumerate(config.routes):
@@ -213,7 +215,7 @@ def _validate_secret_references(config: RelayConfig, resolver: SecretResolver) -
 def _validate_lease(config: RelayConfig) -> None:
     transport_timeouts: list[int] = []
     for client in config.clients:
-        if client.plugin == "apprise":
+        if client.plugin in {"apprise", "matrix_e2ee"}:
             timeout = client.options.get("timeout_seconds", 15)
             if type(timeout) is int:
                 transport_timeouts.append(timeout)

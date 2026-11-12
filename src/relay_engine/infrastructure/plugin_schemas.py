@@ -10,6 +10,7 @@ from pydantic import (
 
 from relay_engine.domain.client_options import AppriseOptions as AppriseOptions
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.matrix_options import MatrixOptions as MatrixOptions
 from relay_engine.domain.processor_options import CompactOptions as CompactOptions
 from relay_engine.domain.processor_options import JsonFieldOptions as JsonFieldOptions
 from relay_engine.domain.processor_options import JsonToTextOptions as JsonToTextOptions

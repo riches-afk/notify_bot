@@ -23,6 +23,8 @@
   复用既有延迟首轮调度及 SQLite checkpoint 原子事务，重启后保留未投递摘要并抑制相同榜单，不修改 inbox schema 或历史 snapshot 格式。
 - 新增有界 Matrix loopback TLS 测试服务及独立 nio receiver，使用真实 signed keys、Olm sharing 和 Megolm 解密验证协议与重启；
   包含部分 sharing、设备变化、TLS、响应错误和 teardown 控制，不作为真实 homeserver 或生产投递验收。
+- 为 `matrix_e2ee` 注册 text-only 配置 schema，配置检查仅验证五个连接/秘密环境变量名称，并执行严格 lease margin；
+  `url_env` 目标格式、既有 snapshot bytes/hash 和冷 DLQ 读取契约保持不变，配置检查不加载 Matrix SDK 或打开存储。
 
 ### 2026-11-12
 

@@ -26,6 +26,7 @@ from relay_engine.infrastructure.plugin_schemas import (
     JsonFieldOptions,
     JsonToTextOptions,
     KeywordOptions,
+    MatrixOptions,
     PolymarketTop10Options,
     PrefixOptions,
     ReplaceOptions,
@@ -228,6 +229,7 @@ def builtin_registry(
             ProcessorPluginCapabilities(json_only, text_only),
         ),
         ("clients", "apprise", AppriseOptions, ClientPluginCapabilities(text_json)),
+        ("clients", "matrix_e2ee", MatrixOptions, ClientPluginCapabilities(text_only)),
     )
     for group, name, schema, capabilities in schemas:
         if group == "processors" and not include_processor_schemas:
