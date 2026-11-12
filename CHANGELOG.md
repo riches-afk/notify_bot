@@ -29,6 +29,9 @@
   不以 SDK 缓存或字段投影替代认证，拒绝 missing/extra users、空设备图和损坏编码，认证本身不授予设备信任。
 - 新增 task-scoped Matrix SDK/HTTP/SQL logging scope，隐藏 owned operation 的敏感 SDK 输出，保留应用日志、
   其他 task 的 SDK 日志和原有 logger 配置；完整 SDK 操作及物理 cleanup 必须由调用者包在 scope 内。
+- 新增独立 0700/0600 Matrix crypto state，使用稳定 inode 的排他锁、existing-only schema/account/pickle 验证和 WAL/FULL；
+  运行时拒绝缺失、损坏、未知或身份不匹配的状态，不重建密钥，SQL 物理关闭后才释放锁。
+  双指纹 pins 与 SDK trust 原子提交；变更 peer keys 仅能在显式撤销后经人工重新确认再授权，后台 key-query 不得替换 pins。
 
 #### Changed
 
