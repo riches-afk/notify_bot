@@ -50,6 +50,7 @@
   仅测试 Source 使用一秒 interval，不修改生产小时策略，也不代表实网或 Matrix 负载验收。
 - 新增独立 Polymarket/Matrix 配置、六项空白环境引用、专用运行手册与设计决策，保留旧示例及其 canonical hash；
   说明人工双指纹授权、持久 pickle key、首轮小时延迟、unknown/DLQ、实网验证边界和 crypto state 禁止回滚的恢复约束。
+  运行手册提供已实现的源码/解包 wheel real-CLI 验收入口，并将执行证据与历史批准、生产互通明确区分。
 
 #### Changed
 

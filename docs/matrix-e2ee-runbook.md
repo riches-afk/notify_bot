@@ -255,8 +255,20 @@ Ctrl-C 或 `SIGTERM` 请求停机后，等待物理 drain 和进程退出。
 这不等于真实 homeserver、Element UI 或生产互通已通过。
 当前环境对公开 Gamma 的只读探测为 connect timeout，未取得数据；没有真实 Matrix credentials，
 未执行真实 provider login、send 或 trust。**外部验收仍待完成。**
-最终全量 gates 与新的手工 loopback 验收尚待最终运行，不能继承旧 Phase 8 PASS、
-旧负载数字或历史批准作为本功能结果；此处不预填最终计数或尚未确定的 runner 命令。
+完整 gates 必须绑定本次交付的源码、wheel 与实际执行记录，不能继承旧 Phase 8 PASS、
+旧负载数字或历史批准作为本功能结果。以下已实现的限定验收入口使用真实 CLI、
+受控 Gamma TLS、默认 Matrix client 和独立 nio receiver，不接触生产 provider：
+
+```bash
+PYTHONPATH=src:. python3 -m tests.manual.polymarket_matrix_acceptance --relay-path src --deadline-seconds 90
+PYTHONPATH=.:wheel-imports python3 -m tests.manual.polymarket_matrix_acceptance --relay-path wheel-imports --deadline-seconds 90
+```
+
+`wheel-imports` 是操作人员已解包、审计的相对目录，不是安装命令。
+runner 的 18 项检查包含榜单/重启抑制、A-B-A、unknown ACK 重试、新设备 DLQ 与显式授权后重投，
+并核对实际解密、原始持久化 IDs、日志 canaries 和子进程 module origins。
+每次执行的 PASS JSON 只证明该次 `loopback_small` 范围，不证明真实服务互通或 Matrix 负载能力。
+详细入口见 [测试手册](../tests/manual/README.md#polymarket-to-mandatory-matrix-e2ee)。
 
 可以安全核对当前操作语法：
 

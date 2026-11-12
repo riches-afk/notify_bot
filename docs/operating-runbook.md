@@ -13,7 +13,8 @@ Phase 8 主执行者 source/wheel/manual/full-load QA **PASS**；reviewed candid
 
 新增 Polymarket 小时榜单与强制 Matrix E2EE 的当前契约见
 [专用运行手册](matrix-e2ee-runbook.md)及[设计决策](decisions/polymarket-matrix-e2ee.md)。
-上述 Phase 8 记录不覆盖此功能；当前只有限定的组件/合成 loopback 证据，外部验收与最终 gates 待完成。
+上述 Phase 8 记录不覆盖此功能；组件、合成 loopback 与工件验证须绑定本次实际执行记录，
+真实 provider、UI 互通与人工设备授权另行验收。
 旧 Apprise、Telegram、飞书配置不因此变为 E2EE。
 
 ## 1. 执行环境与占位符

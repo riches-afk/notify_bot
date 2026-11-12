@@ -1,7 +1,8 @@
 # Polymarket Top 10 与 Mandatory Matrix E2EE
 
 **状态：实现已接入默认 Runtime；组件自测已有合成 loopback 真实加密证据，外部验收待完成。**
-本记录说明当前代码契约，不改写原始设计输入或旧阶段批准，也不宣称最终全量 QA 已完成。
+本记录说明当前代码契约，不改写原始设计输入或旧阶段批准；实际 QA 由当次执行记录给出，
+不以本文本身作为最终批准。
 操作入口见 [Matrix 运行手册](../matrix-e2ee-runbook.md)，独立配置见
 [polymarket-matrix.example.yaml](../../configs/polymarket-matrix.example.yaml)。
 
@@ -206,7 +207,10 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
 - [Session device gates](../../tests/infrastructure/test_matrix_session_devices.py)：未知、changed 与跨用户 ID 冲突拒绝。
 
 这些链接标明当前组件自测范围，不是此文档执行了这些测试或最终验收的证明。
-最终全量 gates 与新的手工 loopback 验收尚待最终运行，不预填最终计数或 runner 命令。
+整条 real-CLI 验收入口为 [polymarket_matrix_acceptance](../../tests/manual/polymarket_matrix_acceptance.py)，
+精确源码与解包 wheel 命令见 [运行手册](../matrix-e2ee-runbook.md#7-超时关闭与验收限制)。
+它核对 18 项限定场景、独立解密、持久化历史与实际子进程来源；最终全量 gates 和工件身份
+仍须绑定当次实际执行记录，不从入口存在或本文链接推定 PASS。
 没有本功能的 10k stress 结论，旧 Phase 8 的 PASS、负载结果与 candidate 批准不能继承。
 当前环境的公开 Gamma 只读 probe 为 connect timeout，没有获取数据；真实 Matrix credentials
 缺失，未进行真实 login/send/trust。外部接受性验收待完成，其他 Python、平台和 UI 仍未验证。
