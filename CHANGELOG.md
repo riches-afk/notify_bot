@@ -1,6 +1,21 @@
 # Changelog
 
+从 2026-11-12 起跟踪后续变更。`Unreleased` 下使用 `YYYY-MM-DD` 日期标题，按日期从新到旧排列，
+按需使用 `Added`、`Changed`、`Fixed`、`Removed`、`Security` 分类。
+条目简明记录已完成的变更及相关兼容性或迁移影响，不记录计划或未经验证的结果，不补造发布版本。
+
 ## Unreleased
+
+### 2026-11-12
+
+#### Added
+
+- 建立按日期记录的前向变更日志，将既有历史记录原样保留在 `Pre-Tracking Baseline`，与后续更新分开。
+- 在 `AGENTS.md` 中加入变更日志入口和实质性任务须同步更新 `CHANGELOG.md` 的规则，明确记录范围、微小编辑豁免及记录要求。
+
+## Pre-Tracking Baseline
+
+以下原有历史记录原样保留，不是 2026-11-12 新增的能力或变更，也不代表本次进行了新的 QA。
 
 本节汇总已实现的消息转发能力与兼容性边界，不代表已发布版本、tag 或发布批准。
 Phase 8 已建立架构追踪矩阵和运行手册，主执行者 source/wheel/manual/full-load QA **PASS**，

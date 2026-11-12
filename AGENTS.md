@@ -8,6 +8,7 @@ source of truth; in-memory notifications accelerate work, never replace it.
 
 - `python_message_relay_engine_design.md`: design input; preserve it unless explicitly asked.
 - `README.md`, `configs/relay.example.yaml`, `.env.example`: overview and configuration examples.
+- `CHANGELOG.md`: dated forward change tracking and preserved historical baseline.
 - `docs/decisions/`: detailed subsystem contracts, compatibility decisions and API examples.
 - `docs/operating-runbook.md`: startup, monitoring, DLQ, backup, restore and shutdown procedures.
 - `docs/architecture-review.md`: architectural review matrix and contract qualifications.
@@ -190,6 +191,15 @@ PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
 
 - Read existing code and applicable guidance before changing it; verify APIs and affected callers.
   Keep edits scoped/minimal and update callers/tests/docs together. Preserve unrelated work.
+- Update `CHANGELOG.md` in the same change for substantial tasks: new features,
+  behavior/compatibility changes, nontrivial fixes/refactors or test coverage changes,
+  architecture/configuration/CLI/dependency/support/security changes, and major
+  documentation/workflow changes. Only typo/format-only or similarly trivial edits
+  are exempt; substantial test-only work still requires an entry. Use dated `YYYY-MM-DD`
+  headings under `Unreleased`, newest first, with relevant `Added`/`Changed`/`Fixed`/
+  `Removed`/`Security` categories. Record meaningful completed changes and relevant
+  compatibility/migration implications. Preserve existing records; don't record plans,
+  unverified results, secrets or transient execution logs.
 - Approved implementation plans authorize their covered changes and scoped local staging/commits.
   Stage/commit only when authorized; authorization isn't evidence that a commit was executed.
 - For behavior changes, write and run a failing behavior test first. Then implement, review
