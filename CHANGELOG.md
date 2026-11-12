@@ -28,6 +28,11 @@
 - 新增独立 fresh Matrix device-key 认证：要求精确用户集合、完整双密钥、支持算法和原始完整 signed JSON 的 self-signature；
   不以 SDK 缓存或字段投影替代认证，拒绝 missing/extra users、空设备图和损坏编码，认证本身不授予设备信任。
 
+#### Changed
+
+- 将 Matrix infrastructure 直接使用的 `aiohttp==3.14.5`、`peewee==3.19.0`、`yarl==1.25.1` 声明为固定依赖，
+  使安装约束匹配受控 transport/store 的已验证 API 与版本边界；重新解析后的锁图不变，不安装或升级环境包。
+
 #### Security
 
 - 将 `nio` / `vodozemac` 限定为 infrastructure-only 依赖，并将 Peewee 纳入存储 API 边界；

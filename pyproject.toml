@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "A single-process asyncio message relay engine backed by SQLite."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "aiosqlite>=0.22.1,<0.23", "apprise>=2.1.0,<2.1.1", "httpx>=0.28.1,<0.29", "APScheduler>=3.11,<4", "websockets>=17.4,<18", "matrix-nio[e2e]==0.26.0", "vodozemac==0.10.0"]
+dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "aiosqlite>=0.22.1,<0.23", "apprise>=2.1.0,<2.1.1", "httpx>=0.28.1,<0.29", "APScheduler>=3.11,<4", "websockets>=17.4,<18", "matrix-nio[e2e]==0.26.0", "vodozemac==0.10.0", "aiohttp==3.14.5", "peewee==3.19.0", "yarl==1.25.1"]
 
 [project.scripts]
 relayctl = "relay_engine.cli:main"
