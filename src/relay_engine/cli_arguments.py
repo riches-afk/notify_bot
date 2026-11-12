@@ -4,7 +4,7 @@ from typing import Literal
 
 
 class Arguments(argparse.Namespace):
-    command: Literal["run", "config", "dlq", "status", "health", "queue", "db"]
+    command: Literal["run", "config", "dlq", "status", "health", "queue", "db", "matrix"]
     config: Path
     config_command: Literal["check"]
     dlq_command: Literal["list", "show", "requeue"]
@@ -14,6 +14,14 @@ class Arguments(argparse.Namespace):
     limit: int
     status: Literal["pending", "sending", "retry"] | None
     output: Path
+    matrix_command: Literal["provision", "inspect", "devices", "trust", "untrust"]
+    client_id: str
+    target_id: str
+    user_id: str
+    device_id: str
+    ed25519: str
+    curve25519: str
+    resume: bool
 
 
 def _limit(value: str) -> int:
@@ -27,6 +35,8 @@ def _limit(value: str) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from relay_engine.cli_matrix import add_matrix_commands
+
     parser = argparse.ArgumentParser(prog="relayctl")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="Start the relay runtime.")
@@ -63,4 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     backup = database_commands.add_parser("backup", help="Back up existing storage online.")
     backup.add_argument("-c", "--config", type=Path, required=True, metavar="PATH")
     backup.add_argument("--output", type=Path, required=True, metavar="PATH")
+    add_matrix_commands(commands.add_parser(
+        "matrix", help="Explicit Matrix identity and trust operations.",
+    ))
     return parser

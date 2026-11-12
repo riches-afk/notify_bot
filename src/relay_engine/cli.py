@@ -69,6 +69,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 parser.exit(1, f"runtime state operation failed: {error.category}\n")
             except ValueConstraintError:
                 parser.exit(1, "invalid operation settings\n")
+        case "matrix":
+            from relay_engine.cli_matrix import invoke_matrix
+
+            return asyncio.run(invoke_matrix(arguments))
         case unreachable:
             assert_never(unreachable)
 

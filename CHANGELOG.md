@@ -42,6 +42,9 @@
   runtime 预检和历史 DLQ requeue 仍不打开 crypto state 或网络，供应 registry 缺失 factory 时不回退或重定向。
 - 新增 Matrix 短流程运维资源 owner，统一 bootstrap/绑定 SDK 的超时、敏感日志作用域及 HTTP→SQL→lock cleanup；
   重复取消时保持物理 drain，并在 cleanup 也失败时保留首个 falsy fatal 的原始身份。
+- 新增 `matrix provision / inspect / devices / trust / untrust`：使用专用 device token，远端证明当前 device 尚未发布后才创建本地身份，
+  不确定上传仅能显式 `--resume` 重用既有身份；查询 candidate 不授信，trust 必须逐设备核对 Ed25519 与 Curve25519。
+  inspect/untrust 离线工作且无需 target，忽略无关配置凭证；输出仅含安全公共身份/状态，所有运维动作都不发送 room data 或 group keys。
 
 #### Changed
 

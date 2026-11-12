@@ -25,7 +25,9 @@ PROJECT_LAYERS = {
     "bootstrap": frozenset({"application"}),
     "cli": frozenset({"cli", "application", "bootstrap", "domain"}),
 }
-CLI_MODULE_LAYERS = {"cli": "cli", "cli_arguments": "cli", "cli_operations": "cli"}
+CLI_MODULE_LAYERS = {
+    "cli": "cli", "cli_arguments": "cli", "cli_operations": "cli", "cli_matrix": "cli",
+}
 STORAGE_AND_SCHEDULING = frozenset({"sqlite3", "aiosqlite", "sqlalchemy", "apscheduler", "peewee"})
 EXTERNAL_IO = STORAGE_AND_SCHEDULING | {
     "aiohttp",

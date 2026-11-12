@@ -6,7 +6,7 @@ from unittest import TestCase
 
 from tests.architecture.import_rules import check_imports, import_is_allowed, scan_tree
 
-CLI_MODULES: Final = ("cli", "cli_arguments", "cli_operations")
+CLI_MODULES: Final = ("cli", "cli_arguments", "cli_operations", "cli_matrix")
 
 
 def project_imports(dependency: str, relative: str = ".") -> tuple[str, ...]:
