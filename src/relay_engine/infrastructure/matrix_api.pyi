@@ -1,23 +1,17 @@
-from collections.abc import Coroutine, Iterable
+from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from ssl import SSLContext
 
 from aiohttp import ClientResponse, ClientSession
 from pydantic import JsonValue
-from vodozemac import Session
 
-class OlmAccount:
-    shared: bool
-    def __init__(self) -> None: ...
-    @property
-    def identity_keys(self) -> dict[str, str]: ...
-    @property
-    def one_time_keys(self) -> dict[str, dict[str, str]]: ...
-    def generate_one_time_keys(self, count: int) -> None: ...
-    def create_outbound_session(self, identity_key: str, one_time_key: str) -> Session: ...
+from relay_engine.infrastructure.matrix_store_api import MatrixStore as MatrixStore
+from relay_engine.infrastructure.matrix_store_api import OlmAccount as OlmAccount
+from relay_engine.infrastructure.matrix_store_api import OlmDevice
 
 class OutboundGroupSession:
     shared: bool
+    users_shared_with: set[tuple[str, str]]
     def __init__(self) -> None: ...
     @property
     def id(self) -> str: ...
@@ -25,11 +19,36 @@ class OutboundGroupSession:
     def session_key(self) -> str: ...
     def encrypt(self, plaintext: str) -> str: ...
 
-class MatrixStore: ...
+class Session: ...
+
+class SessionStore:
+    def get(self, sender_key: str) -> Session | None: ...
+
+class DeviceStore:
+    def __getitem__(self, user_id: str) -> dict[str, OlmDevice]: ...
+
+class MatrixRoom:
+    encrypted: bool
+    members_synced: bool
+    users: dict[str, MatrixUser]
+
+class MatrixUser:
+    invited: bool
+
+class Olm:
+    account: OlmAccount
+    session_store: SessionStore
+    device_store: DeviceStore
+    outbound_group_sessions: dict[str, OutboundGroupSession]
+    def save_account(self, account: OlmAccount | None = ...) -> None: ...
+    def create_outbound_group_session(self, room_id: str) -> None: ...
+    def share_group_session_parallel(
+        self, room_id: str, users: list[str], ignore_unverified_devices: bool = ...,
+    ) -> Iterator[tuple[set[tuple[str, str]], dict[str, JsonValue]]]: ...
 
 @dataclass(frozen=True)
 class AsyncClientConfig:
-    store: type[MatrixStore] | None = ...
+    store: Callable[[str, str, str, str, str], MatrixStore] | None = ...
     encryption_enabled: bool = ...
     store_name: str = ...
     pickle_key: str = ...
@@ -55,11 +74,20 @@ class KeysQueryResponse(Response):
     failures: dict[str, JsonValue]
 
 class KeysUploadResponse(Response): ...
-class KeysClaimResponse(Response): ...
-class JoinedMembersResponse(Response): ...
-class RoomGetStateEventResponse(Response): ...
-class SyncResponse(Response): ...
+class KeysClaimResponse(Response):
+    one_time_keys: dict[str, JsonValue]
+    failures: dict[str, JsonValue]
+class RoomMember:
+    user_id: str
+class JoinedMembersResponse(Response):
+    members: list[RoomMember]
+class RoomGetStateEventResponse(Response):
+    content: dict[str, JsonValue]
+class SyncResponse(Response):
+    next_batch: str
 class ToDeviceResponse(Response): ...
+class ShareGroupSessionResponse(Response):
+    users_shared_with: set[tuple[str, str]]
 class RoomSendResponse(Response):
     event_id: str
 
@@ -71,9 +99,17 @@ class ToDeviceMessage:
 
 class Api:
     @staticmethod
+    def to_canonical_json(content_dict: dict[str, JsonValue]) -> str: ...
+    @staticmethod
     def keys_query(
         access_token: str, user_set: Iterable[str], token: str | None = ...,
     ) -> tuple[str, str, str]: ...
+    @staticmethod
+    def keys_claim(
+        access_token: str, user_set: Mapping[str, Iterable[str]],
+    ) -> tuple[str, str, str]: ...
+    @staticmethod
+    def joined_members(access_token: str, room_id: str) -> tuple[str, str]: ...
     @staticmethod
     def to_device(
         access_token: str, event_type: str, content: dict[str, JsonValue], tx_id: str,
@@ -96,6 +132,10 @@ class AsyncClient:
     user_id: str
     device_id: str
     store: MatrixStore | None
+    olm: Olm | None
+    rooms: dict[str, MatrixRoom]
+    device_store: DeviceStore
+    should_upload_keys: bool
     def __init__(
         self, homeserver: str, user: str = ..., device_id: str | None = ...,
         store_path: str | None = ..., config: AsyncClientConfig | None = ...,
@@ -114,6 +154,14 @@ class AsyncClient:
     ) -> Coroutine[None, None, SyncResponse | ErrorResponse]: ...
     async def create_matrix_response(
         self, response_class: type[Response], transport_response: ClientResponse,
-        data: tuple[str | ToDeviceMessage, ...] | None = ...,
+        data: tuple[str | ToDeviceMessage | set[tuple[str, str]], ...] | None = ...,
     ) -> Response: ...
     async def receive_response(self, response: Response) -> None: ...
+    async def keys_upload(self) -> KeysUploadResponse | ErrorResponse: ...
+    async def joined_members(self, room_id: str) -> JoinedMembersResponse | ErrorResponse: ...
+    async def room_get_state_event(
+        self, room_id: str, event_type: str, state_key: str = ...,
+    ) -> RoomGetStateEventResponse | ErrorResponse: ...
+    def encrypt(
+        self, room_id: str, message_type: str, content: dict[str, JsonValue],
+    ) -> tuple[str, dict[str, JsonValue]]: ...

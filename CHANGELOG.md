@@ -35,6 +35,9 @@
 - 新增 nio public-send 受控出口：只接受当前 task 的一次性 room/transaction/session 授权及严格 Megolm envelope，
   禁止明文 room mutation、未授权 key-sharing recipients、重定向、proxy 和 SDK/aiohttp 隐藏重试；
   key upload 在 HTTP 前执行 durable-save callback，正数网络预算不被 full-sync 的零 timeout 覆盖，关闭保留首个取消并物理 drain。
+- 实现 `NioMatrixSession`：每次从 existing-only state 开始，上传前比对远端自身身份，重新获取一致的完整成员/签名设备证据，
+  验证 durable 双指纹与 SDK trust 后顺序分享新 Megolm key，精确覆盖所有接收设备才允许一次密文投递。
+  保留稳定 delivery transaction，发送后不确定结果为 `unknown`；重启不更换设备身份，失败 cleanup 保留资源并在关闭时继续 drain。
 
 #### Changed
 

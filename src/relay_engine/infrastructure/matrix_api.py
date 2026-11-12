@@ -9,10 +9,16 @@ from nio import KeysUploadResponse as KeysUploadResponse
 from nio import Response as Response
 from nio import RoomGetStateEventResponse as RoomGetStateEventResponse
 from nio import RoomSendResponse as RoomSendResponse
+from nio import ShareGroupSessionResponse as ShareGroupSessionResponse
 from nio import SyncResponse as SyncResponse
 from nio import ToDeviceResponse as ToDeviceResponse
 from nio import WhoamiResponse as WhoamiResponse
+from nio.crypto import DeviceStore as DeviceStore
+from nio.crypto import Olm as Olm
 from nio.crypto import OlmAccount as OlmAccount
 from nio.crypto import OutboundGroupSession as OutboundGroupSession
+from nio.crypto import Session as Session
+from nio.crypto import SessionStore as SessionStore
 from nio.event_builders import ToDeviceMessage as ToDeviceMessage
+from nio.rooms import MatrixRoom as MatrixRoom
 from nio.store import MatrixStore as MatrixStore
