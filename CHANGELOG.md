@@ -40,6 +40,8 @@
   保留稳定 delivery transaction，发送后不确定结果为 `unknown`；重启不更换设备身份，失败 cleanup 保留资源并在关闭时继续 drain。
 - 将可执行 `matrix_e2ee` 与 Apprise 一同接入默认 runtime registry，首次 send 才导入并创建 Nio session；
   runtime 预检和历史 DLQ requeue 仍不打开 crypto state 或网络，供应 registry 缺失 factory 时不回退或重定向。
+- 新增 Matrix 短流程运维资源 owner，统一 bootstrap/绑定 SDK 的超时、敏感日志作用域及 HTTP→SQL→lock cleanup；
+  重复取消时保持物理 drain，并在 cleanup 也失败时保留首个 falsy fatal 的原始身份。
 
 #### Changed
 
