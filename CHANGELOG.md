@@ -12,6 +12,8 @@
 
 - 声明 `matrix-nio[e2e]==0.26.0` 与 `vodozemac==0.10.0` 加密依赖，并用 pip 更新 Python 3.14/Linux 锁文件；
   保留全部既有锁记录，不安装或升级运行环境依赖。此项仅提供 SDK 依赖，不代表 Matrix 投递已实现或实网验收通过。
+- 新增 Matrix 环境引用配置、不可变连接/消息值和 encrypted-only session port，保持 `destination.url_env` wire format；
+  本地校验拒绝非 HTTPS homeserver、非法 room ID、空 token 和过短 pickle key，秘密与 payload 不进入值对象 repr。
 
 ### 2026-11-12
 
