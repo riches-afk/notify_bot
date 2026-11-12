@@ -38,6 +38,8 @@
 - 实现 `NioMatrixSession`：每次从 existing-only state 开始，上传前比对远端自身身份，重新获取一致的完整成员/签名设备证据，
   验证 durable 双指纹与 SDK trust 后顺序分享新 Megolm key，精确覆盖所有接收设备才允许一次密文投递。
   保留稳定 delivery transaction，发送后不确定结果为 `unknown`；重启不更换设备身份，失败 cleanup 保留资源并在关闭时继续 drain。
+- 将可执行 `matrix_e2ee` 与 Apprise 一同接入默认 runtime registry，首次 send 才导入并创建 Nio session；
+  runtime 预检和历史 DLQ requeue 仍不打开 crypto state 或网络，供应 registry 缺失 factory 时不回退或重定向。
 
 #### Changed
 
