@@ -11,6 +11,11 @@ Phase 8 主执行者 source/wheel/manual/full-load QA **PASS**；reviewed candid
 [operations facade](../src/relay_engine/application/operations.py)，不从设计示意推断 flags。
 本文不提供 Docker、metrics HTTP server、真实 provider 联调或部署承诺。
 
+新增 Polymarket 小时榜单与强制 Matrix E2EE 的当前契约见
+[专用运行手册](matrix-e2ee-runbook.md)及[设计决策](decisions/polymarket-matrix-e2ee.md)。
+上述 Phase 8 记录不覆盖此功能；当前只有限定的组件/合成 loopback 证据，外部验收与最终 gates 待完成。
+旧 Apprise、Telegram、飞书配置不因此变为 E2EE。
+
 ## 1. 执行环境与占位符
 
 Python `>=3.12` is required. Recorded verification is limited to Python `3.14.7/Linux`;
@@ -48,6 +53,8 @@ the YAML directory. Record that directory and use it consistently across all com
 
 Source secret references use `${ENV:NAME}`; target `destination.url_env` contains an
 environment-variable **name**, not a URL. `.env.example` lists example names, not credentials.
+`.env` 文件不会自动加载；由进程环境或 secret manager 注入值，不打印秘密。
+Matrix target 的 `url_env` 引用的是 room ID，而不是 Apprise URL。
 Keep the meaning of each reference stable: credential rotation for the same destination
 is different from repointing the same target/reference at a different recipient.
 不要把真实 URL、token 或授权值写入 YAML 路由字面量、终端记录或工单。
@@ -70,6 +77,16 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 
 Provider example addresses aren't local fixtures. Use a separate operator configuration;
 don't edit the example or disable TLS to manufacture a successful startup.
+
+使用 [Polymarket → Matrix 示例](../configs/polymarket-matrix.example.yaml)时，
+先按[专用手册](matrix-e2ee-runbook.md#2-环境引用与只读检查)用六个 Matrix placeholder 做只读检查，
+再另行准备授权操作配置、专用 device/token、持久 pickle key、provision 与接收设备双指纹 pins。
+不使用 placeholder 执行 `run` 或 Matrix 网络操作。`storage.sqlite_path` 与 `crypto_store_path`
+都按工作目录解析，inbox 与 crypto 分开存放；crypto 目录只能放其专用状态文件。
+factory、preflight 与 DLQ requeue 不打开 crypto；缺失状态在首次发送时拒绝继续，不自动建 keys。
+Matrix maintenance 前停止/drain Runtime，锁忙时不覆盖或删除 `owner.lock`。
+每次启动后首轮 Polymarket 轮询等完整一小时，不立即 test-send 或补采；已有 pending deliveries
+可以先续跑。checkpoint baseline 代表 durable intake，不是 Matrix 收取确认。
 
 ## 3. 所有权、初始化与前台运行
 
@@ -177,6 +194,10 @@ for an explicit migration rather than changing stored snapshots or stable target
 
 ## 7. 安全 Online Backup
 
+**本节 `db backup` 仅备份 inbox，不包含 Matrix crypto store。** crypto state 与 pickle key
+须单独保护；旧 crypto 副本不能用于同一 device 的自动恢复续跑，避免 Olm ratchet rollback/key reuse。
+adapter 不能检测结构合法的旧状态回滚，详细边界见 [Matrix 恢复手册](matrix-e2ee-runbook.md#6-备份与恢复的硬边界)。
+
 备份包含消息内容，应保存在私有目录并限制访问。正常命令成功只是备份完成，不是恢复验收。
 The source must already exist and have a compatible schema. Backup neither creates nor
 migrates it and may run while Runtime owns it; the source is opened read-only.
@@ -202,6 +223,12 @@ Integrity/file-existence checks alone don't prove that pending work can resume.
 
 没有 `restore` CLI。恢复通过新 operator config 的 `storage.sqlite_path` 选择数据库，
 不替换正在使用的 pathname。先在隔离、仅 loopback 的演练中验证流程，再执行获准的恢复。
+
+**Matrix 配置还必须保留当前 crypto state 与 pickle key，不随 inbox 备份回滚。**
+下列旧 DB 回退步骤只适用于 inbox，不授权回滚 crypto。
+若 crypto state 丢失、损坏或已回滚，须人工取得新专用 device、新 state 并重新核验信任，
+不能清空目录后用同一 token 重建。没有 Matrix backup、rekey 或 import CLI。
+旧 crypto 副本只保留作取证/历史，不能启动 stale clone 或替换 live state/`owner.lock`。
 
 1. 停止全部写入者。 Stop Runtime and wait for physical drain/process exit; stop old explicit
    openers, DLQ mutations and arbitrary writers too. Cooperative ownership alone isn't sufficient.
@@ -247,6 +274,8 @@ not an assumption of rollback. Non-replay WebSocket gaps can't be filled by a re
 ## 10. 升级与配置变更
 
 无 hot reload。按维护窗口变更，先保留可回滚资料；依赖和插件仍由使用者手动准备。
+Matrix crypto state 不适用普通数据回滚：即使回退代码或 inbox，也不能恢复旧 crypto snapshot；
+先确认候选依赖与现有 state schema 兼容，不能为启动旧版本而重置 keys 或数据。
 
 1. 检查候选兼容性。 Review the candidate's schema, plugin APIs and historical snapshot support;
    preserve required dependencies, stable IDs and destination-reference meaning.

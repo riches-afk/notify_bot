@@ -11,7 +11,7 @@
 #### Added
 
 - 声明 `matrix-nio[e2e]==0.26.0` 与 `vodozemac==0.10.0` 加密依赖，并用 pip 更新 Python 3.14/Linux 锁文件；
-  保留全部既有锁记录，不安装或升级运行环境依赖。此项仅提供 SDK 依赖，不代表 Matrix 投递已实现或实网验收通过。
+  保留全部既有锁记录，不安装或升级运行环境依赖。依赖可用性不代表实网验收通过。
 - 新增 Matrix 环境引用配置、不可变连接/消息值和 encrypted-only session port，保持 `destination.url_env` wire format；
   本地校验拒绝非 HTTPS homeserver、非法 room ID、空 token 和过短 pickle key，秘密与 payload 不进入值对象 repr。
 - 新增 text-only `MatrixClient` 与 factory：构造、目标预检和未使用关闭不打开 SDK/store/network，首次发送才创建 session；
@@ -48,6 +48,8 @@
 - 新增有界 Polymarket→Matrix real-CLI 验收 runner：使用默认 Matrix client、真实 Olm/Megolm receiver 和受控 Gamma TLS，
   覆盖 metadata/重启抑制、A-B-A、未知 ACK 重试、未信任设备 DLQ、显式授权/requeue、历史与来源审计；支持源码与解包 wheel。
   仅测试 Source 使用一秒 interval，不修改生产小时策略，也不代表实网或 Matrix 负载验收。
+- 新增独立 Polymarket/Matrix 配置、六项空白环境引用、专用运行手册与设计决策，保留旧示例及其 canonical hash；
+  说明人工双指纹授权、持久 pickle key、首轮小时延迟、unknown/DLQ、实网验证边界和 crypto state 禁止回滚的恢复约束。
 
 #### Changed
 

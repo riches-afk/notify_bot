@@ -1,0 +1,68 @@
+# Schema example only, not a prepared provider configuration.
+# Both storage paths resolve against the working directory, not this YAML directory.
+# Provision and verify a dedicated Matrix device before running the pipeline.
+schema_version: 1
+engine:
+  timezone: UTC
+  shutdown_grace_seconds: 30
+  max_event_bytes: 262144
+  max_batch_events: 100
+  log_level: INFO
+
+storage:
+  sqlite_path: ./data/relay.db
+  busy_timeout_ms: 5000
+  retention_days: 30
+
+workers:
+  routing_concurrency: 1
+  routing_scan_interval_seconds: 1
+  dispatch_concurrency: 1
+  dispatch_scan_interval_seconds: 1
+  delivery_lease_seconds: 120
+  backlog_soft_limit: 10000
+  backlog_hard_limit: 50000
+
+retry:
+  routing_max_attempts: 3
+  delivery_max_attempts: 6
+  base_delay_seconds: 2
+  max_delay_seconds: 3600
+
+sources:
+  - id: top10
+    plugin: polymarket_top10
+    enabled: true
+    interval_seconds: 3600
+    timeout_seconds: 15
+    dedup:
+      mode: external_id
+    options: {}
+
+clients:
+  - id: matrix
+    plugin: matrix_e2ee
+    enabled: true
+    options:
+      homeserver_env: MATRIX_HOMESERVER
+      user_id_env: MATRIX_USER_ID
+      device_id_env: MATRIX_DEVICE_ID
+      access_token_env: MATRIX_ACCESS_TOKEN
+      pickle_key_env: MATRIX_PICKLE_KEY
+      crypto_store_path: ./data/matrix
+      timeout_seconds: 30
+      max_concurrency: 1
+
+targets:
+  - id: matrix_room
+    client_id: matrix
+    destination: {url_env: MATRIX_ROOM_ID}
+
+routes:
+  - id: top10_to_matrix
+    enabled: true
+    source_ids: [top10]
+    when:
+      content_kind: text
+    processors: []
+    target_ids: [matrix_room]

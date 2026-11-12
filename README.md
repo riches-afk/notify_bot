@@ -12,8 +12,11 @@
 ## 当前能力
 
 - HTTPS JSON 轮询与 WSS JSON 流采集，支持配置字段映射并保持 TLS 校验。
+- 每小时观察 Polymarket 按 `volume24hr` 排序的 parent events，榜单有序 IDs 变化时生成完整摘要。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
+- 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备双指纹信任；不会降级为 Apprise 或明文，
+  也不改变旧 Telegram、飞书的非 E2EE 行为。
 - 使用 SQLite 持久化已接收事件、发送状态和尝试历史，支持重启后继续处理待办工作。
 - 按目标独立重试，支持死信队列（DLQ）检查与受控重投。
 - 提供前台运行、状态与队列查看、在线备份、积压控制和历史数据保留策略。
@@ -56,6 +59,11 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 不写 SQLite，也不发起网络请求；可能导入受信任的插件代码。
 检查成功不代表凭证有效或目标可达。
 
+新增的 [Polymarket → Matrix profile](configs/polymarket-matrix.example.yaml) 独立于上述示例。
+六个 Matrix 环境名称的只读检查、专用设备 provision 与逐设备信任流程见
+[Matrix E2EE 运行手册](docs/matrix-e2ee-runbook.md)。`.env` 文件不会自动加载，
+实际值须通过进程环境或 secret manager 注入，不打印秘密。
+
 ### 3. 准备实际运行
 
 **不要用上述 placeholder 凭证或示例 provider 地址执行 `run`。**
@@ -91,6 +99,22 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 `requeue` 本身不发送，但正在运行的 workers 可能立即处理重投工作。
 不要并行执行 `run` 与 `db migrate`；具体启停、排错和退出码见[运行手册](docs/operating-runbook.md)。
 
+### Matrix 专用运维
+
+`PYTHONPATH=src python3 -m relay_engine matrix --help` 列出以下操作；
+精确 flags、授权前提和完整源码命令见 [Matrix 手册](docs/matrix-e2ee-runbook.md)。
+
+| 操作 | 用途 |
+| --- | --- |
+| `matrix provision` | 核对专用 token/device 后显式创建身份；不确定上传只能用 `--resume` 复用完整既有身份。 |
+| `matrix inspect` | 离线查看本地公共身份与 SDK shared marker，不代表 provider 健康。 |
+| `matrix devices` | 查询已认证的 room device candidates，不自动授信。 |
+| `matrix trust` | 独立核对两把完整公钥后，为一个设备提交 pin。 |
+| `matrix untrust` | 离线撤销一个本地 pin，不撤回已经分享的历史 keys。 |
+
+这些命令不发送 room data 或 group keys。运行前先完成设备准备；每次启动后的首轮来源轮询
+等待一小时，没有立即 test-send，已有 pending deliveries 则可能立即续跑。
+
 ## 使用边界
 
 - 投递为 at-least-once：超时或连接中断时，远端可能已收到消息，不确定发送重试后可能重复。
@@ -98,6 +122,8 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
   重连不等于补回历史数据。
 - 停机宽限期到期只请求取消，不是硬停止；应等待实际工作收尾和进程退出。
 - 备份应使用 SQLite Online Backup，不要单独复制运行中的 `.db`；恢复切换前须停止全部写入者。
+- inbox backup 不含 Matrix crypto state；恢复 inbox 必须保留当前 crypto state。
+  **不能恢复旧 crypto-state backup 后沿用同一设备**，详见 [Matrix 恢复边界](docs/matrix-e2ee-runbook.md#6-备份与恢复的硬边界)。
 - 凭证、授权值和完整目标 URL 不应写入 YAML 字面量或日志；只使用可信的已安装插件，
   插件不是沙箱。
 
@@ -105,6 +131,8 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 
 - [运行手册](docs/operating-runbook.md)：配置准备、监控、DLQ、备份恢复与启停。
 - [配置示例](configs/relay.example.yaml)与[环境变量名称示例](.env.example)：了解配置形态与凭证引用。
+- [Polymarket → Matrix 示例](configs/polymarket-matrix.example.yaml)、[专用运行手册](docs/matrix-e2ee-runbook.md)
+  与[设计决策](docs/decisions/polymarket-matrix-e2ee.md)：小时榜单、强制 E2EE、信任和恢复限制。
 - [AGENTS.md](AGENTS.md)：贡献开发、架构边界与验证要求。
 - [设计决策与 API 示例](docs/decisions/)：各子系统的详细契约和接口用法。
 - [变更记录](CHANGELOG.md#unreleased)：按日期查看后续更新。
