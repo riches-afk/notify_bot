@@ -21,6 +21,8 @@
   保留 HTTPS 校验、响应/event 限额和无隐藏重试/重定向策略，不以发送成功代替 durable intake baseline。
 - 将 `polymarket_top10` 接入 polling 与 streaming 默认组合入口及 schema-only registry，要求 3600 秒 interval 和 external-ID dedup；
   复用既有延迟首轮调度及 SQLite checkpoint 原子事务，重启后保留未投递摘要并抑制相同榜单，不修改 inbox schema 或历史 snapshot 格式。
+- 新增有界 Matrix loopback TLS 测试服务及独立 nio receiver，使用真实 signed keys、Olm sharing 和 Megolm 解密验证协议与重启；
+  包含部分 sharing、设备变化、TLS、响应错误和 teardown 控制，不作为真实 homeserver 或生产投递验收。
 
 ### 2026-11-12
 
