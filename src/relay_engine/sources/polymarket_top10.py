@@ -1,0 +1,101 @@
+from collections.abc import Callable
+from contextlib import AsyncExitStack
+from typing import Final
+
+import httpx
+from pydantic import ValidationError
+
+from relay_engine.domain.models import JsonValue, SourceBatch
+from relay_engine.domain.polling import SourceError
+from relay_engine.domain.polymarket import (
+    PolymarketCheckpoint,
+    PolymarketPage,
+    PolymarketSettings,
+    observation_batch,
+)
+from relay_engine.sources.http_cleanup import drain
+from relay_engine.sources.http_logging import owned_http_scope
+from relay_engine.sources.json_mapping import decode_page
+
+_ENDPOINT: Final = "https://gamma-api.polymarket.com/events"
+_QUERY: Final = (
+    ("active", "true"), ("closed", "false"), ("archived", "false"),
+    ("order", "volume24hr"), ("ascending", "false"), ("limit", "10"), ("offset", "0"),
+)
+
+
+class PolymarketTop10Source:
+    def __init__(
+        self, settings: PolymarketSettings, *, endpoint: str = _ENDPOINT,
+        client_factory: Callable[[], httpx.AsyncClient] | None = None,
+    ) -> None:
+        try:
+            url = httpx.URL(endpoint)
+        except httpx.InvalidURL:
+            raise SourceError("request") from None
+        if (url.scheme != "https" or not url.host or url.username or url.password
+                or url.query or url.fragment):
+            raise SourceError("request")
+        self._settings = settings
+        self._endpoint = endpoint
+        self._client_factory = client_factory
+        self._client: httpx.AsyncClient | None = None
+        self._closed = False
+
+    async def fetch(self, checkpoint: JsonValue) -> SourceBatch:
+        if self._closed:
+            raise SourceError("request")
+        try:
+            baseline = (
+                None if checkpoint is None else PolymarketCheckpoint.model_validate(checkpoint)
+            )
+        except ValidationError:
+            raise SourceError("checkpoint") from None
+        with owned_http_scope():
+            resources = AsyncExitStack()
+            try:
+                if self._client is None:
+                    self._client = self._new_client()
+                response = await resources.enter_async_context(self._client.stream(
+                    "GET", self._endpoint, params=_QUERY,
+                    follow_redirects=False, timeout=self._settings.timeout_seconds,
+                ))
+                if not 200 <= response.status_code < 300:
+                    raise SourceError("response")
+                body = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=4096):
+                    if len(body) + len(chunk) > self._settings.max_decoded_response_bytes:
+                        raise SourceError("limit")
+                    body.extend(chunk)
+                try:
+                    page = PolymarketPage.model_validate(decode_page(bytes(body)))
+                except ValidationError:
+                    raise SourceError("mapping") from None
+                return observation_batch(page, baseline, self._settings.max_event_bytes)
+            except (httpx.RequestError, httpx.InvalidURL):
+                raise SourceError("request") from None
+            finally:
+                try:
+                    await drain(resources.aclose())
+                except httpx.RequestError:
+                    raise SourceError("request") from None
+
+    def _new_client(self) -> httpx.AsyncClient:
+        if self._client_factory is not None:
+            return self._client_factory()
+        return httpx.AsyncClient(
+            verify=True, trust_env=False, follow_redirects=False,
+            timeout=self._settings.timeout_seconds,
+            limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
+        )
+
+    async def aclose(self) -> None:
+        self._closed = True
+        with owned_http_scope():
+            if self._client is not None:
+                try:
+                    await drain(self._client.aclose())
+                except httpx.RequestError:
+                    raise SourceError("request") from None
+                finally:
+                    self._client = None

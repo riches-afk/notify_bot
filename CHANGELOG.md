@@ -16,6 +16,9 @@
   本地校验拒绝非 HTTPS homeserver、非法 room ID、空 token 和过短 pickle key，秘密与 payload 不进入值对象 repr。
 - 新增 text-only `MatrixClient` 与 factory：构造、目标预检和未使用关闭不打开 SDK/store/network，首次发送才创建 session；
   固定已解析连接、串行发送，并以 durable delivery ID 派生稳定 transaction ID，取消和关闭保持物理 drain。
+- 新增 `polymarket_top10` 来源：每次只读取 Gamma 的一页 parent events，按返回的 `volume24hr` 降序榜单生成完整摘要；
+  仅有序 event IDs 变化时产生新 occurrence，与版本化 checkpoint 一同提交，支持 A-B-A、空榜和 metadata-only 抑制。
+  保留 HTTPS 校验、响应/event 限额和无隐藏重试/重定向策略，不以发送成功代替 durable intake baseline。
 
 ### 2026-11-12
 
