@@ -17,13 +17,19 @@ from aiohttp import (
     DummyCookieJar,
     TCPConnector,
 )
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from yarl import URL
 
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.domain.matrix_errors import MatrixSessionError
 from relay_engine.infrastructure.matrix_api import AsyncClient, AsyncClientConfig
 from relay_engine.infrastructure.matrix_transport_policy import MatrixTransportPolicy
+
+
+class _MatrixRateLimitResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True)
+
+    retry_after_ms: int = Field(ge=0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +119,7 @@ class GuardedMatrixClient(AsyncClient):
                 )
                 try:
                     await response.read()
-                    self._check_status(response)
+                    await self._check_status(response)
                     completed = True
                     return response
                 finally:
@@ -126,7 +132,7 @@ class GuardedMatrixClient(AsyncClient):
                 self.policy.disarm()
 
     @staticmethod
-    def _check_status(response: ClientResponse) -> None:
+    async def _check_status(response: ClientResponse) -> None:
         if response.status == 429:
             retry_after = None
             value = response.headers.get("Retry-After", "")
@@ -136,6 +142,12 @@ class GuardedMatrixClient(AsyncClient):
                 seconds = -1
             if isfinite(seconds) and seconds >= 0:
                 retry_after = seconds
+            else:
+                try:
+                    hint = _MatrixRateLimitResponse.model_validate_json(await response.read())
+                    retry_after = hint.retry_after_ms / 1000
+                except (ValidationError, OverflowError):
+                    retry_after = None
             raise MatrixSessionError("rate_limited", retry_after)
         if response.status >= 500:
             raise MatrixSessionError("transient")

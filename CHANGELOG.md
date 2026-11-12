@@ -47,6 +47,8 @@
 
 - Matrix loopback fixture 按 user/device/HTTP endpoint/transaction 作用域去重，避免不同 device 的请求被误合并；
   token refresh 不改变同一 device 的去重范围，已 drain 的队列不解除全局 transaction 上限。
+- Matrix 429 同时保留有效 numeric `Retry-After` 与标准 JSON `retry_after_ms`，以前者优先并统一成秒交给 engine；
+  非法、缺失和溢出 hint 不泄露原始响应，也不触发 SDK 内部重试。
 
 #### Security
 
