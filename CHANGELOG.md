@@ -40,6 +40,8 @@
 
 - 将 Matrix infrastructure 直接使用的 `aiohttp==3.14.5`、`peewee==3.19.0`、`yarl==1.25.1` 声明为固定依赖，
   使安装约束匹配受控 transport/store 的已验证 API 与版本边界；重新解析后的锁图不变，不安装或升级环境包。
+- Matrix room ID 校验同时接受安全的 `!opaque:server` 与 room version 12 的无域名 hash 格式，保持原值和单 path segment 编码；
+  拒绝超长 UTF-8、别名、URL、控制字符和路径注入，不为此查询或推测 room version。
 
 #### Security
 

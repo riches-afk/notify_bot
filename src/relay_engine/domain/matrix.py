@@ -10,7 +10,8 @@ _SERVER_NAME: Final = re.compile(
     r"(?::(?P<port>[0-9]{1,5}))?",
 )
 _HTTPS_ORIGIN: Final = re.compile(r"https://([^/?#\s\x00-\x1f\x7f]+)/?", re.IGNORECASE)
-_ROOM_ID: Final = re.compile(r"![^:\s\x00-\x1f\x7f/?#]+:(.+)")
+_ROOM_ID: Final = re.compile(r"![^:\s\x00-\x1f\x7f-\x9f\ud800-\udfff/\\%?#]+:(.+)")
+_HASH_ROOM_ID: Final = re.compile(r"![A-Za-z0-9_-]{43}")
 _USER_ID: Final = re.compile(r"@[A-Za-z0-9._=/+-]+:(.+)")
 
 
@@ -31,8 +32,13 @@ def _valid_server_name(value: str) -> bool:
 
 
 def require_room_id(value: str) -> str:
+    if _HASH_ROOM_ID.fullmatch(value) is not None:
+        return value
     matched = _ROOM_ID.fullmatch(value)
-    if matched is None or not _valid_server_name(matched.group(1)):
+    if (
+        matched is None or not _valid_server_name(matched.group(1))
+        or len(value.encode("utf-8")) > 255
+    ):
         raise ValueConstraintError("Matrix room must be a canonical room ID")
     return value
 
