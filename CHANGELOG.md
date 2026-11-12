@@ -32,6 +32,9 @@
 - 新增独立 0700/0600 Matrix crypto state，使用稳定 inode 的排他锁、existing-only schema/account/pickle 验证和 WAL/FULL；
   运行时拒绝缺失、损坏、未知或身份不匹配的状态，不重建密钥，SQL 物理关闭后才释放锁。
   双指纹 pins 与 SDK trust 原子提交；变更 peer keys 仅能在显式撤销后经人工重新确认再授权，后台 key-query 不得替换 pins。
+- 新增 nio public-send 受控出口：只接受当前 task 的一次性 room/transaction/session 授权及严格 Megolm envelope，
+  禁止明文 room mutation、未授权 key-sharing recipients、重定向、proxy 和 SDK/aiohttp 隐藏重试；
+  key upload 在 HTTP 前执行 durable-save callback，正数网络预算不被 full-sync 的零 timeout 覆盖，关闭保留首个取消并物理 drain。
 
 #### Changed
 
