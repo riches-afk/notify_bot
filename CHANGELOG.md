@@ -25,6 +25,8 @@
   包含部分 sharing、设备变化、TLS、响应错误和 teardown 控制，不作为真实 homeserver 或生产投递验收。
 - 为 `matrix_e2ee` 注册 text-only 配置 schema，配置检查仅验证五个连接/秘密环境变量名称，并执行严格 lease margin；
   `url_env` 目标格式、既有 snapshot bytes/hash 和冷 DLQ 读取契约保持不变，配置检查不加载 Matrix SDK 或打开存储。
+- 新增独立 fresh Matrix device-key 认证：要求精确用户集合、完整双密钥、支持算法和原始完整 signed JSON 的 self-signature；
+  不以 SDK 缓存或字段投影替代认证，拒绝 missing/extra users、空设备图和损坏编码，认证本身不授予设备信任。
 
 ### 2026-11-12
 
