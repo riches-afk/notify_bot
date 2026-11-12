@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from relay_engine.application.polling_tasks import collect
+from relay_engine.application.polymarket_factory import PolymarketTop10Factory
 from relay_engine.application.source_factory import HttpJsonPollFactory
 from relay_engine.application.source_registry import source_registry
 from relay_engine.application.source_runtime import OwnedPollingSource, _Closeable, _dedup
@@ -17,10 +18,15 @@ from relay_engine.contracts.source import PollingSource, StreamingSource
 from relay_engine.contracts.streaming import StreamingPolicyProvider, StreamReport, StreamReporter
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.domain.polling import PollBinding
+from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.streaming import FrameRejectionReason, StreamBinding, StreamPolicy
 from relay_engine.infrastructure.config import ParsedConfiguration, _validate_source_options
 from relay_engine.infrastructure.config_schema import SourceConfig
-from relay_engine.infrastructure.plugin_schemas import HttpOptions, WebSocketOptions
+from relay_engine.infrastructure.plugin_schemas import (
+    HttpOptions,
+    PolymarketTop10Options,
+    WebSocketOptions,
+)
 from relay_engine.infrastructure.registry import Registry
 from relay_engine.infrastructure.source_credentials import is_secret_header
 
@@ -81,6 +87,13 @@ async def open_streaming_source_runtime(
                 )
                 http_factory.execution_settings(options)
                 create = partial(http_factory.create, options)
+            case "polymarket_top10", PolymarketTop10Options() if registry is None:
+                polymarket_factory = PolymarketTop10Factory(PolymarketSettings(
+                    timeout_seconds=source.timeout_seconds,
+                    max_event_bytes=parsed.config.engine.max_event_bytes,
+                    max_decoded_response_bytes=max_decoded_response_bytes,
+                ))
+                create = partial(polymarket_factory.create, options)
             case "ws_json", WebSocketOptions() if registry is None:
                 ws_factory = WsJsonFactory(
                     secrets=secrets, on_rejected=partial(_rejected, reporter, source.id),

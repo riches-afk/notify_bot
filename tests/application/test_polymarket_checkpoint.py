@@ -1,0 +1,118 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import IsolatedAsyncioTestCase
+
+from relay_engine.application.source_runner import SourceRunner
+from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
+from relay_engine.domain.inbox import ExternalIdDedup
+from relay_engine.domain.polling import PollBinding
+from relay_engine.domain.repository import BatchCommit
+from relay_engine.domain.routing_retry import RoutingRetryPolicy
+from relay_engine.infrastructure.sqlite_connection import SqliteSettings
+from relay_engine.infrastructure.sqlite_polling import open_polling_storage
+from tests.application.polymarket_fixture import polymarket_config
+from tests.application.source_runner_fixture import Reports
+from tests.application.source_runtime_fixture import source_configuration
+from tests.sources.http_fixture import HttpResponse, https_server
+from tests.sources.polymarket_fixture import event, polymarket_source, response
+
+
+class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
+    async def test_retains_pending_digest_when_restart_observes_same_available_list(self) -> None:
+        """Given persisted but undelivered work; When restarted; Then use the durable baseline."""
+        parsed = source_configuration([polymarket_config()])
+        reports, notifications = Reports(), []
+        with TemporaryDirectory() as directory, https_server() as server:
+            settings = SqliteSettings(Path(directory) / "top10.db")
+            checkpoints = []
+            for cycle in range(2):
+                async with (
+                    open_polling_storage(
+                        settings, routing_retry_policy=RoutingRetryPolicy(),
+                        delivery_retry_policy=DeliveryRetryPolicy(),
+                    ) as storage,
+                    polymarket_source(server) as source,
+                ):
+                    inbox = storage.inbox
+                    await inbox.persist_snapshot(parsed.snapshot)
+                    runner = SourceRunner(
+                        source, inbox, PollBinding("top10", parsed.snapshot.config_hash,
+                                                  ExternalIdDedup()),
+                        backlog_soft_limit=10, backlog_hard_limit=20, reporter=reports,
+                        on_committed=lambda: notifications.append("commit"),
+                    )
+                    if cycle == 1:
+                        server.enqueue(response([event("1")]))
+                        suppressed = await source.fetch(await inbox.get_checkpoint("top10"))
+                        self.assertEqual(suppressed.events, ())
+                        self.assertFalse(suppressed.has_checkpoint)
+                    server.enqueue(response([event("1")]))
+                    await runner.run_once()
+                    checkpoints.append(await inbox.get_checkpoint("top10"))
+                    pending = await inbox.list_due_events(9_000_000_000_000, 10)
+                    self.assertEqual(len(pending), 1)
+                    self.assertEqual(pending[0].route_config_hash, parsed.snapshot.config_hash)
+                    self.assertEqual(await inbox.load_snapshot(parsed.snapshot.config_hash),
+                                     parsed.snapshot)
+            self.assertEqual(checkpoints[0], checkpoints[1])
+            self.assertEqual([report.code for report in reports.items], ["poll_ok", "poll_ok"])
+
+    async def test_revises_occurrences_when_changes_cross_real_sqlite_restarts(self) -> None:
+        """Given A-B-A across restarts; When each batch commits; Then retain three occurrences."""
+        parsed = source_configuration([polymarket_config()])
+        with TemporaryDirectory() as directory, https_server() as server:
+            settings = SqliteSettings(Path(directory) / "top10.db")
+            for revision, identifier in enumerate(("1", "2", "1"), 1):
+                async with (
+                    open_polling_storage(
+                        settings, routing_retry_policy=RoutingRetryPolicy(),
+                        delivery_retry_policy=DeliveryRetryPolicy(),
+                    ) as storage,
+                    polymarket_source(server) as source,
+                ):
+                    inbox = storage.inbox
+                    await inbox.persist_snapshot(parsed.snapshot)
+                    server.enqueue(response([event(identifier)]))
+                    batch = await source.fetch(await inbox.get_checkpoint("top10"))
+                    identity = batch.events[0].external_id
+                    assert identity is not None
+                    self.assertTrue(identity.startswith(
+                        f"polymarket-top10:v1:{revision}:",
+                    ))
+                    commit = BatchCommit("top10", batch, parsed.snapshot.config_hash,
+                                         ExternalIdDedup())
+                    self.assertEqual(await inbox.commit_batch(commit), 1)
+                    self.assertEqual(await inbox.commit_batch(commit), 0)
+                    self.assertEqual(await inbox.get_checkpoint("top10"), batch.checkpoint)
+                    self.assertEqual(len(await inbox.list_due_events(9_000_000_000_000, 10)),
+                                     revision)
+
+    async def test_preserves_baseline_when_later_wire_observation_is_invalid(self) -> None:
+        """Given a committed baseline; When a later poll fails; Then preserve events and state."""
+        parsed = source_configuration([polymarket_config()])
+        with TemporaryDirectory() as directory, https_server() as server:
+            async with (
+                open_polling_storage(
+                    SqliteSettings(Path(directory) / "top10.db"),
+                    routing_retry_policy=RoutingRetryPolicy(),
+                    delivery_retry_policy=DeliveryRetryPolicy(),
+                ) as storage,
+                polymarket_source(server) as source,
+            ):
+                inbox = storage.inbox
+                await inbox.persist_snapshot(parsed.snapshot)
+                reports = Reports()
+                runner = SourceRunner(
+                    source, inbox, PollBinding("top10", parsed.snapshot.config_hash,
+                                              ExternalIdDedup()),
+                    backlog_soft_limit=10, backlog_hard_limit=20,
+                    reporter=reports, on_committed=lambda: None,
+                )
+                server.enqueue(response([event("1")]))
+                await runner.run_once()
+                before = await inbox.get_checkpoint("top10")
+                server.enqueue(HttpResponse(body=b'[{"id":"2","volume24hr":NaN}]'))
+                await runner.run_once()
+                self.assertEqual(await inbox.get_checkpoint("top10"), before)
+                self.assertEqual(len(await inbox.list_due_events(9_000_000_000_000, 10)), 1)
+                self.assertEqual(reports.items[-1].code, "poll_failed")

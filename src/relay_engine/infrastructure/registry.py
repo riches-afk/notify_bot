@@ -26,6 +26,7 @@ from relay_engine.infrastructure.plugin_schemas import (
     JsonFieldOptions,
     JsonToTextOptions,
     KeywordOptions,
+    PolymarketTop10Options,
     PrefixOptions,
     ReplaceOptions,
     WebSocketOptions,
@@ -187,6 +188,8 @@ def builtin_registry(
     json_only: frozenset[ContentKind] = frozenset({"json"})
     schemas: tuple[tuple[str, str, type[BaseModel], PluginCapabilities], ...] = (
         ("sources", "http_json_poll", HttpOptions, SourcePluginCapabilities(text_json)),
+        ("sources", "polymarket_top10", PolymarketTop10Options,
+         SourcePluginCapabilities(text_only)),
         ("sources", "ws_json", WebSocketOptions, SourcePluginCapabilities(text_json)),
         (
             "processors",

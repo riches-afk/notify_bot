@@ -27,6 +27,10 @@ type Kind = Literal["text", "json"]
 PATH_PATTERN: Final = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"
 
 
+class PolymarketTop10Options(StrictModel):
+    pass
+
+
 class HttpOptions(StrictModel):
     url: str
     method: Literal["GET"] = "GET"

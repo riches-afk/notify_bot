@@ -19,6 +19,8 @@
 - 新增 `polymarket_top10` 来源：每次只读取 Gamma 的一页 parent events，按返回的 `volume24hr` 降序榜单生成完整摘要；
   仅有序 event IDs 变化时产生新 occurrence，与版本化 checkpoint 一同提交，支持 A-B-A、空榜和 metadata-only 抑制。
   保留 HTTPS 校验、响应/event 限额和无隐藏重试/重定向策略，不以发送成功代替 durable intake baseline。
+- 将 `polymarket_top10` 接入 polling 与 streaming 默认组合入口及 schema-only registry，要求 3600 秒 interval 和 external-ID dedup；
+  复用既有延迟首轮调度及 SQLite checkpoint 原子事务，重启后保留未投递摘要并抑制相同榜单，不修改 inbox schema 或历史 snapshot 格式。
 
 ### 2026-11-12
 

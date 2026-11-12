@@ -11,6 +11,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.inbox import RoutingSnapshot
+from relay_engine.domain.polymarket import validate_polymarket_policy
 from relay_engine.infrastructure.config_schema import (
     RelayConfig,
     SourceConfig,
@@ -140,6 +141,8 @@ def _validate_options(
 
 
 def _validate_source_options(source: SourceConfig, options: BaseModel, index: int) -> None:
+    if source.plugin == "polymarket_top10":
+        validate_polymarket_policy(source.interval_seconds, source.dedup.mode)
     match options:
         case HttpOptions(external_id_path=external_id_path):
             _require_external_id(source, external_id_path, index)

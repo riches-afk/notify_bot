@@ -6,6 +6,7 @@ from functools import partial
 from typing import Protocol, assert_never, runtime_checkable
 
 from relay_engine.application.delivery_cleanup import drain
+from relay_engine.application.polymarket_factory import PolymarketTop10Factory
 from relay_engine.application.source_factory import HttpJsonPollFactory
 from relay_engine.application.source_registry import source_registry
 from relay_engine.contracts.plugins import PluginAdapter, SourcePluginCapabilities
@@ -14,9 +15,10 @@ from relay_engine.contracts.source import PollingSource
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.domain.inbox import ContentWindowDedup, DedupPolicy, ExternalIdDedup
 from relay_engine.domain.polling import PollBinding
+from relay_engine.domain.polymarket import PolymarketSettings, validate_polymarket_policy
 from relay_engine.infrastructure.config import ParsedConfiguration
 from relay_engine.infrastructure.config_schema import SourceConfig
-from relay_engine.infrastructure.plugin_schemas import HttpOptions
+from relay_engine.infrastructure.plugin_schemas import HttpOptions, PolymarketTop10Options
 from relay_engine.infrastructure.registry import Registry
 from relay_engine.infrastructure.source_credentials import is_secret_header
 
@@ -58,6 +60,8 @@ async def open_source_runtime(
             continue
         if source.plugin == "ws_json":
             raise ConfigurationError("sources.plugin", "websocket execution is unsupported")
+        if source.plugin == "polymarket_top10":
+            validate_polymarket_policy(source.interval_seconds, source.dedup.mode)
         binding = PollBinding(source.id, parsed.snapshot.config_hash, _dedup(source),
                               source.timeout_seconds)
         if not supplied_registry and source.plugin == "http_json_poll":
@@ -74,6 +78,17 @@ async def open_source_runtime(
             factory.execution_settings(options)
             _require_secrets(options, secrets)
             create: Callable[[], PluginAdapter] = partial(factory.create, options)
+        elif not supplied_registry and source.plugin == "polymarket_top10":
+            polymarket_factory = PolymarketTop10Factory(PolymarketSettings(
+                timeout_seconds=source.timeout_seconds,
+                max_event_bytes=parsed.config.engine.max_event_bytes,
+                max_decoded_response_bytes=max_decoded_response_bytes,
+            ))
+            try:
+                polymarket_options = PolymarketTop10Options.model_validate(deepcopy(source.options))
+            except ValueError:
+                raise ConfigurationError("sources.options", "invalid source options") from None
+            create = partial(polymarket_factory.create, polymarket_options)
         else:
             create = _custom_source(source, selected_registry, secrets)
         prepared.append(_PreparedSource(create, binding, source.interval_seconds))
