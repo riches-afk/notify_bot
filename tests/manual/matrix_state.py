@@ -62,7 +62,7 @@ class MatrixState:
         self.records: deque[WireRecord] = deque(maxlen=limit)
         self.timeline: list[QueuedEvent] = []
         self.to_device: list[QueuedEvent] = []
-        self.transactions: dict[tuple[str, str, str], str] = {}
+        self.transactions: dict[tuple[str, str, str, str], str] = {}
         self.sequence = 0
         self.request_count = 0
         self.active_handlers = 0

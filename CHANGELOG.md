@@ -43,6 +43,11 @@
 - Matrix room ID 校验同时接受安全的 `!opaque:server` 与 room version 12 的无域名 hash 格式，保持原值和单 path segment 编码；
   拒绝超长 UTF-8、别名、URL、控制字符和路径注入，不为此查询或推测 room version。
 
+#### Fixed
+
+- Matrix loopback fixture 按 user/device/HTTP endpoint/transaction 作用域去重，避免不同 device 的请求被误合并；
+  token refresh 不改变同一 device 的去重范围，已 drain 的队列不解除全局 transaction 上限。
+
 #### Security
 
 - 将 `nio` / `vodozemac` 限定为 infrastructure-only 依赖，并将 Peewee 纳入存储 API 边界；

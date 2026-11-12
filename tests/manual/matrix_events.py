@@ -50,7 +50,7 @@ class MatrixEvents:
         payload = ToDeviceSend.model_validate_json(await request.read())
         transaction = request.match_info["transaction"]
         self._transaction(transaction)
-        key = (identity.user_id, "to_device", transaction)
+        key = (identity.user_id, identity.device_id, request.path.rsplit("/", 1)[0], transaction)
         if key in self.state.transactions:
             return web.json_response({})
         events = [
@@ -75,7 +75,7 @@ class MatrixEvents:
     async def room_send(self, request: web.Request, identity: MatrixIdentity) -> web.Response:
         transaction = request.match_info["transaction"]
         self._transaction(transaction)
-        key = (identity.user_id, "room_send", transaction)
+        key = (identity.user_id, identity.device_id, request.path.rsplit("/", 1)[0], transaction)
         if key in self.state.transactions:
             return web.json_response({"event_id": self.state.transactions[key]})
         payload = MegolmContent.model_validate_json(await request.read())
