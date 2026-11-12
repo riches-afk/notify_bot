@@ -45,6 +45,9 @@
 - 新增 `matrix provision / inspect / devices / trust / untrust`：使用专用 device token，远端证明当前 device 尚未发布后才创建本地身份，
   不确定上传仅能显式 `--resume` 重用既有身份；查询 candidate 不授信，trust 必须逐设备核对 Ed25519 与 Curve25519。
   inspect/untrust 离线工作且无需 target，忽略无关配置凭证；输出仅含安全公共身份/状态，所有运维动作都不发送 room data 或 group keys。
+- 新增有界 Polymarket→Matrix real-CLI 验收 runner：使用默认 Matrix client、真实 Olm/Megolm receiver 和受控 Gamma TLS，
+  覆盖 metadata/重启抑制、A-B-A、未知 ACK 重试、未信任设备 DLQ、显式授权/requeue、历史与来源审计；支持源码与解包 wheel。
+  仅测试 Source 使用一秒 interval，不修改生产小时策略，也不代表实网或 Matrix 负载验收。
 
 #### Changed
 

@@ -260,3 +260,44 @@ avoid Pytest's source-path injection and select the wheel explicitly:
 ```bash
 PHASE7_RELAY_PATH=wheel-imports PYTHONPATH=.:wheel-imports timeout --signal=TERM --kill-after=5s 90s python3 -m unittest tests.application.test_phase7_cli_loopback -v
 ```
+
+## Polymarket To Mandatory Matrix E2EE
+
+This separate, bounded synthetic runner uses the real CLI, the default `matrix_e2ee`
+Client and Nio SDK, durable inbox/crypto stores, and an independent native receiver.
+Only the trusted test Source entry point selects loopback Gamma and a one-second
+interval; production `polymarket_top10` remains fixed at 3600 seconds.
+
+```bash
+PYTHONPATH=src:. python3 -m tests.manual.polymarket_matrix_acceptance --relay-path src --deadline-seconds 90
+PYTHONPATH=.:wheel-imports python3 -m tests.manual.polymarket_matrix_acceptance --relay-path wheel-imports --deadline-seconds 90
+```
+
+`wheel-imports` is a caller-selected, already extracted and audited wheel root,
+not an installation request. Both daemon Source creation and `atexit` audit every
+relay module against that selected root. The fixtures do not inherit a source
+`PYTHONPATH` into wheel-mode children.
+
+The 18 checks cover ten parent events rather than nuisance child markets, delayed
+first poll, metadata/stable-ID suppression, a failed Source without checkpoint
+advance, restart suppression, membership/order change, A-B-A revisions, accepted
+but lost ACK and stable delivery transaction retry, fresh keyshare transactions,
+untrusted-device DLQ, explicit CLI fingerprint trust/requeue and old-DLQ no-op.
+Actual Olm sharing and independent Megolm decryption are required; receiver keys
+are never injected. Read-only SQL reconciles original snapshots, IDs and attempts.
+
+A successful small run reconciles four events/deliveries/decrypted digests, six
+durable attempts, five room requests deduplicated to four room events and one
+requeued DLQ record. Both daemons must exit 0 after one SIGTERM each, with no forced
+kill, deadline expiry or unexpected exit. Complete child output is scanned for
+credential, URL and body canaries. Success JSON contains safe counts and hashes;
+failure JSON contains a fixed code, never raw credentials or payload tails.
+
+These are loopback-small checks, not 10k Matrix load, real Gamma/homeserver/Element
+interoperability, cross-platform or production acceptance. The nine focused tests
+also reject invalid artifact roots, expired deadlines, an untrusted certificate,
+an incomplete Gamma query and public-provider fixture endpoints:
+
+```bash
+python3 -m pytest -q -W error tests/unit/test_polymarket_matrix_acceptance.py tests/unit/test_polymarket_matrix_runner_fixtures.py
+```
