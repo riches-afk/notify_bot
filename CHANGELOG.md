@@ -28,6 +28,11 @@
 - 新增独立 fresh Matrix device-key 认证：要求精确用户集合、完整双密钥、支持算法和原始完整 signed JSON 的 self-signature；
   不以 SDK 缓存或字段投影替代认证，拒绝 missing/extra users、空设备图和损坏编码，认证本身不授予设备信任。
 
+#### Security
+
+- 将 `nio` / `vodozemac` 限定为 infrastructure-only 依赖，并将 Peewee 纳入存储 API 边界；
+  新增 root/relative/nested import 与全树注入检查，保留既有 Apprise/HTTPX/WebSocket 允许路径和 source-to-client 拒绝规则。
+
 ### 2026-11-12
 
 #### Added

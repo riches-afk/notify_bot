@@ -26,7 +26,7 @@ PROJECT_LAYERS = {
     "cli": frozenset({"cli", "application", "bootstrap", "domain"}),
 }
 CLI_MODULE_LAYERS = {"cli": "cli", "cli_arguments": "cli", "cli_operations": "cli"}
-STORAGE_AND_SCHEDULING = frozenset({"sqlite3", "aiosqlite", "sqlalchemy", "apscheduler"})
+STORAGE_AND_SCHEDULING = frozenset({"sqlite3", "aiosqlite", "sqlalchemy", "apscheduler", "peewee"})
 EXTERNAL_IO = STORAGE_AND_SCHEDULING | {
     "aiohttp",
     "apprise",
@@ -62,6 +62,8 @@ def imported_modules(tree: ast.AST, package: str) -> Iterator[tuple[int, str]]:
 
 def import_is_allowed(layer: str, dependency: str) -> bool:
     root, _, child = dependency.partition(".")
+    if root in {"nio", "vodozemac"}:
+        return layer == "infrastructure"
     if root == "relay_engine":
         dependency_layer = child.partition(".")[0]
         return CLI_MODULE_LAYERS.get(dependency_layer, dependency_layer) in PROJECT_LAYERS[layer]
