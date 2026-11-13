@@ -1,10 +1,11 @@
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from typing import Final
 
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.models import MAX_EVENT_BYTES, ContentKind, JsonValue
+from relay_engine.domain.network import Socks5Proxy
 
 _MAX_MESSAGE_BYTES: Final = 1_048_576
 
@@ -25,6 +26,7 @@ class WebSocketExecutionSettings:
     max_event_bytes: int = MAX_EVENT_BYTES
     max_message_bytes: int = _MAX_MESSAGE_BYTES
     reconnect_max_seconds: int = 60
+    proxy: Socks5Proxy | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         for name, timeout in (

@@ -1,10 +1,11 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from relay_engine.contracts.plugins import SourcePluginCapabilities
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.source import StreamingSource
 from relay_engine.domain.models import MAX_EVENT_BYTES
+from relay_engine.domain.network import Socks5Proxy
 from relay_engine.domain.streaming import FrameRejectionReason
 from relay_engine.domain.websocket_execution import WebSocketExecutionSettings
 from relay_engine.infrastructure.plugin_schemas import WebSocketOptions
@@ -18,6 +19,7 @@ class WsJsonFactory:
     on_rejected: Callable[[FrameRejectionReason], None]
     max_event_bytes: int = MAX_EVENT_BYTES
     max_message_bytes: int = 1_048_576
+    proxy: Socks5Proxy | None = field(default=None, repr=False)
 
     @property
     def api_version(self) -> int:
@@ -52,6 +54,7 @@ class WsJsonFactory:
             heartbeat_seconds=config.heartbeat_seconds,
             reconnect_max_seconds=config.reconnect_max_seconds,
             max_event_bytes=self.max_event_bytes, max_message_bytes=self.max_message_bytes,
+            proxy=self.proxy,
         )
 
     def create(self, config: WebSocketOptions) -> StreamingSource:

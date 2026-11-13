@@ -7,6 +7,7 @@ from types import MappingProxyType
 
 from relay_engine.application.blocking_send_runner import ExecutorBlockingSendRunner
 from relay_engine.application.delivery_binding import DeliveryBindings
+from relay_engine.application.network_runtime import preflight_network
 from relay_engine.contracts.client import Client
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.domain.delivery import DispatchSettings, TargetDispatchLimit
@@ -34,11 +35,12 @@ async def open_client_runtime(
     config: RelayConfig, *, secrets: SecretProvider, registry: Registry | None = None,
     client_ids: tuple[str, ...] | None = None, settings: DispatchSettings | None = None,
 ) -> AsyncIterator[ClientRuntime]:
-    """Own selected Clients, one runner and SDK log protection without sending or preflight.
+    """Own selected Clients after network preflight, without sending or destination preflight.
 
     Exit drains Clients in reverse order before the runner and logging guard;
     repeated cancellation cannot shorten the physical worker drain.
     """
+    proxy = preflight_network(config, secrets=secrets, registry=registry)
     selected = _select_clients(config, client_ids)
     validate_delivery_limits(config)
     limits = _settings(config) if settings is None else settings
@@ -50,7 +52,7 @@ async def open_client_runtime(
         if registry is None:
             from relay_engine.application.client_registry import client_registry
 
-            registry = client_registry(secrets=secrets, runner=runner)
+            registry = client_registry(secrets=secrets, runner=runner, proxy=proxy)
         clients: dict[str, Client] = {}
         for configured in selected:
             client = instantiate_client(registry, configured.plugin, deepcopy(configured.options))

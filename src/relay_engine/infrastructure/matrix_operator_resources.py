@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.domain.matrix_errors import MatrixSessionError
 from relay_engine.domain.matrix_options import MatrixOptions
+from relay_engine.domain.network import Socks5Proxy
 from relay_engine.infrastructure.matrix_api import AsyncClientConfig
 from relay_engine.infrastructure.matrix_lifecycle import MatrixResources, drain_matrix_task
 from relay_engine.infrastructure.matrix_logging import matrix_logging_scope
@@ -19,6 +20,7 @@ from relay_engine.infrastructure.matrix_transport_policy import MatrixTransportP
 class MatrixOperatorSettings:
     options: MatrixOptions = field(repr=False)
     connection: MatrixConnection = field(repr=False)
+    proxy: Socks5Proxy | None = field(default=None, repr=False)
 
 
 @asynccontextmanager
@@ -60,6 +62,7 @@ async def operator_client(
                 connection, settings.options.timeout_seconds,
                 store_path=settings.options.crypto_store_path if state is not None else None,
                 sdk_config=sdk_config,
+                proxy=settings.proxy,
             ), policy)
             if resources is not None:
                 resources.client = client

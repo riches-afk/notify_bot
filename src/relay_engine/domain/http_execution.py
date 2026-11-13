@@ -1,9 +1,10 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from typing import Final
 
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.models import MAX_BATCH_EVENTS, MAX_EVENT_BYTES, ContentKind
+from relay_engine.domain.network import Socks5Proxy
 
 _MAX_DECODED_RESPONSE_BYTES: Final = 33_554_432
 
@@ -25,6 +26,7 @@ class HttpExecutionSettings:
     max_event_bytes: int = MAX_EVENT_BYTES
     max_batch_events: int = MAX_BATCH_EVENTS
     max_decoded_response_bytes: int = _MAX_DECODED_RESPONSE_BYTES
+    proxy: Socks5Proxy | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if not isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:

@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from functools import partial
 
+from relay_engine.application.network_runtime import preflight_network
 from relay_engine.application.polling_tasks import collect
 from relay_engine.application.polymarket_factory import PolymarketTop10Factory
 from relay_engine.application.source_factory import HttpJsonPollFactory
@@ -55,6 +56,7 @@ async def open_streaming_source_runtime(
     registry: Registry | None = None, max_decoded_response_bytes: int = 33_554_432,
     max_message_bytes: int = 1_048_576,
 ) -> AsyncIterator[StreamingSources]:
+    proxy = preflight_network(parsed.config, secrets=secrets, registry=registry)
     for value, maximum in ((max_decoded_response_bytes, 33_554_432),
                            (max_message_bytes, 1_048_576)):
         if type(value) is not int or not 0 < value <= maximum:
@@ -84,6 +86,7 @@ async def open_streaming_source_runtime(
                     max_event_bytes=parsed.config.engine.max_event_bytes,
                     max_batch_events=parsed.config.engine.max_batch_events,
                     max_decoded_response_bytes=max_decoded_response_bytes,
+                    proxy=proxy,
                 )
                 http_factory.execution_settings(options)
                 create = partial(http_factory.create, options)
@@ -92,6 +95,7 @@ async def open_streaming_source_runtime(
                     timeout_seconds=source.timeout_seconds,
                     max_event_bytes=parsed.config.engine.max_event_bytes,
                     max_decoded_response_bytes=max_decoded_response_bytes,
+                    proxy=proxy,
                 ))
                 create = partial(polymarket_factory.create, options)
             case "ws_json", WebSocketOptions() if registry is None:
@@ -99,6 +103,7 @@ async def open_streaming_source_runtime(
                     secrets=secrets, on_rejected=partial(_rejected, reporter, source.id),
                     max_event_bytes=parsed.config.engine.max_event_bytes,
                     max_message_bytes=max_message_bytes,
+                    proxy=proxy,
                 )
                 ws_factory.execution_settings(options)
                 create = partial(ws_factory.create, options)

@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.infrastructure.proxy_endpoint import parse_proxy_endpoint
 
 ENV_REFERENCE: Final = re.compile(r"^\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\}$")
 SECRET_VARIABLE: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -171,6 +172,31 @@ class RouteConfig(StrictModel):
     target_ids: tuple[str, ...] = Field(min_length=1)
 
 
+class ProxyConfig(StrictModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    enabled: bool = False
+    url: str = Field(repr=False)
+    username_env: str | None = Field(default=None, pattern=SECRET_VARIABLE.pattern)
+    password_env: str | None = Field(default=None, pattern=SECRET_VARIABLE.pattern)
+
+    @field_validator("url")
+    @classmethod
+    def require_socks5_endpoint(cls, value: str) -> str:
+        parse_proxy_endpoint(value)
+        return value
+
+    @model_validator(mode="after")
+    def require_authentication_pair(self) -> "ProxyConfig":
+        if (self.username_env is None) != (self.password_env is None):
+            raise ValueConstraintError("username_env and password_env must be paired")
+        return self
+
+
+class NetworkConfig(StrictModel):
+    proxy: ProxyConfig | None = None
+
+
 class RelayConfig(StrictModel):
     schema_version: Literal[1]
     engine: EngineConfig = Field(default_factory=EngineConfig)
@@ -181,3 +207,4 @@ class RelayConfig(StrictModel):
     clients: tuple[ClientConfig, ...] = ()
     targets: tuple[TargetConfig, ...] = ()
     routes: tuple[RouteConfig, ...] = ()
+    network: NetworkConfig = Field(default_factory=NetworkConfig)

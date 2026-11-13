@@ -17,11 +17,14 @@ from aiohttp import (
     DummyCookieJar,
     TCPConnector,
 )
+from aiohttp_socks import ProxyConnectionError, ProxyConnector, ProxyError, ProxyTimeoutError
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from python_socks import ProxyType
 from yarl import URL
 
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.domain.matrix_errors import MatrixSessionError
+from relay_engine.domain.network import Socks5Proxy
 from relay_engine.infrastructure.matrix_api import AsyncClient, AsyncClientConfig
 from relay_engine.infrastructure.matrix_transport_policy import MatrixTransportPolicy
 
@@ -40,6 +43,7 @@ class MatrixTransportConfig:
     store_path: str | None = field(default=None, repr=False)
     sdk_config: AsyncClientConfig = field(default_factory=lambda: AsyncClientConfig(store=None),
                                          repr=False)
+    proxy: Socks5Proxy | None = field(default=None, repr=False)
 
 
 async def _single_attempt(request: ClientRequest, handler: ClientHandlerType) -> ClientResponse:
@@ -105,8 +109,18 @@ class GuardedMatrixClient(AsyncClient):
             connection = self.settings.connection
             url = URL(connection.homeserver.rstrip("/") + safe_path, encoded=True)
             if self.client_session is None:
+                proxy = self.settings.proxy
+                if proxy is None:
+                    connector = TCPConnector(ssl=self._tls, limit=1)
+                else:
+                    connector = ProxyConnector(
+                        host=proxy.host, port=proxy.port, proxy_type=ProxyType.SOCKS5,
+                        username=proxy.auth[0] if proxy.auth else None,
+                        password=proxy.auth[1] if proxy.auth else None,
+                        rdns=True, ssl=self._tls, limit=1,
+                    )
                 self.client_session = ClientSession(
-                    connector=TCPConnector(ssl=self._tls, limit=1),
+                    connector=connector,
                     timeout=request_timeout, trust_env=False, cookie_jar=DummyCookieJar(),
                 )
             try:
@@ -125,7 +139,7 @@ class GuardedMatrixClient(AsyncClient):
                 finally:
                     if not completed:
                         response.close()
-            except (ClientError, TimeoutError):
+            except (ClientError, ProxyConnectionError, ProxyTimeoutError, ProxyError, OSError):
                 raise MatrixSessionError("transient") from None
         finally:
             if not completed:

@@ -16,16 +16,19 @@ class TlsCertificate:
 
 
 @contextmanager
-def tls_certificate(*, prefix: str = "relay-tls-") -> Iterator[TlsCertificate]:
+def tls_certificate(
+    *, prefix: str = "relay-tls-", dns_names: tuple[str, ...] = (),
+) -> Iterator[TlsCertificate]:
     with TemporaryDirectory(prefix=prefix) as directory:
         certificate = Path(directory) / "certificate.pem"
         key = Path(directory) / "key.pem"
+        subject_alt_names = ",".join(("IP:127.0.0.1", *(f"DNS:{name}" for name in dns_names)))
         subprocess.run(
             [
                 "openssl", "req", "-x509", "-newkey", "ec",
                 "-pkeyopt", "ec_paramgen_curve:prime256v1", "-noenc", "-batch",
                 "-config", os.devnull, "-subj", "/CN=relay-test-loopback", "-days", "1",
-                "-addext", "subjectAltName=IP:127.0.0.1",
+                "-addext", f"subjectAltName={subject_alt_names}",
                 "-addext", "basicConstraints=critical,CA:TRUE",
                 "-addext", "keyUsage=critical,digitalSignature,keyCertSign",
                 "-addext", "extendedKeyUsage=serverAuth",

@@ -18,6 +18,10 @@ from relay_engine.infrastructure.config_schema import (
 )
 from relay_engine.infrastructure.delivery_config import validate_delivery_limits
 from relay_engine.infrastructure.matrix_config import require_matrix_secret_references
+from relay_engine.infrastructure.network_proxy import (
+    require_proxy_secret_references,
+    validate_proxy_bindings,
+)
 from relay_engine.infrastructure.plugin_schemas import (
     HttpOptions,
     WebSocketOptions,
@@ -59,7 +63,9 @@ def parse_configuration(
         config = RelayConfig.model_validate(raw)
     except ValidationError as error:
         raise _validation_error("config", error) from None
+    validate_proxy_bindings(config)
     resolver = SecretResolver(environment)
+    require_proxy_secret_references(config.network.proxy, resolver)
     config = _normalize_plugins(config, registry, resolver)
     _validate_references(config)
     validate_delivery_limits(config)

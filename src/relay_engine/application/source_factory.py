@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from relay_engine.contracts.plugins import SourcePluginCapabilities
 from relay_engine.contracts.secrets import SecretProvider
@@ -6,6 +6,7 @@ from relay_engine.contracts.source import PollingSource
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.http_execution import HttpExecutionSettings
 from relay_engine.domain.models import MAX_BATCH_EVENTS, MAX_EVENT_BYTES
+from relay_engine.domain.network import Socks5Proxy
 from relay_engine.infrastructure.plugin_schemas import HttpOptions
 from relay_engine.infrastructure.source_credentials import is_secret_header
 from relay_engine.sources.http_json_poll import HttpJsonPollSource
@@ -22,6 +23,7 @@ class HttpJsonPollFactory:
     api_version: int = 1
     distribution_version: str = "0.1.0"
     capabilities: SourcePluginCapabilities = SourcePluginCapabilities(frozenset({"text", "json"}))
+    proxy: Socks5Proxy | None = field(default=None, repr=False)
 
     def execution_settings(self, config: HttpOptions) -> HttpExecutionSettings:
         if (config.cursor_query_param is not None
@@ -43,6 +45,7 @@ class HttpJsonPollFactory:
             next_checkpoint_path=config.next_checkpoint_path, timeout_seconds=self.timeout_seconds,
             max_event_bytes=self.max_event_bytes, max_batch_events=self.max_batch_events,
             max_decoded_response_bytes=self.max_decoded_response_bytes,
+            proxy=self.proxy,
         )
 
     def create(self, config: HttpOptions) -> PollingSource:

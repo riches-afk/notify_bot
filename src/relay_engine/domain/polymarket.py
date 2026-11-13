@@ -1,5 +1,5 @@
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from math import isfinite
 
@@ -13,6 +13,7 @@ from relay_engine.domain.models import (
     SourceEvent,
     TextContent,
 )
+from relay_engine.domain.network import Socks5Proxy
 from relay_engine.domain.polling import SourceError
 
 
@@ -21,6 +22,7 @@ class PolymarketSettings:
     timeout_seconds: float = 15
     max_event_bytes: int = MAX_EVENT_BYTES
     max_decoded_response_bytes: int = 33_554_432
+    proxy: Socks5Proxy | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if not isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:

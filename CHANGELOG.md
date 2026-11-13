@@ -10,6 +10,20 @@
 
 #### Added
 
+- 新增顶层 `network.proxy` 全局 SOCKS5 配置，覆盖 HTTP JSON、Polymarket、WSS、Matrix 加密投递和联网运维；
+  支持无认证或成对环境变量认证，目标 DNS 由代理解析，保持 TLS、E2EE、限额、单次请求和物理 drain，失败不回退直连。
+  代理配置与秘密不进入历史 routing snapshot，未配置时保留原有行为，不需要 SQLite 迁移。
+  HTTP 采集通过公开 HTTPX/HTTPcore/PythonSocks API 桥接标准库 streams，处理合法 TCP 分片，
+  将协商 EOF、拒绝和认证失败映射为安全 `SourceError`；连接、协商、socket 接管与 TLS 共用 connect 预算，
+  不改变 `SourceRunner` / `PollingTasks`，未配置代理时仍使用默认 HTTPX transport。
+- 启用全局代理时，在网络、运行任务和 SQLite 之前拒绝 enabled Apprise、不支持的网络插件、supplied execution registry
+  与显式 `Runtime.session_factory`，避免未受控传输绕过策略；Matrix 离线 inspect/untrust 不增加代理凭证要求。
+  声明 `httpx>=0.28.1,<0.29`、公开桥接兼容边界 `httpcore==1.0.9`、`python-socks[asyncio]==3.2.1` 与 `aiohttp-socks==0.12.0`；
+  不依赖 HTTPX SOCKS extra 或 `socksio`，工具生成的锁文件原样保留全部既有记录；既有 Matrix 依赖不变，
+  未安装、卸载或升级运行环境包。
+- 新增有界 loopback SOCKS5/TLS 测试设施与全局代理回归用例：覆盖合法 TCP 分片、协商 EOF/拒绝/认证失败、单次尝试、
+  远端 DNS、禁止直连回退、TLS、握手超时、重复取消、清理错误传播和秘密脱敏；包含下一次显式轮询 tick 的恢复，
+  以及真实 CLI WSS 到 Matrix 的独立解密与 durable settlement 场景，不代表实网或跨平台验收。
 - 声明 `matrix-nio[e2e]==0.26.0` 与 `vodozemac==0.10.0` 加密依赖，并用 pip 更新 Python 3.14/Linux 锁文件；
   保留全部既有锁记录，不安装或升级运行环境依赖。依赖可用性不代表实网验收通过。
 - 新增 Matrix 环境引用配置、不可变连接/消息值和 encrypted-only session port，保持 `destination.url_env` wire format；
@@ -54,6 +68,11 @@
 
 #### Changed
 
+- `network.proxy.enabled` 默认 `false`，仅显式 `true` 才启用引擎全局 SOCKS5；旧的仅配置 `url` 的操作配置
+  须补上 `enabled: true` 才能继续使用代理。关闭时仍要求 `url` 并保留端点格式与认证引用配对校验，
+  但不检查代理环境名称存在性、不读取代理凭证值，也不施加代理专用的 Apprise、execution registry 与 `Runtime.session_factory` 限制。
+  关闭或未配置时保持原有网络行为，不新增对第三方 SDK 环境代理行为的保证；启用后的远端 DNS、TLS、E2EE、禁止直连回退，
+  以及离线 Matrix 运维、历史 snapshot 与 `route_config_hash` 契约不变，无需 SQLite 迁移。
 - 将 Matrix infrastructure 直接使用的 `aiohttp==3.14.5`、`peewee==3.19.0`、`yarl==1.25.1` 声明为固定依赖，
   使安装约束匹配受控 transport/store 的已验证 API 与版本边界；重新解析后的锁图不变，不安装或升级环境包。
 - Matrix room ID 校验同时接受安全的 `!opaque:server` 与 room version 12 的无域名 hash 格式，保持原值和单 path segment 编码；

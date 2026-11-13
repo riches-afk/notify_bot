@@ -1,6 +1,7 @@
 import re
 from collections.abc import Callable
 from contextlib import AsyncExitStack
+from sys import exception
 from typing import Final
 
 import httpx
@@ -10,9 +11,10 @@ from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.http_execution import HttpExecutionSettings
 from relay_engine.domain.models import JsonValue, SourceBatch
 from relay_engine.domain.polling import SourceError
-from relay_engine.sources.http_cleanup import drain
+from relay_engine.sources.http_cleanup import drain, drain_primary
 from relay_engine.sources.http_logging import owned_http_scope
 from relay_engine.sources.http_mapping import cursor_text, decode_page, map_page
+from relay_engine.sources.http_proxy import SocksProxyTransport
 
 _PATH: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 _CHUNK_BYTES: Final = 4096
@@ -24,6 +26,8 @@ class HttpJsonPollSource:
         client_factory: Callable[[], httpx.AsyncClient] | None = None,
     ) -> None:
         _preflight(settings)
+        if settings.proxy is not None and client_factory is not None:
+            raise SourceError("request")
         self._settings = settings
         self._secrets = secrets
         self._client_factory = client_factory
@@ -57,12 +61,16 @@ class HttpJsonPollSource:
                     body.extend(chunk)
                 return map_page(decode_page(bytes(body)), self._settings)
             except (
-                httpx.RequestError, httpx.InvalidURL, ConfigurationError, UnicodeError, ValueError,
+                httpx.RequestError, httpx.InvalidURL, ConfigurationError, UnicodeError,
+                ValueError, TimeoutError,
             ):
                 raise SourceError("request") from None
             finally:
+                primary = exception()
                 try:
-                    await drain(resources.aclose())
+                    await drain_primary(
+                        resources.aclose(), None if isinstance(primary, SourceError) else primary,
+                    )
                 except httpx.RequestError:
                     raise SourceError("request") from None
 
@@ -76,6 +84,8 @@ class HttpJsonPollSource:
         return httpx.AsyncClient(
             verify=True, trust_env=False, follow_redirects=False, timeout=self._timeout(),
             limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
+            transport=(None if self._settings.proxy is None
+                       else SocksProxyTransport(self._settings.proxy)),
         )
 
     async def aclose(self) -> None:

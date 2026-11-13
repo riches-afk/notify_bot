@@ -7,6 +7,7 @@ from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.matrix import MatrixConnection, MatrixMessage, MatrixReceipt
 from relay_engine.domain.matrix_errors import MatrixSessionError
 from relay_engine.domain.matrix_options import MatrixOptions
+from relay_engine.domain.network import Socks5Proxy
 from relay_engine.infrastructure.matrix_api import AsyncClientConfig
 from relay_engine.infrastructure.matrix_lifecycle import MatrixResources, drain_matrix_task
 from relay_engine.infrastructure.matrix_logging import matrix_logging_scope
@@ -27,10 +28,12 @@ class NioMatrixSession:
     def __init__(
         self, options: MatrixOptions, connection: MatrixConnection, *,
         ssl_context: ssl.SSLContext | None = None,
+        proxy: Socks5Proxy | None = None,
     ) -> None:
         self._options = options
         self._connection = connection
         self._ssl_context = ssl_context
+        self._proxy = proxy
         self._active: asyncio.Task[MatrixReceipt] | None = None
         self._closed = False
         self._closing: asyncio.Task[None] | None = None
@@ -79,6 +82,7 @@ class NioMatrixSession:
                         pickle_key=self._connection.pickle_key, encryption_enabled=True,
                         store_sync_tokens=True,
                     ),
+                    proxy=self._proxy,
                 ), policy)
                 resources.client = client
                 client.restore_login(self._connection.user_id, self._connection.device_id,

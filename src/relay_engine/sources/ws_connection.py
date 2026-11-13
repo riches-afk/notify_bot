@@ -4,24 +4,59 @@ import logging
 import re
 import ssl
 import sys
-from urllib.parse import urlsplit
+from typing import TypedDict
+from urllib.parse import quote, urljoin, urlsplit
 
 from websockets.asyncio.client import ClientConnection, connect
+from websockets.datastructures import HeadersLike
 from websockets.exceptions import (
     ConnectionClosed,
     ConnectionClosedError,
     InvalidHandshake,
+    InvalidProxy,
+    InvalidStatus,
     InvalidURI,
+    ProxyError,
 )
 from websockets.headers import validate_subprotocols
+from websockets.http11 import USER_AGENT
 from websockets.typing import Subprotocol
 from websockets.uri import parse_uri
 
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.domain.errors import ConfigurationError
+from relay_engine.domain.network import Socks5Proxy
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.websocket_execution import WebSocketExecutionSettings
 from relay_engine.sources.json_mapping import decode_page
+
+
+class _DirectEndpoint(TypedDict, total=False):
+    host: str
+    port: int
+
+
+def _socks5h_url(proxy: Socks5Proxy) -> str:
+    host = f"[{proxy.host}]" if ":" in proxy.host else proxy.host
+    auth = ""
+    if proxy.auth is not None:
+        username, password = proxy.auth
+        auth = f"{quote(username, safe='')}:{quote(password, safe='')}@"
+    return f"socks5h://{auth}{host}:{proxy.port}"
+
+
+def _check_redirect(original_url: str, location: str) -> None:
+    try:
+        original = parse_uri(original_url)
+        destination = urljoin(original_url, location)
+        redirect = parse_uri(destination)
+        if (redirect.user_info is not None or urlsplit(destination).port == 0
+                or "${" in location or any(character.isspace() for character in location)
+                or (redirect.secure, redirect.host, redirect.port)
+                != (original.secure, original.host, original.port)):
+            raise SourceError("response") from None
+    except (InvalidURI, ValueError):
+        raise SourceError("response") from None
 
 
 def preflight(settings: WebSocketExecutionSettings, context: ssl.SSLContext | None) -> str | None:
@@ -95,20 +130,39 @@ class WsConnection:
                 super().connection_made(transport)
                 transports.append((self, transport))
 
+            async def handshake(
+                self, additional_headers: HeadersLike | None = None,
+                user_agent_header: str | None = USER_AGENT,
+            ) -> None:
+                try:
+                    await super().handshake(additional_headers, user_agent_header)
+                except InvalidStatus as failure:
+                    if (failure.response.status_code in (300, 301, 302, 303, 307, 308)
+                            and "Location" in failure.response.headers):
+                        locations = failure.response.headers.get_all("Location")
+                        if len(locations) != 1:
+                            raise SourceError("response") from None
+                        _check_redirect(settings.url, locations[0])
+                    raise
+
         try:
             uri = parse_uri(settings.url)
+            endpoint: _DirectEndpoint = {}
+            if settings.proxy is None:
+                endpoint = {"host": uri.host, "port": uri.port}
             self.connection = await connect(
                 settings.url, ssl=self._context if self._context is not None else True,
-                host=uri.host, port=uri.port, proxy=None, additional_headers=headers,
+                proxy=None if settings.proxy is None else _socks5h_url(settings.proxy),
+                additional_headers=headers,
                 subprotocols=(tuple(Subprotocol(value) for value in settings.subprotocols)
                               if settings.subprotocols else None),
                 compression=None, open_timeout=settings.connect_timeout_seconds,
                 ping_interval=settings.heartbeat_seconds, ping_timeout=settings.heartbeat_seconds,
                 close_timeout=settings.close_timeout_seconds, max_queue=1,
                 max_size=settings.max_message_bytes, write_limit=32768,
-                logger=logger, create_connection=OwnedConnection,
+                logger=logger, create_connection=OwnedConnection, **endpoint,
             )
-        except (OSError, TimeoutError):
+        except (OSError, TimeoutError, ProxyError, InvalidProxy):
             raise SourceError("request") from None
         except (InvalidHandshake, InvalidURI, ValueError):
             raise SourceError("response") from None

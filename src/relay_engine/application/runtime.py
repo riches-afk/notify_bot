@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from relay_engine.application.config_check import check_configuration
+from relay_engine.application.network_runtime import preflight_network
 from relay_engine.application.polling_tasks import collect
 from relay_engine.application.runtime_support import RuntimeSettings, streaming_session
 from relay_engine.application.runtime_support import SessionFactory as SessionFactory
 from relay_engine.application.runtime_tasks import RuntimeTasks
-from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 
 if TYPE_CHECKING:
     from relay_engine.application.runtime_services import RuntimeServices
@@ -23,6 +24,7 @@ class Runtime:
     ) -> None:
         self._config_path = config_path
         self._factory = streaming_session if session_factory is None else session_factory
+        self._supplied_factory = session_factory is not None
         self._stopped = asyncio.Event()
         self._stop_requested = False
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -70,12 +72,19 @@ class Runtime:
         parsed = check_configuration(self._config_path)
         if self._stop_requested:
             return
-        from relay_engine.application.runtime_services import RuntimeServices
-        from relay_engine.infrastructure.runtime_sidecar import open_runtime_owner
         from relay_engine.infrastructure.secrets import SecretResolver
-        from relay_engine.infrastructure.sqlite_connection import SqliteSettings
 
         config = parsed.config
+        secrets = SecretResolver(os.environ)
+        proxy = preflight_network(config, secrets=secrets)
+        if proxy is not None and self._supplied_factory:
+            raise ConfigurationError(
+                "network.proxy", "supplied session factory cannot enforce global proxy",
+            )
+        from relay_engine.application.runtime_services import RuntimeServices
+        from relay_engine.infrastructure.runtime_sidecar import open_runtime_owner
+        from relay_engine.infrastructure.sqlite_connection import SqliteSettings
+
         settings = SqliteSettings(
             Path(config.storage.sqlite_path), busy_timeout_ms=config.storage.busy_timeout_ms,
             max_event_bytes=config.engine.max_event_bytes,
@@ -90,7 +99,7 @@ class Runtime:
                     parsed, settings, publisher=publisher, tasks=self._tasks,
                     stopped=self._stopped, timing=self._settings,
                 )
-                await self._services.run(self._factory, SecretResolver(os.environ))
+                await self._services.run(self._factory, secrets)
             completed = True
         finally:
             self._tasks.capture(completed)

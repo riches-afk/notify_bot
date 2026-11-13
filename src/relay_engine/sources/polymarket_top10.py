@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from contextlib import AsyncExitStack
+from sys import exception
 from typing import Final
 
 import httpx
@@ -13,8 +14,9 @@ from relay_engine.domain.polymarket import (
     PolymarketSettings,
     observation_batch,
 )
-from relay_engine.sources.http_cleanup import drain
+from relay_engine.sources.http_cleanup import drain, drain_primary
 from relay_engine.sources.http_logging import owned_http_scope
+from relay_engine.sources.http_proxy import SocksProxyTransport
 from relay_engine.sources.json_mapping import decode_page
 
 _ENDPOINT: Final = "https://gamma-api.polymarket.com/events"
@@ -29,6 +31,8 @@ class PolymarketTop10Source:
         self, settings: PolymarketSettings, *, endpoint: str = _ENDPOINT,
         client_factory: Callable[[], httpx.AsyncClient] | None = None,
     ) -> None:
+        if settings.proxy is not None and client_factory is not None:
+            raise SourceError("request")
         try:
             url = httpx.URL(endpoint)
         except httpx.InvalidURL:
@@ -72,11 +76,14 @@ class PolymarketTop10Source:
                 except ValidationError:
                     raise SourceError("mapping") from None
                 return observation_batch(page, baseline, self._settings.max_event_bytes)
-            except (httpx.RequestError, httpx.InvalidURL):
+            except (httpx.RequestError, httpx.InvalidURL, TimeoutError):
                 raise SourceError("request") from None
             finally:
+                primary = exception()
                 try:
-                    await drain(resources.aclose())
+                    await drain_primary(
+                        resources.aclose(), None if isinstance(primary, SourceError) else primary,
+                    )
                 except httpx.RequestError:
                     raise SourceError("request") from None
 
@@ -87,6 +94,8 @@ class PolymarketTop10Source:
             verify=True, trust_env=False, follow_redirects=False,
             timeout=self._settings.timeout_seconds,
             limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
+            transport=(None if self._settings.proxy is None
+                       else SocksProxyTransport(self._settings.proxy)),
         )
 
     async def aclose(self) -> None:

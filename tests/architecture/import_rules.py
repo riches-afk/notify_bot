@@ -31,10 +31,13 @@ CLI_MODULE_LAYERS = {
 STORAGE_AND_SCHEDULING = frozenset({"sqlite3", "aiosqlite", "sqlalchemy", "apscheduler", "peewee"})
 EXTERNAL_IO = STORAGE_AND_SCHEDULING | {
     "aiohttp",
+    "aiohttp_socks",
     "apprise",
     "ftplib",
     "http",
+    "httpcore",
     "httpx",
+    "python_socks",
     "requests",
     "smtplib",
     "socket",
