@@ -9,6 +9,11 @@
 [设计决策](decisions/polymarket-matrix-e2ee.md)，通用启停与 inbox 运维见
 [运行手册](operating-runbook.md)。
 
+需要代理时，在操作 YAML 顶层显式设置 `network.proxy.enabled: true`，默认关闭，详见[全局 SOCKS5 指南](network-proxy.md)。
+启用后，Matrix 发送与 `matrix provision/devices/trust` 使用同一代理；`matrix inspect/untrust`
+保持离线且不要求代理凭证值，原有 Matrix 身份要求不变。代理失败不回退直连，E2EE 与设备 pins 不变。
+启用全局代理时，仍启用的 Apprise 或其他不支持该策略的网络绑定会在 SQLite 与运行任务之前拒绝启动。
+
 ## 1. 先确认范围与存储
 
 - 实际验证范围为 Python `3.14.7/Linux` 与合成 loopback 上的真实加密组件；

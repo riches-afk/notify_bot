@@ -9,6 +9,15 @@ engine:
   max_batch_events: 100
   log_level: INFO
 
+# Optional global SOCKS5 proxy, disabled by default. See docs/network-proxy.md.
+# Omit both credential references for a proxy without authentication.
+# network:
+#   proxy:
+#     enabled: true
+#     url: socks5://127.0.0.1:1080
+#     username_env: RELAY_PROXY_USERNAME
+#     password_env: RELAY_PROXY_PASSWORD
+
 storage:
   sqlite_path: ./data/relay.db
   busy_timeout_ms: 5000

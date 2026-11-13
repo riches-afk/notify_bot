@@ -128,7 +128,10 @@ unknown、新增、changed、ignored、blacklisted、deleted 或不完整证据�
 安全的传统 `!opaque:server` 与 v12 `!` 加 43 位 Base64url room IDs 均受支持，
 alias、URL、控制字符与路径注入被拒绝；不查询或管理 room version。
 
-受控 transport 保持 TLS verification，关闭 redirects、proxy 与 SDK/HTTP 隐藏 retry。
+受控 transport 保持 TLS verification，关闭 redirects、隐式环境代理与 SDK/HTTP 隐藏 retry。
+全局 SOCKS5 默认关闭，仅通过顶层 `network.proxy.enabled: true` 显式启用；启用后目标 DNS 统一远端解析，失败不回退直连；
+配置、Apprise 限制与兼容边界见[代理指南](../network-proxy.md)。该设置不进入历史 routing snapshots 或 hash，
+不改变 Matrix E2EE、设备 pins 与出口请求限制。
 不允许明文 room mutation 或越权 key-sharing。device/one-time keys 在网络 upload 前持久化。
 `timeout_seconds` 默认 `30`，`max_concurrency` 只能为 `1`，lease 必须严格满足
 `delivery_lease_seconds > timeout_seconds + 5`，默认 lease `120`。

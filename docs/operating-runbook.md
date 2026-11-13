@@ -60,6 +60,13 @@ Keep the meaning of each reference stable: credential rotation for the same dest
 is different from repointing the same target/reference at a different recipient.
 不要把真实 URL、token 或授权值写入 YAML 路由字面量、终端记录或工单。
 
+顶层 `network.proxy.enabled` 默认 `false`，仅显式设为 `true` 才启用全局 SOCKS5，配置与限制见[代理指南](network-proxy.md)。
+省略或关闭时保持原有行为；旧配置要继续使用代理，须补上 `enabled: true`。
+仅启用时，仍启用的 Apprise 或其他不支持该策略的网络绑定会在打开 SQLite、
+创建运行任务之前拒绝启动。代理失败不回退直连，不读取环境代理，也不改变 TLS、retry 或 drain。
+`config check` 仅在启用代理时检查其环境名称存在性，不验证代理连通性；实际运行才解析所需代理凭证值。
+代理仅影响运行时传输，不进入历史 routing snapshots 或 `route_config_hash`。
+
 ```bash
 PYTHONPATH=src python3 -m relay_engine config check -c PATH
 ```

@@ -17,6 +17,9 @@
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
 - 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备双指纹信任；不会降级为 Apprise 或明文，
   也不改变旧 Telegram、飞书的非 E2EE 行为。
+- 全局 SOCKS5 默认关闭，仅显式设置 `network.proxy.enabled: true` 才启用；
+  启用后，支持的网络传输统一使用代理与远端目标 DNS，失败不回退直连。
+  启用代理时，若仍启用 Apprise 则拒绝启动；配置与兼容边界见[代理指南](docs/network-proxy.md)。
 - 使用 SQLite 持久化已接收事件、发送状态和尝试历史，支持重启后继续处理待办工作。
 - 按目标独立重试，支持死信队列（DLQ）检查与受控重投。
 - 提供前台运行、状态与队列查看、在线备份、积压控制和历史数据保留策略。
@@ -130,6 +133,7 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 ## 文档入口
 
 - [运行手册](docs/operating-runbook.md)：配置准备、监控、DLQ、备份恢复与启停。
+- [全局 SOCKS5 代理](docs/network-proxy.md)：可选认证、统一传输、Apprise 限制与拒绝绕过的边界。
 - [配置示例](configs/relay.example.yaml)与[环境变量名称示例](.env.example)：了解配置形态与凭证引用。
 - [Polymarket → Matrix 示例](configs/polymarket-matrix.example.yaml)、[专用运行手册](docs/matrix-e2ee-runbook.md)
   与[设计决策](docs/decisions/polymarket-matrix-e2ee.md)：小时榜单、强制 E2EE、信任和恢复限制。
