@@ -155,10 +155,25 @@ Use a trusted local filesystem with working WAL locks.
 
 ### Structured Logs And Privacy
 
-Use scoped stderr JSON logs at `engine.log_level`, with fixed safe codes, bounded fields and IDs such as
-`event_id`, `delivery_id` and `target_id`. IDs are log fields, not metric labels.
+Use scoped stderr JSON logs at `engine.log_level`. Optional `engine.log_file` (string or
+`null`, default `null`) tees the identical records to an engine-owned file at the same
+threshold, preserving stderr and caller ownership of injected streams. Use fixed safe codes,
+bounded fields and IDs such as `event_id`, `delivery_id` and `target_id`.
+IDs are log fields, not metric labels.
 Exclude payloads, URLs, raw exception text, credentials, authorization values and secrets
 from owned logs, sidecar and cold command output. Expected failures use safe categories.
+
+The optional file is UTF-8 JSONL, append-only without truncation, with new-file mode `0600`
+and existing permissions retained. Paths resolve from cwd and require an existing parent.
+Reject blank/NUL paths at configuration parsing and nonregular/symlink/hardlinked endpoints
+at open. Protect the active DB, WAL/SHM/journal and runtime owner directory by resolved path
+and file identity. No rotation, size cap or live path replacement is supported.
+Open only in Runtime, after acquiring ownership and before pipeline admission; open failure
+is a fixed safe configuration error. Configuration checks, cold operations and explicit
+storage/acquisition openers have no log-file side effects. All file I/O uses the existing
+serialized executor, physically draining open/write/flush/close through repeated cancellation
+before owner release. Known sink failures increment best-effort counts without recursive logs;
+close only engine-owned files. Root/SDK logging configuration and routing snapshots are unchanged.
 
 Every `60s`, the Runtime emits `27` fixed process-observed aggregate counts, separately
 from SQL gauges and logging-failure counts. These cover acknowledged repository calls

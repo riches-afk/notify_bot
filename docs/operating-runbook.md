@@ -155,6 +155,25 @@ Runtime emits `27` fixed process-observed aggregate counts every `60s` as INFO s
 `engine.log_level` may suppress them; restart resets them. SQL gauges aren't all-time totals.
 诊断缓冲可丢日志而不丢持久化工作。没有 metrics HTTP port，也不伪造 unavailable latency/totals。
 
+Runtime always retains stderr JSON output. Optional `engine.log_file` (string or `null`,
+default `null`) adds a file receiving the **same JSON records at the same `engine.log_level`**;
+it does not replace stderr. Relative paths use the process working directory, not the YAML
+directory. Prepare an existing parent directory; Runtime does not create log directories.
+Files use UTF-8 JSONL in append mode, without truncation; new files have mode `0600`.
+Existing file permissions are retained. Blank/NUL paths, symlink/hardlink/nonregular endpoints,
+and the selected DB, WAL/SHM/journal or runtime owner directory are rejected.
+
+The file opens only during Runtime startup, after ownership acquisition and before pipeline
+admission. An open failure exits `1` with `invalid runtime configuration`, without exposing
+the path or OS error. `config check` validates the path's syntax only, not writability;
+it and cold `status`, `health`, `queue` and DLQ reads never open or create the log file.
+Explicit acquisition/storage openers do not acquire a log sink. File open/write/flush/close
+run off the event loop and physically drain through repeated cancellation before owner release.
+Runtime counts known write/flush/close failures best-effort without recursively logging them.
+Only engine-opened files are closed; stderr and injected streams remain caller-owned.
+There is no built-in rotation or size cap: monitor disk usage, stop/drain before replacing
+the log, and restart to reopen it. Live path swaps are unsupported; root/SDK loggers are unchanged.
+
 ## 5. 排错顺序与隐私
 
 先记录时间、退出码、安全 error category 与 event/delivery/target IDs，再决定是否停机。

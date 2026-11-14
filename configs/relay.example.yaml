@@ -5,6 +5,7 @@ engine:
   max_event_bytes: 262144
   max_batch_events: 100
   log_level: INFO
+  # log_file: ./logs/relay.jsonl
 
 storage:
   sqlite_path: ./data/relay.db
