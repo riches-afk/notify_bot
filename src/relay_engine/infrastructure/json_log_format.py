@@ -46,6 +46,8 @@ class _Fields(TypedDict):
     affected: NotRequired[int]
     offered: NotRequired[int | None]
     duplicates: NotRequired[int | None]
+    backlog: NotRequired[int]
+    delay_seconds: NotRequired[float]
     phase: NotRequired[RuntimePhase]
     counts: NotRequired[dict[str, int]]
 
@@ -79,6 +81,8 @@ def report_line(report: Report, timestamp: str) -> tuple[int, str]:
             fields = _fields(timestamp, "polling")
             fields["source_id"], fields["code"] = report.source_id, report.code
             fields["error_code"] = report.reason
+            if report.backlog is not None:
+                fields["backlog"] = report.backlog
             match report.code:
                 case "poll_ok" | "backlog_resumed":
                     level = logging.INFO
@@ -91,6 +95,10 @@ def report_line(report: Report, timestamp: str) -> tuple[int, str]:
             fields = _fields(timestamp, "streaming")
             fields["source_id"], fields["code"] = report.source_id, report.code
             fields["error_code"] = report.reason
+            if report.backlog is not None:
+                fields["backlog"] = report.backlog
+            if report.delay_seconds is not None:
+                fields["delay_seconds"] = report.delay_seconds
             match report.code:
                 case "stream_ok" | "backlog_resumed":
                     level = logging.INFO

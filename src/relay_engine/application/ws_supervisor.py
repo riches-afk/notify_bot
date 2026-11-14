@@ -1,10 +1,13 @@
 import asyncio
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from typing import Literal, assert_never
 
+from relay_engine.application.acquisition_diagnostics import AcquisitionDiagnostics
 from relay_engine.application.polling_tasks import collect
 from relay_engine.application.source_runner import _cancellable
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.polling import PollingRepository
 from relay_engine.contracts.source import StreamingSource
 from relay_engine.contracts.streaming import ClosableSourceIterator, StreamReport, StreamReporter
@@ -23,6 +26,8 @@ class WebSocketSupervisor:
         pressure_interval_seconds: float = 1, on_committed: Callable[[], None],
         reporter: StreamReporter, jitter: Callable[[], float],
         wait: Callable[[float, asyncio.Event], Awaitable[None]] | None = None,
+        diagnostics: DiagnosticObserver | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._source = source
         self._repository = repository
@@ -34,6 +39,7 @@ class WebSocketSupervisor:
         self._reporter = reporter
         self._jitter = jitter
         self._wait = wait
+        self._diagnostics = AcquisitionDiagnostics(diagnostics, binding.source_id, monotonic)
         self._stopped = asyncio.Event()
         self._invoked = False
         self._advance: asyncio.Task[SourceBatch] | None = None
@@ -71,6 +77,7 @@ class WebSocketSupervisor:
             self._reporter.emit(StreamReport(
                 self._binding.source_id, "reconnect_scheduled", delay_seconds=delay,
             ))
+            self._diagnostics.reconnect()
             await self._delay(delay)
 
     def stop(self) -> None:
@@ -105,12 +112,14 @@ class WebSocketSupervisor:
             level = "backlog_soft"
         if level is not None:
             if level != self._pressure:
+                self._diagnostics.backpressure(backlog, paused=True)
                 self._reporter.emit(StreamReport(self._binding.source_id, level, backlog=backlog))
                 if self._pressure is None:
                     self._gap("backpressure")
             self._pressure = level
             return True
         if self._pressure is not None:
+            self._diagnostics.backpressure(backlog, paused=False)
             self._reporter.emit(StreamReport(
                 self._binding.source_id, "backlog_resumed", backlog=backlog,
             ))
@@ -121,9 +130,11 @@ class WebSocketSupervisor:
         checkpoint = await _cancellable(self._repository.get_checkpoint(self._binding.source_id))
         if self._stopped.is_set():
             return None
+        self._diagnostics.connection("started")
         try:
             iterator = self._source.stream(checkpoint)
         except SourceError as error:
+            self._diagnostics.connection("failed", error.code)
             return StreamReport(self._binding.source_id, "stream_failed", error.code)
         if not isinstance(iterator, ClosableSourceIterator):
             raise ConfigurationError(
@@ -180,7 +191,10 @@ class WebSocketSupervisor:
             if await self._pressured():
                 return None
             try:
-                batch = await self._next(iterator)
+                with self._diagnostics.acquiring("frame") as observation:
+                    batch = await self._next(iterator)
+                    if observation is not None:
+                        observation.result = batch
             except StopAsyncIteration:
                 return StreamReport(self._binding.source_id, "stream_ended")
             except SourceError as error:
@@ -196,7 +210,10 @@ class WebSocketSupervisor:
                 self._binding.config_hash, self._binding.dedup_policy,
             )
             try:
-                await _cancellable(self._repository.commit_batch(commit))
+                with self._diagnostics.committing(commit) as committed:
+                    inserted = await _cancellable(self._repository.commit_batch(commit))
+                    if committed is not None:
+                        committed.result = inserted
             except ValueConstraintError:
                 return StreamReport(self._binding.source_id, "stream_failed", "mapping")
             self._base = 1.0

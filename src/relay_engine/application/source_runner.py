@@ -1,6 +1,9 @@
 import asyncio
+import time
 from collections.abc import Callable, Coroutine
 
+from relay_engine.application.acquisition_diagnostics import AcquisitionDiagnostics
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.polling import PollingReport, PollingReporter, PollingRepository
 from relay_engine.contracts.source import PollingSource
 from relay_engine.domain.errors import ValueConstraintError
@@ -30,6 +33,8 @@ class SourceRunner:
         self, source: PollingSource, repository: PollingRepository[DedupPolicy],
         binding: PollBinding, *, backlog_soft_limit: int, backlog_hard_limit: int,
         on_committed: Callable[[], None], reporter: PollingReporter,
+        diagnostics: DiagnosticObserver | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._source = source
         self._repository = repository
@@ -38,6 +43,7 @@ class SourceRunner:
         self._backlog_hard_limit = backlog_hard_limit
         self._on_committed = on_committed
         self._reporter = reporter
+        self._diagnostics = AcquisitionDiagnostics(diagnostics, binding.source_id, monotonic)
         self._active = False
         self._stopped = False
         self._paused = False
@@ -59,20 +65,26 @@ class SourceRunner:
         backlog = await _cancellable(self._repository.count_backlog())
         if backlog >= self._backlog_hard_limit:
             self._paused = True
+            self._diagnostics.backpressure(backlog, paused=True)
             self._reporter.emit(PollingReport(source_id, "backlog_hard", backlog=backlog))
             return
         if backlog >= self._backlog_soft_limit:
             self._paused = True
+            self._diagnostics.backpressure(backlog, paused=True)
             self._reporter.emit(PollingReport(source_id, "backlog_soft", backlog=backlog))
             return
         if self._paused:
             self._paused = False
+            self._diagnostics.backpressure(backlog, paused=False)
             self._reporter.emit(PollingReport(source_id, "backlog_resumed", backlog=backlog))
         checkpoint = await _cancellable(self._repository.get_checkpoint(source_id))
         deadline = asyncio.timeout(self._binding.timeout_seconds)
         try:
-            async with deadline:
-                batch = await _cancellable(self._source.fetch(checkpoint))
+            with self._diagnostics.acquiring("fetch", deadline=deadline) as observation:
+                async with deadline:
+                    batch = await _cancellable(self._source.fetch(checkpoint))
+                if observation is not None:
+                    observation.result = batch
         except TimeoutError:
             if not deadline.expired():
                 raise
@@ -85,7 +97,10 @@ class SourceRunner:
             source_id, batch, self._binding.config_hash, self._binding.dedup_policy,
         )
         try:
-            await _cancellable(self._repository.commit_batch(commit))
+            with self._diagnostics.committing(commit) as committed:
+                inserted = await _cancellable(self._repository.commit_batch(commit))
+                if committed is not None:
+                    committed.result = inserted
         except ValueConstraintError:
             self._reporter.emit(PollingReport(source_id, "poll_failed", reason="mapping"))
             return

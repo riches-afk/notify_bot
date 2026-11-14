@@ -32,6 +32,11 @@
   A separate diagnostic-drop metric complements existing outcome and logging-failure counts;
   supplied session factories retain their existing keyword contract.
 
+- Optional acquisition observers trace HTTP fetches, stream advances, backpressure, reconnect
+  attempts and admission/commit counts without exposing upstream IDs, payloads or checkpoints.
+  Normal commit returns alone produce inserted/duplicate observations; cancellation retains
+  uncertainty. Existing source reports now include available backlog and reconnect-delay values.
+
 ### 2026-11-13
 
 #### Added
