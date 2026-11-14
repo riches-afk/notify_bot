@@ -15,6 +15,10 @@
   effective-owner-only directories/files, a stable exclusive sibling lock and durable atomic
   replacement outside the crypto directory; corrupt state and identity rebinding fail closed.
   Existing-only runtime readers reject unfinished onboarding without creating files.
+- Matrix onboarding target selection derives the enabled `matrix_e2ee` client from an explicit
+  target or the unique available target, with an injected choice for multiple candidates.
+  Selection rejects ambiguous IDs and invalid bindings without resolving secrets, discovering
+  plugins, loading the SDK or opening storage; existing Matrix operator selection is unchanged.
 - Optional runtime `engine.log_file` adds UTF-8 append-only JSONL output alongside existing
   stderr, sharing `engine.log_level` and identical safe records. Default/null preserves the
   previous engine serialization; routing snapshot bytes/hashes and SQLite formats are unchanged.
