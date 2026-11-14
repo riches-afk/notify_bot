@@ -37,6 +37,12 @@
   Normal commit returns alone produce inserted/duplicate observations; cancellation retains
   uncertainty. Existing source reports now include available backlog and reconnect-delay values.
 
+- Routing workers and the explicit routing opener accept an optional diagnostic observer.
+  DEBUG records explain historical snapshot validation, bounded processor/route decisions,
+  whole-evaluation timing, requested fan-out and normal storage-call acknowledgements.
+  Omitted trace counts never mean skipped execution; cancelled persistence emits no ACK,
+  and disabled diagnostics retain legacy dispatch without trace metadata or diagnostic clocks.
+
 ### 2026-11-13
 
 #### Added

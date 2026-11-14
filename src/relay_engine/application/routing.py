@@ -6,6 +6,7 @@ from typing import Final
 from relay_engine.application.processor_registry import processor_registry
 from relay_engine.application.routing_compiler import RoutingCompiler
 from relay_engine.application.routing_worker import RoutingWorker, _now_ms
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.repository import InboxRepository
 from relay_engine.domain.inbox import DedupPolicy
 from relay_engine.domain.routing_retry import RoutingRetryPolicy
@@ -26,7 +27,7 @@ class RoutingSession:
 async def open_routing(
     settings: SqliteSettings, *, retry_policy: RoutingRetryPolicy = _DEFAULT_RETRY_POLICY,
     registry: Registry | None = None, clock: Callable[[], int] = _now_ms,
-    jitter: Callable[[], float] = _jitter,
+    jitter: Callable[[], float] = _jitter, diagnostics: DiagnosticObserver | None = None,
 ) -> AsyncIterator[RoutingSession]:
     """Own storage without starting tasks; explicitly await run_once or run on the worker.
 
@@ -38,7 +39,9 @@ async def open_routing(
     async with open_routing_inbox(
         settings, retry_policy=retry_policy, clock=clock, jitter=jitter,
     ) as repository:
-        worker = RoutingWorker(repository, RoutingCompiler(selected_registry), clock=clock)
+        worker = RoutingWorker(
+            repository, RoutingCompiler(selected_registry), clock=clock, diagnostics=diagnostics,
+        )
         try:
             yield RoutingSession(repository, worker)
         finally:

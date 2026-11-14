@@ -1,11 +1,17 @@
 import asyncio
 from collections.abc import Awaitable, Callable
-from time import time_ns
+from time import monotonic, time_ns
+from typing import assert_never
 
+from relay_engine.application.diagnostics import NullDiagnostics
 from relay_engine.application.routing_compiler import RoutingCompiler
+from relay_engine.application.routing_diagnostics import RoutingDiagnostics
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.repository import InboxRepository
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.inbox import DedupPolicy
+from relay_engine.domain.processing_evaluation import RoutingFailed, RoutingReturned
+from relay_engine.domain.processing_trace import MAX_TRACE_DECISIONS
 from relay_engine.domain.routing_errors import RoutingError, RoutingFailure
 from relay_engine.processing.router import PureRouter
 
@@ -25,11 +31,14 @@ async def _wait_for_scan(wake: asyncio.Event) -> None:
 class RoutingWorker:
     def __init__(
         self, repository: InboxRepository[DedupPolicy], compiler: RoutingCompiler,
-        *, clock: Callable[[], int] = _now_ms,
+        *, clock: Callable[[], int] = _now_ms, diagnostics: DiagnosticObserver | None = None,
+        monotonic: Callable[[], float] = monotonic,
     ) -> None:
         self._repository = repository
         self._compiler = compiler
         self._clock = clock
+        self._diagnostics = NullDiagnostics() if diagnostics is None else diagnostics
+        self._monotonic = monotonic
         self._router = PureRouter()
         self._lock = asyncio.Lock()
         self._wake = asyncio.Event()
@@ -49,17 +58,46 @@ class RoutingWorker:
                     break
                 examined += 1
                 snapshot = await self._repository.read_snapshot_for_routing(event.route_config_hash)
+                diagnostic = (RoutingDiagnostics(self._diagnostics, event)
+                              if self._diagnostics.enabled else None)
                 try:
                     if snapshot is None:
                         raise RoutingError("snapshot_missing")
                     compiled = self._compiler.compile(snapshot)
-                    intents = await self._router.route(event, compiled)
                 except RoutingError as error:
+                    if diagnostic is not None:
+                        diagnostic.snapshot("failed")
                     failure = RoutingFailure(error.code)
                 else:
-                    await self._repository.complete_routing(event.id, intents)
-                    continue
+                    if diagnostic is not None:
+                        diagnostic.snapshot("succeeded")
+                    try:
+                        if diagnostic is None:
+                            intents = await self._router.route(event, compiled)
+                        else:
+                            started = self._monotonic()
+                            result = await self._router.evaluate(
+                                event, compiled, trace_limit=MAX_TRACE_DECISIONS,
+                            )
+                            duration_ms = int((self._monotonic() - started) * 1000)
+                            diagnostic.evaluated(result, duration_ms)
+                            match result:
+                                case RoutingReturned(intents=intents):
+                                    pass
+                                case RoutingFailed(error=evaluation_error):
+                                    raise evaluation_error
+                                case unreachable:
+                                    assert_never(unreachable)
+                    except RoutingError as error:
+                        failure = RoutingFailure(error.code)
+                    else:
+                        await self._repository.complete_routing(event.id, intents)
+                        if diagnostic is not None:
+                            diagnostic.acknowledged(len(intents))
+                        continue
                 await self._repository.fail_routing(event.id, failure)
+                if diagnostic is not None:
+                    diagnostic.acknowledged()
             return examined
 
     async def run(
