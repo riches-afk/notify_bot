@@ -2,6 +2,7 @@ import asyncio
 from contextlib import AsyncExitStack
 from typing import TYPE_CHECKING
 
+from relay_engine.application.diagnostics import BufferedDiagnostics, NullDiagnostics
 from relay_engine.application.observability import InMemoryTelemetry
 from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.runtime_maintenance import maintain
@@ -10,6 +11,7 @@ from relay_engine.application.runtime_support import RuntimeSettings, SessionFac
 from relay_engine.application.runtime_tasks import RuntimeTasks
 from relay_engine.contracts.observability import RuntimePublisher
 from relay_engine.contracts.secrets import SecretProvider
+from relay_engine.domain.diagnostics import LifecycleDetail
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.runtime_status import FileIdentity, RuntimePhase
 from relay_engine.infrastructure.config import ParsedConfiguration
@@ -32,17 +34,23 @@ class RuntimeServices:
         self.tasks = tasks
         self.stopped = stopped
         self.timing = timing
+        self.diagnostics = (
+            BufferedDiagnostics(publisher.run_id, clock=timing.clock)
+            if parsed.config.engine.log_level == "DEBUG" else NullDiagnostics()
+        )
         self.telemetry = InMemoryTelemetry(
             tuple(source.id for source in parsed.config.sources if source.enabled),
             clock=timing.clock,
         )
         self.monitor = RuntimeMonitor(
             publisher, self.telemetry, settings=settings, config_hash=parsed.snapshot.config_hash,
-            timing=timing, tasks=tasks,
+            timing=timing, tasks=tasks, diagnostics=self.diagnostics,
         )
         self.session: PollingSession | None = None
 
     def stop(self) -> None:
+        if not self.monitor.stopping and self.diagnostics.enabled:
+            self.diagnostics.emit(LifecycleDetail("stopping", "started", "shutdown"))
         self.stopped.set()
         self.monitor.stop()
         if self.session is not None:
@@ -64,12 +72,15 @@ class RuntimeServices:
         if self.stopped.is_set():
             return
         resources = AsyncExitStack()
+        writer: JsonLogWriter | None = None
         completed = False
         try:
             writer = await resources.enter_async_context(open_json_logger(
                 self.parsed.config.engine.log_level,
                 log_file=self.parsed.config.engine.log_file, database=self.settings.database,
             ))
+            if self.diagnostics.enabled:
+                self.diagnostics.emit(LifecycleDetail("beginning", "started"))
             if await asyncio.to_thread(self.settings.database.exists):
                 self.monitor.database = await database_identity(self.settings.database)
                 initial: RuntimePhase = "stopping" if self.stopped.is_set() else "starting"
@@ -80,6 +91,12 @@ class RuntimeServices:
         finally:
             self.tasks.capture(completed)
             self.stop()
+            if writer is not None:
+                if self.diagnostics.enabled:
+                    self.diagnostics.emit(LifecycleDetail(
+                        "drained", "succeeded" if self.tasks.error is None else "failed",
+                    ))
+                await self.tasks.finish(self.monitor.flush_diagnostics(writer))
             await self.tasks.finish(resources.aclose())
             await self.tasks.finish(self.monitor.finalize())
 

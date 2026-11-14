@@ -17,6 +17,7 @@ METRIC_NAMES: Final = frozenset({
     "route_dead_total", "delivery_success_total", "delivery_retry_total", "delivery_dead_total",
     "delivery_unknown_total", "delivery_latency_seconds", "delivery_backlog",
     "logging_failures_total", "observation_records_dropped_total",
+    "diagnostic_records_dropped_total",
 } | {
     f"repository_{operation}_{measurement}_total"
     for operation in (

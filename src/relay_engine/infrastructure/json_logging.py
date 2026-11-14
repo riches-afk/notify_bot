@@ -8,8 +8,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final, TextIO
 
+from relay_engine.domain.diagnostics import MAX_DIAGNOSTIC_COUNT, DiagnosticRecord
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.runtime_status import RuntimePhase
+from relay_engine.infrastructure.json_diagnostics import diagnostic_line
 from relay_engine.infrastructure.json_log_file import open_log_file
 from relay_engine.infrastructure.json_log_format import (
     LogLevel,
@@ -90,10 +92,15 @@ class JsonLogWriter:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="relay-json-log")
         self._lock = asyncio.Lock()
         self._closed = False
+        self._diagnostics_dropped = 0
 
     @property
     def failures(self) -> int:
         return sum(handler.failures for handler in self._handlers)
+
+    @property
+    def diagnostics_dropped(self) -> int:
+        return self._diagnostics_dropped
 
     async def _open_file(self, path: str, database: Path | None) -> None:
         def acquire() -> None:
@@ -123,6 +130,31 @@ class JsonLogWriter:
                 self._emit(metrics_line(metrics, timestamp))
             if phase is not None:
                 self._emit(phase_line(phase, timestamp))
+            for handler in self._handlers:
+                handler.flush()
+
+        async with self._lock:
+            if self._closed:
+                raise ValueConstraintError("JSON log writer is closed")
+            await _drain(asyncio.get_running_loop().run_in_executor(self._executor, write))
+
+    async def publish_diagnostics(self, records: tuple[DiagnosticRecord, ...]) -> None:
+        """Write separate bounded DEBUG batches on the same owned executor and level threshold."""
+        if self._logger.level > logging.DEBUG:
+            return
+        if len(records) > 1024:
+            raise ValueConstraintError("JSON diagnostic batch exceeds 1024 records")
+
+        def write() -> None:
+            for record in records:
+                try:
+                    line = diagnostic_line(record)
+                except ValueConstraintError:
+                    self._diagnostics_dropped = min(
+                        MAX_DIAGNOSTIC_COUNT, self._diagnostics_dropped + 1,
+                    )
+                    continue
+                self._emit((logging.DEBUG, line))
             for handler in self._handlers:
                 handler.flush()
 

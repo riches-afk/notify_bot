@@ -26,6 +26,11 @@
   run IDs and an independent 1024-record DEBUG buffer with separate drop accounting. A no-op
   observer supports the disabled path; bounded ID normalization omits unsupported identifiers
   without narrowing existing configuration acceptance or retaining payloads and private state.
+- Runtime emits real DEBUG lifecycle observations through the existing isolated JSON writer,
+  with explicit safe fields and a 4096-byte encoded-record ceiling. Disabled DEBUG skips
+  collection and formatting; final records physically drain before file and owner release.
+  A separate diagnostic-drop metric complements existing outcome and logging-failure counts;
+  supplied session factories retain their existing keyword contract.
 
 ### 2026-11-13
 

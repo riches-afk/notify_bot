@@ -15,6 +15,7 @@ from relay_engine.application.polling_tasks import collect
 from relay_engine.application.routing_compiler import RoutingCompiler
 from relay_engine.application.streaming_source_runtime import open_streaming_source_runtime
 from relay_engine.application.ws_supervisor import WebSocketSupervisor
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.observability import OutcomeObserver
 from relay_engine.contracts.polling import PollingReporter, PollingStorage
 from relay_engine.contracts.scheduler import PollingScheduler, PollJob
@@ -38,7 +39,9 @@ async def open_streaming(
     max_decoded_response_bytes: int = 33_554_432, max_message_bytes: int = 1_048_576,
     clock: Callable[[], int] = now_ms, jitter: Callable[[], float] = _jitter,
     outcomes: OutcomeObserver | None = None,
+    diagnostics: DiagnosticObserver | None = None,
 ) -> AsyncIterator[PollingSession]:
+    """Compose streaming; diagnostics is the optional built-in binding seam for worker observers."""
     config = parsed.config
     _validate_references(config)
     if _snapshot(config).config_hash != parsed.snapshot.config_hash:

@@ -1,10 +1,12 @@
 import asyncio
 
+from relay_engine.application.diagnostics import BufferedDiagnostics, NullDiagnostics
 from relay_engine.application.observability import InMemoryTelemetry
 from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.runtime_support import RuntimeSettings
 from relay_engine.application.runtime_tasks import RuntimeTasks
 from relay_engine.contracts.observability import RuntimePublisher
+from relay_engine.domain.diagnostics import MAX_DIAGNOSTIC_COUNT, LifecycleDetail
 from relay_engine.domain.runtime_status import FileIdentity, RuntimePhase, RuntimeSnapshot
 from relay_engine.infrastructure.json_logging import JsonLogWriter
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
@@ -15,6 +17,7 @@ class RuntimeMonitor:
     def __init__(
         self, publisher: RuntimePublisher, telemetry: InMemoryTelemetry, *,
         settings: SqliteSettings, config_hash: str, timing: RuntimeSettings, tasks: RuntimeTasks,
+        diagnostics: BufferedDiagnostics | NullDiagnostics | None = None,
     ) -> None:
         self.publisher = publisher
         self.telemetry = telemetry
@@ -22,6 +25,7 @@ class RuntimeMonitor:
         self.config_hash = config_hash
         self.timing = timing
         self.tasks = tasks
+        self.diagnostics = NullDiagnostics() if diagnostics is None else diagnostics
         self.wake = asyncio.Event()
         self.closed = asyncio.Event()
         self.stopping = False
@@ -53,7 +57,16 @@ class RuntimeMonitor:
         now = await self._snapshot(phase, database)
         transition = phase if self._phase != phase else None
         self._phase = phase
+        if transition == "running" and self.diagnostics.enabled:
+            self.diagnostics.emit(LifecycleDetail("running"))
+        await self.flush_diagnostics(writer)
         await writer.publish(self.telemetry.drain_records(), timestamp_ms=now, phase=transition)
+
+    async def flush_diagnostics(self, writer: JsonLogWriter) -> None:
+        if self.diagnostics.enabled:
+            records = self.diagnostics.drain_records()
+            if records:
+                await writer.publish_diagnostics(records)
 
     async def run(
         self, session: PollingSession, database: FileIdentity, writer: JsonLogWriter,
@@ -95,4 +108,7 @@ class RuntimeMonitor:
             gauges += (("inbound_oldest_pending_seconds", (now - oldest) // 1000),)
         await writer.publish((), timestamp_ms=now, metrics=(
             *self.telemetry.metric_counts(), *gauges, ("logging_failures_total", writer.failures),
+            ("diagnostic_records_dropped_total", min(
+                MAX_DIAGNOSTIC_COUNT, self.diagnostics.dropped + writer.diagnostics_dropped,
+            )),
         ))

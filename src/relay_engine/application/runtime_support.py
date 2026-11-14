@@ -5,8 +5,10 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.observability import OutcomeObserver
 from relay_engine.contracts.polling import PollingReporter
 from relay_engine.contracts.secrets import SecretProvider
@@ -29,14 +31,19 @@ class SessionFactory(Protocol):
 def streaming_session(
     settings: SqliteSettings, *, parsed: ParsedConfiguration,
     secrets: SecretProvider, reporter: PollingReporter, stream_reporter: StreamReporter,
-    outcomes: OutcomeObserver,
+    outcomes: OutcomeObserver, diagnostics: DiagnosticObserver | None = None,
 ) -> AbstractAsyncContextManager[PollingSession]:
     from relay_engine.application.streaming import open_streaming
 
     return open_streaming(
         settings, parsed=parsed, secrets=secrets, reporter=reporter,
-        stream_reporter=stream_reporter, outcomes=outcomes,
+        stream_reporter=stream_reporter, outcomes=outcomes, diagnostics=diagnostics,
     )
+
+
+def bind_streaming_session(diagnostics: DiagnosticObserver) -> SessionFactory:
+    """Bind built-in observations without adding keywords to the injected factory contract."""
+    return partial(streaming_session, diagnostics=diagnostics)
 
 
 def utc_ms() -> int:

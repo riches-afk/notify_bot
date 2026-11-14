@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING
 from relay_engine.application.config_check import check_configuration
 from relay_engine.application.network_runtime import preflight_network
 from relay_engine.application.polling_tasks import collect
-from relay_engine.application.runtime_support import RuntimeSettings, streaming_session
+from relay_engine.application.runtime_support import (
+    RuntimeSettings,
+    bind_streaming_session,
+    streaming_session,
+)
 from relay_engine.application.runtime_support import SessionFactory as SessionFactory
 from relay_engine.application.runtime_tasks import RuntimeTasks
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
@@ -99,7 +103,9 @@ class Runtime:
                     parsed, settings, publisher=publisher, tasks=self._tasks,
                     stopped=self._stopped, timing=self._settings,
                 )
-                await self._services.run(self._factory, secrets)
+                factory = (self._factory if self._supplied_factory
+                           else bind_streaming_session(self._services.diagnostics))
+                await self._services.run(factory, secrets)
             completed = True
         finally:
             self._tasks.capture(completed)
