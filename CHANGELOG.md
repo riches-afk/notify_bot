@@ -33,6 +33,11 @@
   and completed SAS jointly authorize one atomic device-key/pin/trust write. Replay, stale keys,
   missing expected-device MAC evidence and persistence failure cannot grant trust; ordinary
   production verification and manual dual-fingerprint pinning keep their existing guards.
+- `run --matrix-credentials FILE` consumes ready onboarding credentials through the selected
+  configuration's environment-reference names and a process-local read-only overlay. Binding,
+  crypto-path and conflicting environment/alias checks precede full configuration validation.
+  No environment, YAML, routing snapshot or crypto state is rewritten; environment-only run,
+  injected session factories, names-only checks and cold inspection remain independent.
 - Optional runtime `engine.log_file` adds UTF-8 append-only JSONL output alongside existing
   stderr, sharing `engine.log_level` and identical safe records. Default/null preserves the
   previous engine serialization; routing snapshot bytes/hashes and SQLite formats are unchanged.

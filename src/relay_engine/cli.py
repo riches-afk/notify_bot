@@ -31,7 +31,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 read_operation_settings(arguments.config)
                 from relay_engine.bootstrap import run
 
-                run(arguments.config)
+                if arguments.matrix_credentials is None:
+                    run(arguments.config)
+                else:
+                    run(arguments.config, matrix_credentials=arguments.matrix_credentials)
             except ConfigurationError:
                 parser.exit(1, "invalid runtime configuration\n")
             except ValueConstraintError:

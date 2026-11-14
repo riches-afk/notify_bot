@@ -269,11 +269,13 @@ def _validation_error(prefix: str, error: ValidationError) -> ConfigurationError
     return ConfigurationError(f"{prefix}.{path}".rstrip("."), "invalid value")
 
 
-def load_configuration(path: Path, registry: Registry) -> ParsedConfiguration:
+def load_configuration(
+    path: Path, registry: Registry, environment: Mapping[str, str] | None = None,
+) -> ParsedConfiguration:
     if not path.is_file():
         raise ConfigurationError("config", "configuration file does not exist or is not a file")
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         raise ConfigurationError("config", "configuration file could not be read") from None
-    return parse_configuration(text, registry, os.environ)
+    return parse_configuration(text, registry, os.environ if environment is None else environment)

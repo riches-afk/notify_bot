@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Mapping
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,8 +26,10 @@ if TYPE_CHECKING:
 class Runtime:
     def __init__(
         self, config_path: Path, *, session_factory: SessionFactory | None = None,
+        matrix_credentials: Path | None = None,
     ) -> None:
         self._config_path = config_path
+        self._matrix_credentials = matrix_credentials
         self._factory = streaming_session if session_factory is None else session_factory
         self._supplied_factory = session_factory is not None
         self._stopped = asyncio.Event()
@@ -73,13 +76,22 @@ class Runtime:
     async def _execute(self) -> None:
         if self._stop_requested:
             return
-        parsed = check_configuration(self._config_path)
+        environment: Mapping[str, str] = os.environ
+        if self._matrix_credentials is None:
+            parsed = check_configuration(self._config_path)
+        else:
+            from relay_engine.application.matrix_credentials import matrix_credentials_environment
+
+            environment = matrix_credentials_environment(
+                self._config_path, self._matrix_credentials,
+            )
+            parsed = check_configuration(self._config_path, environment=environment)
         if self._stop_requested:
             return
         from relay_engine.infrastructure.secrets import SecretResolver
 
         config = parsed.config
-        secrets = SecretResolver(os.environ)
+        secrets = SecretResolver(environment)
         proxy = preflight_network(config, secrets=secrets)
         if proxy is not None and self._supplied_factory:
             raise ConfigurationError(

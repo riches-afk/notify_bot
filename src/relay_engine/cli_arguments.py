@@ -22,6 +22,7 @@ class Arguments(argparse.Namespace):
     ed25519: str
     curve25519: str
     resume: bool
+    matrix_credentials: Path | None
 
 
 def _limit(value: str) -> int:
@@ -41,6 +42,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="Start the relay runtime.")
     run.add_argument("-c", "--config", type=Path, required=True, metavar="PATH")
+    run.add_argument("--matrix-credentials", type=Path, default=None, metavar="FILE",
+                     help="Use ready Matrix onboarding credentials for this run only.")
     config = commands.add_parser("config", help="Configuration commands.")
     config_commands = config.add_subparsers(dest="config_command", required=True)
     check = config_commands.add_parser("check", help="Validate configuration without starting.")

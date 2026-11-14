@@ -6,8 +6,8 @@ from types import FrameType
 from relay_engine.application.runtime import Runtime
 
 
-def run(config_path: Path) -> None:
-    runtime = Runtime(config_path)
+def run(config_path: Path, *, matrix_credentials: Path | None = None) -> None:
+    runtime = Runtime(config_path, matrix_credentials=matrix_credentials)
 
     def stop(signum: int, frame: FrameType | None) -> None:
         runtime._signal_stop()
