@@ -22,6 +22,10 @@
   no trace buffer; full processing and fan-out continue after the trace budget is exhausted.
   Legacy return types, expected-error identity, cancellation and route isolation are preserved;
   traces contain no payloads, destinations, callbacks, clocks or I/O.
+- Typed diagnostic phase records and a synchronous no-I/O observer support occurrence timestamps,
+  run IDs and an independent 1024-record DEBUG buffer with separate drop accounting. A no-op
+  observer supports the disabled path; bounded ID normalization omits unsupported identifiers
+  without narrowing existing configuration acceptance or retaining payloads and private state.
 
 ### 2026-11-13
 
