@@ -10,6 +10,11 @@
 
 #### Added
 
+- Versioned private Matrix onboarding state retains one login identity through explicit
+  login-pending, authenticated, provisioning, verifying and ready phases. Credentials use
+  effective-owner-only directories/files, a stable exclusive sibling lock and durable atomic
+  replacement outside the crypto directory; corrupt state and identity rebinding fail closed.
+  Existing-only runtime readers reject unfinished onboarding without creating files.
 - Optional runtime `engine.log_file` adds UTF-8 append-only JSONL output alongside existing
   stderr, sharing `engine.log_level` and identical safe records. Default/null preserves the
   previous engine serialization; routing snapshot bytes/hashes and SQLite formats are unchanged.
