@@ -19,6 +19,11 @@
   target or the unique available target, with an injected choice for multiple candidates.
   Selection rejects ambiguous IDs and invalid bindings without resolving secrets, discovering
   plugins, loading the SDK or opening storage; existing Matrix operator selection is unchanged.
+- Separate onboarding transports allow unauthenticated nio discovery and explicitly confirmed
+  password login without crypto initialization, plus task-scoped passive SAS messages bound to
+  one peer/device and both transaction IDs. TLS verification, explicit SOCKS5 remote DNS,
+  no retries/redirects and physical close remain enforced; room mutations and group-key sharing
+  are denied without widening the production send policy.
 - Optional runtime `engine.log_file` adds UTF-8 append-only JSONL output alongside existing
   stderr, sharing `engine.log_level` and identical safe records. Default/null preserves the
   previous engine serialization; routing snapshot bytes/hashes and SQLite formats are unchanged.
