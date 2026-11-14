@@ -189,6 +189,11 @@ PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
 
 ## Development And Verification
 
+- Develop in the current checkout by default; do not use Git worktrees unless the user
+  explicitly requests them. When requested, create worktrees under `.worktree/` at the repository root.
+- Keep all runtime files and state under `runtime/` at the repository root, including
+  databases and their sidecars, operational configuration, logs, lock files and backups.
+  Tracked configuration examples remain in `configs/`; actual runtime configuration belongs in `runtime/`.
 - Read existing code and applicable guidance before changing it; verify APIs and affected callers.
   Keep edits scoped/minimal and update callers/tests/docs together. Preserve unrelated work.
 - Update `CHANGELOG.md` in the same change for substantial tasks: new features,
