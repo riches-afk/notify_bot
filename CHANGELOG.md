@@ -24,6 +24,10 @@
   one peer/device and both transaction IDs. TLS verification, explicit SOCKS5 remote DNS,
   no retries/redirects and physical close remain enforced; room mutations and group-key sharing
   are denied without widening the production send policy.
+- A bounded test-only Matrix onboarding TLS fixture supports delegated discovery, synthetic
+  dedicated-device password login, lost acknowledgements and targeted native SAS relay.
+  Real SDK tests cover both confirmation orders and characterize request/ready/done as unknown
+  events in the supplied SDK; loopback evidence does not establish live-client interoperability.
 - Optional runtime `engine.log_file` adds UTF-8 append-only JSONL output alongside existing
   stderr, sharing `engine.log_level` and identical safe records. Default/null preserves the
   previous engine serialization; routing snapshot bytes/hashes and SQLite formats are unchanged.
