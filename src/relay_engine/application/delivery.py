@@ -7,6 +7,7 @@ from time import monotonic as monotonic_clock
 from relay_engine.application.client_runtime import open_client_runtime
 from relay_engine.application.delivery_cleanup import drain
 from relay_engine.application.delivery_dispatcher import DeliveryDispatcher, now_ms
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.repository import DeliveryRepository
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.domain.delivery import DispatchSettings
@@ -35,6 +36,7 @@ async def open_delivery(
     dispatch_settings: DispatchSettings | None = None, registry: Registry | None = None,
     clock: Callable[[], int] = now_ms, monotonic: Callable[[], float] = monotonic_clock,
     jitter: Callable[[], float] = _jitter,
+    diagnostics: DiagnosticObserver | None = None,
 ) -> AsyncIterator[DeliverySession]:
     """Validate enabled destinations before opening SQLite; start no implicit run task.
 
@@ -59,7 +61,8 @@ async def open_delivery(
         async with open_delivery_inbox(
             settings, retry_policy=selected_retry, clock=clock, jitter=jitter,
         ) as repository:
-            dispatcher = DeliveryDispatcher(repository, runtime, clock=clock, monotonic=monotonic)
+            dispatcher = DeliveryDispatcher(repository, runtime, clock=clock, monotonic=monotonic,
+                                            diagnostics=diagnostics)
             try:
                 yield DeliverySession(repository, dispatcher)
             finally:

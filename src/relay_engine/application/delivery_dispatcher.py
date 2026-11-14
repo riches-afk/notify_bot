@@ -8,7 +8,9 @@ from typing import assert_never
 from relay_engine.application.client_runtime import ClientRuntime
 from relay_engine.application.delivery_admission import DeliveryAdmission
 from relay_engine.application.delivery_cleanup import drain
+from relay_engine.application.delivery_diagnostics import DeliveryDiagnostics
 from relay_engine.application.delivery_jobs import DeliveryJobs
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.repository import DeliveryRepository
 from relay_engine.domain.errors import SendError, ValueConstraintError
 from relay_engine.domain.repository import CandidateQuery, ClaimQuery, DeliveryCandidate
@@ -22,13 +24,16 @@ class DeliveryDispatcher:
     def __init__(
         self, repository: DeliveryRepository, runtime: ClientRuntime,
         *, clock: Callable[[], int] = now_ms, monotonic: Callable[[], float] = monotonic_clock,
+        diagnostics: DiagnosticObserver | None = None,
     ) -> None:
         self._repository = repository
         self._runtime = runtime
         self._clock = clock
         self._wake = asyncio.Event()
         self._admission = DeliveryAdmission(runtime, monotonic)
-        self._jobs = DeliveryJobs(repository, self._admission, self._wake)
+        self._diagnostics = DeliveryDiagnostics(repository, diagnostics, monotonic)
+        self._jobs = DeliveryJobs(repository, self._admission, self._wake,
+                                  diagnostics=diagnostics, monotonic=monotonic)
         self._stopped = False
         self._owner: asyncio.Task[int | None] | None = None
         self._finished = asyncio.Event()
@@ -140,9 +145,7 @@ class DeliveryDispatcher:
         await self._jobs.reap()
         if self._stopped:
             return 0, 0
-        await self._repository.recover_expired_claims(
-            self._clock(), excluded_delivery_ids=self._admission.active_ids,
-        )
+        await self._diagnostics.recover(self._clock(), self._admission.active_ids)
         rejected = set() if rejected_targets is None else rejected_targets
         seen: set[str] = set()
         examined = claimed = 0
@@ -168,6 +171,7 @@ class DeliveryDispatcher:
 
     async def _admit(self, candidate: DeliveryCandidate) -> tuple[int, bool]:
         self._admission.reserve(candidate)
+        self._diagnostics.emit("admission", "succeeded", candidate, reason="request", item_count=1)
         claim = None
         transferred = False
         try:
@@ -177,7 +181,7 @@ class DeliveryDispatcher:
             except SendError as error:
                 match error.category:
                     case "permanent":
-                        await self._repository.reject_delivery(candidate, error)
+                        await self._diagnostics.reject(candidate, error)
                         return 0, True
                     case "transient" | "rate_limited" | "unknown":
                         raise
@@ -186,10 +190,10 @@ class DeliveryDispatcher:
             self._jobs.check()
             if self._stopped:
                 return 0, False
-            claims = await self._repository.claim_due(ClaimQuery(
+            claims = await self._diagnostics.claim(ClaimQuery(
                 self._clock(), self._runtime.settings.lease_seconds * 1000, 1,
                 (candidate.request.delivery_id,),
-            ))
+            ), candidate)
             if not claims:
                 return 0, False
             claim = claims[0]
@@ -202,6 +206,8 @@ class DeliveryDispatcher:
             if not transferred:
                 try:
                     if claim is not None:
-                        await drain(self._repository.release_unstarted(claim))
+                        await drain(self._diagnostics.release(claim))
                 finally:
                     self._admission.release(candidate)
+                    self._diagnostics.emit("admission", "succeeded", candidate,
+                                           reason="response", item_count=0)

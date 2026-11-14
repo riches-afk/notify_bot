@@ -1,10 +1,16 @@
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
+from time import monotonic as monotonic_clock
+from typing import assert_never
 
 from relay_engine.application.delivery_admission import DeliveryAdmission
 from relay_engine.application.delivery_cleanup import drain
+from relay_engine.application.delivery_diagnostics import DeliveryDiagnostics
 from relay_engine.contracts.client import Client
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.repository import DeliveryRepository
+from relay_engine.domain.diagnostics import DiagnosticOutcome
 from relay_engine.domain.errors import SendError
 from relay_engine.domain.repository import DeliveryCandidate, DeliveryClaim
 
@@ -23,8 +29,10 @@ class SendJob:
 class DeliveryJobs:
     def __init__(
         self, repository: DeliveryRepository, admission: DeliveryAdmission, wake: asyncio.Event,
+        *, diagnostics: DiagnosticObserver | None = None,
+        monotonic: Callable[[], float] = monotonic_clock,
     ) -> None:
-        self._repository = repository
+        self._diagnostics = DeliveryDiagnostics(repository, diagnostics, monotonic)
         self._admission = admission
         self._wake = wake
         self._jobs: dict[asyncio.Task[None], SendJob] = {}
@@ -79,27 +87,58 @@ class DeliveryJobs:
             task.exception()
         try:
             if not job.entered:
-                await drain(self._repository.release_unstarted(job.claim))
+                await drain(self._diagnostics.release(job.claim))
         finally:
             self._admission.release(job.candidate)
+            self._diagnostics.emit("admission", "succeeded", job.claim,
+                                   reason="response", item_count=0)
             del self._jobs[task]
 
     async def _send(self, job: SendJob) -> None:
         deadline = asyncio.timeout(job.client.execution_policy.timeout_seconds)
+        started = None
+        handled = False
         try:
             async with deadline:
                 self._admission.consume(job.candidate)
                 job.entered = True
+                started = self._diagnostics.start()
+                self._diagnostics.emit("send", "started", job.claim, reason="request")
                 result = await job.client.send(job.claim.request)
         except SendError as error:
+            handled = True
             failure = SendError("unknown", code="send_timeout") if deadline.expired() else error
         except TimeoutError:
             if not deadline.expired():
                 raise
+            handled = True
             failure = SendError("unknown", code="send_timeout")
+        except asyncio.CancelledError:
+            handled = True
+            self._diagnostics.emit("send", "cancelled", job.claim,
+                                   reason="shutdown", started=started)
+            raise
         else:
+            handled = True
             if not deadline.expired():
-                await self._repository.finish_success(job.claim, result)
+                self._diagnostics.emit("send", "succeeded", job.claim,
+                                       reason="response", started=started)
+                await self._diagnostics.success(job.claim, result)
                 return
             failure = SendError("unknown", code="send_timeout")
-        await self._repository.finish_failure(job.claim, failure)
+        finally:
+            if not handled and job.entered:
+                self._diagnostics.emit("send", "failed", job.claim,
+                                       reason="fatal", started=started)
+        outcome: DiagnosticOutcome
+        match failure.category:
+            case "unknown":
+                outcome = "unknown"
+            case "transient" | "rate_limited" | "permanent":
+                outcome = "failed"
+            case unreachable:
+                assert_never(unreachable)
+        self._diagnostics.emit("send", outcome, job.claim, started=started,
+                               reason=("timeout" if failure.code == "send_timeout"
+                                       else "destination"))
+        await self._diagnostics.failure(job.claim, failure)

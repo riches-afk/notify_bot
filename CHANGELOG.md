@@ -43,6 +43,12 @@
   Omitted trace counts never mean skipped execution; cancelled persistence emits no ACK,
   and disabled diagnostics retain legacy dispatch without trace metadata or diagnostic clocks.
 
+- Delivery dispatchers and the explicit delivery opener accept optional DEBUG observations for
+  admission, exact claims, physical send completion, settlement requests/ACKs, release and lease
+  recovery. False CAS results remain not-applied; timeout and cancellation do not imply remote
+  success or settlement. Diagnostics preserve permits/drain and existing INFO counts, and do
+  not infer retry schedules, DLQ creation, provider status or remote IDs from boolean ACKs.
+
 ### 2026-11-13
 
 #### Added
