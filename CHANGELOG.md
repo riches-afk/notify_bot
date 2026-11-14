@@ -43,6 +43,11 @@
   before engine provisioning. Explicit resume reuses the same complete store after uncertain
   upload and withdraws ready during revalidation; uncertain login or damaged local crypto fails
   closed without relogin or key regeneration. Login/provision alone never publishes ready.
+- Passive emoji verification keeps native sync/MAC processing active during asynchronous human
+  input, scopes each intended peer transaction and uses native confirmation/cancellation APIs.
+  Fresh signed coverage includes own-account sibling devices, detects additions and key changes,
+  and excludes only the exact sender or absent devices. Completed trust survives interruption;
+  first unexpected faults and physical-drain ownership survive repeated cancellation.
 - Optional runtime `engine.log_file` adds UTF-8 append-only JSONL output alongside existing
   stderr, sharing `engine.log_level` and identical safe records. Default/null preserves the
   previous engine serialization; routing snapshot bytes/hashes and SQLite formats are unchanged.

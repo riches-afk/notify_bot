@@ -1,4 +1,5 @@
 from relay_engine.domain.matrix_errors import MatrixSessionError
+from relay_engine.infrastructure.matrix_api import ErrorResponse, ToDeviceResponse
 from relay_engine.infrastructure.matrix_device_models import VerifiedMatrixDevice
 from relay_engine.infrastructure.matrix_logging import matrix_logging_scope
 from relay_engine.infrastructure.matrix_query import observe_devices
@@ -69,6 +70,21 @@ class OnboardingSasClient(GuardedMatrixClient, SasClient):
             raise MatrixSessionError("permanent")
         with self._issuer().scope(transaction_id, confirmation[1], operation="confirm"):
             return super().confirm_key_verification(transaction_id)
+
+    async def send_sas_confirmation(
+        self, prompt: SasPrompt, request_id: str,
+    ) -> ToDeviceResponse | ErrorResponse:
+        issuer = self._issuer()
+        fresh = await self._refresh((prompt.peer.user_id,))
+        issuer.affirm(prompt, fresh)
+        if self._confirmation is not None:
+            raise MatrixSessionError("permanent")
+        self._confirmation = (prompt.transaction_id, fresh)
+        try:
+            with matrix_logging_scope():
+                return await self.confirm_short_auth_string(prompt.transaction_id, tx_id=request_id)
+        finally:
+            self._confirmation = None
 
     async def _handle_sync(self, response: SyncResponse) -> None:
         if self._syncing:
