@@ -6,6 +6,18 @@
 
 ## Unreleased
 
+### 2026-11-14
+
+#### Added
+
+- Optional runtime `engine.log_file` adds UTF-8 append-only JSONL output alongside existing
+  stderr, sharing `engine.log_level` and identical safe records. Default/null preserves the
+  previous engine serialization; routing snapshot bytes/hashes and SQLite formats are unchanged.
+  New files use `0600`; unsafe endpoints and active DB/owner artifacts are rejected before
+  pipeline admission. File I/O stays offloop and physically drains through repeated cancellation;
+  injected streams remain caller-owned, and cold/configuration commands do not open log files.
+  Added focused schema, CLI, tee/level, path-safety, ownership and cancellation regression coverage.
+
 ### 2026-11-13
 
 #### Added

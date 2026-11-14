@@ -68,6 +68,7 @@ class RuntimeServices:
         try:
             writer = await resources.enter_async_context(open_json_logger(
                 self.parsed.config.engine.log_level,
+                log_file=self.parsed.config.engine.log_file, database=self.settings.database,
             ))
             if await asyncio.to_thread(self.settings.database.exists):
                 self.monitor.database = await database_identity(self.settings.database)

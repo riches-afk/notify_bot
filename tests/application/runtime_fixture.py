@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 from relay_engine.application.polling_session import PollingSession
@@ -13,7 +14,8 @@ from relay_engine.contracts.polling import PollingReporter
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.streaming import StreamReporter
 from relay_engine.infrastructure.config import ParsedConfiguration
-from relay_engine.infrastructure.json_logging import open_json_logger
+from relay_engine.infrastructure.json_log_format import LogLevel
+from relay_engine.infrastructure.json_logging import JsonLogWriter, open_json_logger
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
 from tests.application.dispatcher_fixture import dispatch_snapshot
 from tests.application.polling_fixture import PollingFixture
@@ -42,9 +44,17 @@ class RuntimeFixture(PollingFixture):
         ))
         self.enterContext(patch(
             "relay_engine.application.runtime_services.open_json_logger",
-            side_effect=lambda level: open_json_logger(level, stream=self.log),
+            side_effect=self.logger,
         ))
         self.runtime = Runtime(self.config_path, session_factory=self.factory)
+
+    @asynccontextmanager
+    async def logger(
+        self, level: LogLevel, *, log_file: str | None = None, database: Path | None = None,
+    ) -> AsyncIterator[JsonLogWriter]:
+        async with open_json_logger(level, stream=self.log,
+                                    log_file=log_file, database=database) as writer:
+            yield writer
 
     @asynccontextmanager
     async def factory(

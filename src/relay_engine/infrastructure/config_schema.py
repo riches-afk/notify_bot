@@ -24,11 +24,28 @@ class StrictModel(BaseModel):
 
 
 class EngineConfig(StrictModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     timezone: Literal["UTC"] = "UTC"
     shutdown_grace_seconds: int = Field(default=30, gt=0)
     max_event_bytes: int = Field(default=262144, gt=0, le=262144)
     max_batch_events: int = Field(default=100, gt=0, le=100)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    log_file: str | None = None
+
+    @field_validator("log_file")
+    @classmethod
+    def require_log_path(cls, value: str | None) -> str | None:
+        if value is not None and (not value.strip() or "\x00" in value):
+            raise ValueConstraintError("a nonblank log file path without NUL is required")
+        return value
+
+    @model_serializer(mode="wrap")
+    def serialize_log_file(self, handler: SerializerFunctionWrapHandler) -> dict[str, JsonValue]:
+        serialized: dict[str, JsonValue] = handler(self)
+        if self.log_file is None:
+            serialized.pop("log_file", None)
+        return serialized
 
 
 class StorageConfig(StrictModel):

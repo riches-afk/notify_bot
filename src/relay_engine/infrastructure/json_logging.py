@@ -3,12 +3,14 @@ import logging
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Final, TextIO
 
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.runtime_status import RuntimePhase
+from relay_engine.infrastructure.json_log_file import open_log_file
 from relay_engine.infrastructure.json_log_format import (
     LogLevel,
     Report,
@@ -41,9 +43,10 @@ async def _drain[T](operation: Awaitable[T]) -> T:
 
 
 class _StreamHandler(logging.Handler):
-    def __init__(self, stream: TextIO) -> None:
+    def __init__(self, stream: TextIO, *, owned: bool = False) -> None:
         super().__init__()
         self.stream: TextIO | None = stream
+        self.owned = owned
         self.failures = 0
         self.setFormatter(logging.Formatter("%(message)s"))
 
@@ -68,8 +71,12 @@ class _StreamHandler(logging.Handler):
             self._attempt(self.stream.flush)
 
     def close(self) -> None:
-        self.stream = None
-        super().close()
+        try:
+            if self.owned and self.stream is not None:
+                self._attempt(self.stream.close)
+        finally:
+            self.stream = None
+            super().close()
 
 
 class JsonLogWriter:
@@ -78,15 +85,23 @@ class JsonLogWriter:
     def __init__(self, level: LogLevel, stream: TextIO) -> None:
         self._logger = logging.Logger("relay.json.owned", _LEVELS[level])
         self._logger.propagate = False
-        self._handler = _StreamHandler(stream)
-        self._logger.addHandler(self._handler)
+        self._handlers = [_StreamHandler(stream)]
+        self._logger.addHandler(self._handlers[0])
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="relay-json-log")
         self._lock = asyncio.Lock()
         self._closed = False
 
     @property
     def failures(self) -> int:
-        return self._handler.failures
+        return sum(handler.failures for handler in self._handlers)
+
+    async def _open_file(self, path: str, database: Path | None) -> None:
+        def acquire() -> None:
+            handler = _StreamHandler(open_log_file(path, database), owned=True)
+            self._handlers.append(handler)
+            self._logger.addHandler(handler)
+
+        await _drain(asyncio.get_running_loop().run_in_executor(self._executor, acquire))
 
     async def publish(
         self, records: tuple[Report, ...], *, timestamp_ms: int,
@@ -108,7 +123,8 @@ class JsonLogWriter:
                 self._emit(metrics_line(metrics, timestamp))
             if phase is not None:
                 self._emit(phase_line(phase, timestamp))
-            self._handler.flush()
+            for handler in self._handlers:
+                handler.flush()
 
         async with self._lock:
             if self._closed:
@@ -127,11 +143,12 @@ class JsonLogWriter:
         try:
             async with self._lock:
                 def release() -> None:
-                    try:
-                        self._handler.flush()
-                    finally:
-                        self._logger.removeHandler(self._handler)
-                        self._handler.close()
+                    with ExitStack() as stack:
+                        for handler in self._handlers:
+                            self._logger.removeHandler(handler)
+                            stack.callback(handler.close)
+                        for handler in self._handlers:
+                            handler.flush()
 
                 await asyncio.get_running_loop().run_in_executor(self._executor, release)
         finally:
@@ -141,10 +158,13 @@ class JsonLogWriter:
 @asynccontextmanager
 async def open_json_logger(
     level: LogLevel, *, stream: TextIO | None = None,
+    log_file: str | None = None, database: Path | None = None,
 ) -> AsyncIterator[JsonLogWriter]:
-    """Own an isolated stderr writer; context exit physically drains and releases its handler."""
+    """Tee isolated JSON to a caller stream/stderr and optional owned file; drain on exit."""
     writer = JsonLogWriter(level, sys.stderr if stream is None else stream)
     try:
+        if log_file is not None:
+            await writer._open_file(log_file, database)
         yield writer
     finally:
         await _drain(writer._close())

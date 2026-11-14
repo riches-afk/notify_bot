@@ -2,6 +2,7 @@ import asyncio
 import threading
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
+from pathlib import Path
 from unittest.mock import patch
 
 from relay_engine.domain.runtime_status import RuntimeStateError
@@ -74,8 +75,11 @@ class RuntimeDrainTests(RuntimeFixture):
         entered, release = asyncio.Event(), asyncio.Event()
 
         @asynccontextmanager
-        async def logger(level: LogLevel) -> AsyncIterator[JsonLogWriter]:
-            async with open_json_logger(level, stream=self.log) as writer:
+        async def logger(
+            level: LogLevel, *, log_file: str | None = None, database: Path | None = None,
+        ) -> AsyncIterator[JsonLogWriter]:
+            async with open_json_logger(level, stream=self.log,
+                                        log_file=log_file, database=database) as writer:
                 try:
                     yield writer
                 finally:
@@ -106,8 +110,11 @@ class RuntimeDrainTests(RuntimeFixture):
         failure = FalsyFailure("logger cleanup")
 
         @asynccontextmanager
-        async def logger(level: LogLevel) -> AsyncIterator[JsonLogWriter]:
-            async with open_json_logger(level, stream=self.log) as writer:
+        async def logger(
+            level: LogLevel, *, log_file: str | None = None, database: Path | None = None,
+        ) -> AsyncIterator[JsonLogWriter]:
+            async with open_json_logger(level, stream=self.log,
+                                        log_file=log_file, database=database) as writer:
                 yield writer
             raise failure
 
