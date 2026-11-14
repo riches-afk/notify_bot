@@ -126,6 +126,13 @@
   wire values and historical snapshots are not migrated. The manual guide distinguishes real
   onboarding PTY/same-store handoff acceptance from the existing fingerprint-trust runner.
 
+#### Fixed
+
+- Interrupted Matrix onboarding can resume after a formerly relevant peer leaves the room or
+  deletes its device while a late native SAS MAC remains queued. Preselection events are
+  discarded before key prefetch without granting trust; active-session freshness failures and
+  unsupported modern verification still propagate, and the retained identity/store is reused.
+
 ### 2026-11-13
 
 #### Added

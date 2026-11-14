@@ -5,6 +5,7 @@ from relay_engine.infrastructure.matrix_onboarding_transport import MatrixOnboar
 from relay_engine.infrastructure.matrix_sas_api import (
     KeyVerificationEvent,
     KeyVerificationStart,
+    SyncResponse,
     ToDeviceEvent,
 )
 from relay_engine.infrastructure.matrix_sas_client import OnboardingSasClient
@@ -13,6 +14,12 @@ from relay_engine.infrastructure.matrix_sas_client import OnboardingSasClient
 class MatrixVerificationClient(OnboardingSasClient, MatrixOnboardingClient):
     intended: VerifiedMatrixDevice | None = None
     transaction_id: str | None = None
+
+    async def _handle_sync(self, response: SyncResponse) -> None:
+        if self.intended is None:
+            response.to_device_events = [event for event in response.to_device_events
+                                         if not isinstance(event, KeyVerificationEvent)]
+        await super()._handle_sync(response)
 
     def _handle_decrypt_to_device(self, to_device_event: ToDeviceEvent) -> ToDeviceEvent | None:
         if to_device_event.source.get("type") in (
