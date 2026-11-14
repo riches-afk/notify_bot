@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.streaming import open_streaming
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.plugins import SourcePluginCapabilities
 from relay_engine.contracts.source import Source
 from relay_engine.domain.streaming import StreamPolicy
@@ -58,9 +59,12 @@ class StreamingFixture(PollingFixture):
         })
         self.parsed = replace(self.parsed, config=config, snapshot=dispatch_snapshot(config))
 
-    def scope(self) -> AbstractAsyncContextManager[PollingSession]:
+    def scope(
+        self, *, diagnostics: DiagnosticObserver | None = None,
+    ) -> AbstractAsyncContextManager[PollingSession]:
         return open_streaming(
             self.settings, parsed=self.parsed, secrets=self.secrets, reporter=self.reports,
             stream_reporter=self.stream_reports, registry=self.registry,
             scheduler_factory=self.scheduler.factory, jitter=lambda: 1.0,
+            diagnostics=diagnostics,
         )

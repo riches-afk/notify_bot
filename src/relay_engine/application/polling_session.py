@@ -11,6 +11,7 @@ from relay_engine.application.routing_worker import RoutingWorker
 from relay_engine.application.source_runner import SourceRunner
 from relay_engine.application.source_runtime import OwnedPollingSource
 from relay_engine.application.ws_supervisor import WebSocketSupervisor
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.polling import PollingReport, PollingReporter, PollingStorage
 from relay_engine.contracts.scheduler import PollingScheduler
 from relay_engine.domain.errors import ValueConstraintError
@@ -25,19 +26,22 @@ class PollingSession:
         sources: tuple[OwnedPollingSource, ...], scheduler: PollingScheduler,
         config: RelayConfig, reporter: PollingReporter, clock: Callable[[], int],
         supervisors: tuple[WebSocketSupervisor, ...] = (),
+        diagnostics: DiagnosticObserver | None = None,
     ) -> None:
         self.repository = storage.inbox
         self.deliveries = storage.deliveries
         self._clock = clock
         self._reporter = reporter
         self._scan_interval = config.workers.routing_scan_interval_seconds
-        self._router = RoutingWorker(storage.inbox, compiler, clock=clock)
-        self._dispatcher = DeliveryDispatcher(storage.deliveries, runtime, clock=clock)
+        self._router = RoutingWorker(storage.inbox, compiler, clock=clock, diagnostics=diagnostics)
+        self._dispatcher = DeliveryDispatcher(
+            storage.deliveries, runtime, clock=clock, diagnostics=diagnostics,
+        )
         self._sources = tuple(SourceRunner(
             owned.source, storage.inbox, owned.binding,
             backlog_soft_limit=config.workers.backlog_soft_limit,
             backlog_hard_limit=config.workers.backlog_hard_limit,
-            on_committed=self._router.notify, reporter=reporter,
+            on_committed=self._router.notify, reporter=reporter, diagnostics=diagnostics,
         ) for owned in sources)
         self._supervisors = supervisors
         self._tasks = PollingTasks(self._fail)
@@ -45,6 +49,7 @@ class PollingSession:
             self._tasks, scheduler, router=self._router, dispatcher=self._dispatcher,
             sources=(*self._sources, *supervisors),
             grace_seconds=config.engine.shutdown_grace_seconds,
+            diagnostics=diagnostics,
         )
         self._owner: asyncio.Task[None] | None = None
         self._invoked = False

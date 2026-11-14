@@ -55,6 +55,11 @@
   cancellation requests. Retention and metric probes report measured normal-return facts;
   early configuration/preflight failures remain outside the configured logger lifecycle.
 
+- Shared HTTP/WSS composition forwards one optional diagnostic observer to acquisition,
+  routing, delivery and polling lifecycle owners. Default Runtime now uses this complete
+  DEBUG path; explicit openers retain caller-owned execution/output, unchanged historical
+  snapshots and inert context entry without acquiring configured log files.
+
 ### 2026-11-13
 
 #### Added

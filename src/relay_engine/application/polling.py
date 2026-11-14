@@ -12,6 +12,7 @@ from relay_engine.application.polling_session import PollingSession as PollingSe
 from relay_engine.application.polling_tasks import collect
 from relay_engine.application.routing_compiler import RoutingCompiler
 from relay_engine.application.source_runtime import open_source_runtime
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.polling import PollingReporter
 from relay_engine.contracts.scheduler import PollingScheduler, PollJob
 from relay_engine.contracts.secrets import SecretProvider
@@ -32,6 +33,7 @@ async def open_polling(
     scheduler_factory: Callable[[], PollingScheduler] | None = None,
     max_decoded_response_bytes: int = 33_554_432,
     clock: Callable[[], int] = now_ms, jitter: Callable[[], float] = _jitter,
+    diagnostics: DiagnosticObserver | None = None,
 ) -> AsyncIterator[PollingSession]:
     """Preflight before SQLite; start no tasks or HTTP until the session's explicit run.
 
@@ -88,7 +90,7 @@ async def open_polling(
         await storage.inbox.persist_snapshot(parsed.snapshot)
         session = PollingSession(
             storage, runtime, compiler=compiler, sources=sources, scheduler=scheduler,
-            config=config, reporter=reporter, clock=clock,
+            config=config, reporter=reporter, clock=clock, diagnostics=diagnostics,
         )
         session_owner = session
         resources.push_async_callback(session.aclose)

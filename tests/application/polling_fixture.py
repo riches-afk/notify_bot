@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
 
 from relay_engine.application.polling import PollingSession, open_polling
+from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.plugins import SourcePluginCapabilities
 from relay_engine.contracts.polling import PollingReport
 from relay_engine.contracts.scheduler import PollJob
@@ -140,10 +141,13 @@ class PollingFixture(IsolatedAsyncioTestCase):
         self.reports = Reports()
         self.secrets = UnusedSecrets()
 
-    def scope(self) -> AbstractAsyncContextManager[PollingSession]:
+    def scope(
+        self, *, diagnostics: DiagnosticObserver | None = None,
+    ) -> AbstractAsyncContextManager[PollingSession]:
         return open_polling(
             self.settings, parsed=self.parsed, secrets=self.secrets, reporter=self.reports,
             registry=self.registry, scheduler_factory=self.scheduler.factory,
+            diagnostics=diagnostics,
         )
 
     async def start(self, session: PollingSession) -> asyncio.Task[None]:

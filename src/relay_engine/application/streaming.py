@@ -101,10 +101,12 @@ async def open_streaming(
             backlog_soft_limit=config.workers.backlog_soft_limit,
             backlog_hard_limit=config.workers.backlog_hard_limit,
             on_committed=committed, reporter=stream_reporter, jitter=jitter,
+            diagnostics=diagnostics,
         ) for owned in sources.streaming)
         session = PollingSession(
             storage, runtime, compiler=compiler, sources=sources.polling, scheduler=scheduler,
             config=config, reporter=reporter, clock=clock, supervisors=supervisors,
+            diagnostics=diagnostics,
         )
         session_owner = session
         resources.push_async_callback(session.aclose)
