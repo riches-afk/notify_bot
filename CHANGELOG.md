@@ -60,6 +60,12 @@
   DEBUG path; explicit openers retain caller-owned execution/output, unchanged historical
   snapshots and inert context entry without acquiring configured log files.
 
+- A test-only loopback TLS logging acceptance runner exercises the real CLI with DEBUG/INFO,
+  controlled uncertain sends, cold inspection, requeue and restart. It reconciles durable
+  attempts with independent sink receipts and checks exact file/stderr tee, append, permissions,
+  run/delivery correlation, measured stages and private-value exclusion. Dedicated negative
+  tests reject missing/duplicate ACKs, invented success/status detail and unsafe output.
+
 ### 2026-11-13
 
 #### Added
