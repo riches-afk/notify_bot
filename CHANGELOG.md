@@ -17,6 +17,11 @@
   pipeline admission. File I/O stays offloop and physically drains through repeated cancellation;
   injected streams remain caller-owned, and cold/configuration commands do not open log files.
   Added focused schema, CLI, tee/level, path-safety, ownership and cancellation regression coverage.
+- Pure routing and processor evaluation can return ordered, metadata-only decision traces,
+  capped at 256 entries per evaluation with omitted-decision counts. Disabled tracing allocates
+  no trace buffer; full processing and fan-out continue after the trace budget is exhausted.
+  Legacy return types, expected-error identity, cancellation and route isolation are preserved;
+  traces contain no payloads, destinations, callbacks, clocks or I/O.
 
 ### 2026-11-13
 
