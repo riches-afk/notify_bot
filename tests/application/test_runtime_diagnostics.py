@@ -52,7 +52,10 @@ class RuntimeDiagnosticsTests(RuntimeFixture):
         records = [json.loads(line) for line in self.log.getvalue().splitlines()
                    if json.loads(line)["level"] == "DEBUG"]
         lifecycle = [record["stage"] for record in records if record["component"] == "lifecycle"]
-        self.assertEqual(lifecycle, ["beginning", "running", "stopping", "drained"])
+        self.assertEqual(lifecycle, [
+            "beginning", "configuration", "session", "session", "preflight", "running",
+            "stopping", "admission_closed", "cleanup", "cleanup", "drained",
+        ])
         retained = next(record for record in records if record["component"] == "maintenance")
         self.assertEqual(retained["timestamp_ms"], occurred)
         snapshot = await read_runtime_snapshot(self.path)

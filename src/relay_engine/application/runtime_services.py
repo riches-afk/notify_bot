@@ -3,6 +3,7 @@ from contextlib import AsyncExitStack
 from typing import TYPE_CHECKING
 
 from relay_engine.application.diagnostics import BufferedDiagnostics, NullDiagnostics
+from relay_engine.application.lifecycle_diagnostics import LifecycleDiagnostics
 from relay_engine.application.observability import InMemoryTelemetry
 from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.runtime_maintenance import maintain
@@ -11,7 +12,6 @@ from relay_engine.application.runtime_support import RuntimeSettings, SessionFac
 from relay_engine.application.runtime_tasks import RuntimeTasks
 from relay_engine.contracts.observability import RuntimePublisher
 from relay_engine.contracts.secrets import SecretProvider
-from relay_engine.domain.diagnostics import LifecycleDetail
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.runtime_status import FileIdentity, RuntimePhase
 from relay_engine.infrastructure.config import ParsedConfiguration
@@ -38,6 +38,8 @@ class RuntimeServices:
             BufferedDiagnostics(publisher.run_id, clock=timing.clock)
             if parsed.config.engine.log_level == "DEBUG" else NullDiagnostics()
         )
+        self.lifecycle = LifecycleDiagnostics(self.diagnostics, clock=timing.monotonic)
+        self._drain_started: float | None = None
         self.telemetry = InMemoryTelemetry(
             tuple(source.id for source in parsed.config.sources if source.enabled),
             clock=timing.clock,
@@ -49,12 +51,20 @@ class RuntimeServices:
         self.session: PollingSession | None = None
 
     def stop(self) -> None:
-        if not self.monitor.stopping and self.diagnostics.enabled:
-            self.diagnostics.emit(LifecycleDetail("stopping", "started", "shutdown"))
+        first = not self.monitor.stopping
+        if first:
+            self._drain_started = self.lifecycle.begin(
+                "stopping", reason="fatal" if self.tasks.error is not None else "shutdown",
+            )
         self.stopped.set()
         self.monitor.stop()
         if self.session is not None:
             self.session.stop()
+            if first:
+                self.lifecycle.mark(
+                    "admission_closed",
+                    reason="fatal" if self.tasks.error is not None else "shutdown",
+                )
 
     async def _invoke(self, session: PollingSession, started: asyncio.Event) -> None:
         completed = False
@@ -79,8 +89,8 @@ class RuntimeServices:
                 self.parsed.config.engine.log_level,
                 log_file=self.parsed.config.engine.log_file, database=self.settings.database,
             ))
-            if self.diagnostics.enabled:
-                self.diagnostics.emit(LifecycleDetail("beginning", "started"))
+            self.lifecycle.mark("beginning", outcome="started")
+            self.lifecycle.mark("configuration")
             if await asyncio.to_thread(self.settings.database.exists):
                 self.monitor.database = await database_identity(self.settings.database)
                 initial: RuntimePhase = "stopping" if self.stopped.is_set() else "starting"
@@ -92,10 +102,11 @@ class RuntimeServices:
             self.tasks.capture(completed)
             self.stop()
             if writer is not None:
-                if self.diagnostics.enabled:
-                    self.diagnostics.emit(LifecycleDetail(
-                        "drained", "succeeded" if self.tasks.error is None else "failed",
-                    ))
+                self.lifecycle.mark(
+                    "drained", outcome="succeeded" if self.tasks.error is None else "failed",
+                    reason="fatal" if self.tasks.error is not None else None,
+                    since=self._drain_started,
+                )
                 await self.tasks.finish(self.monitor.flush_diagnostics(writer))
             await self.tasks.finish(resources.aclose())
             await self.tasks.finish(self.monitor.finalize())
@@ -110,10 +121,23 @@ class RuntimeServices:
         database: FileIdentity | None = None
         completed = False
         try:
-            session = await resources.enter_async_context(factory(
-                self.settings, parsed=self.parsed, secrets=secrets, reporter=self.telemetry,
-                stream_reporter=self.telemetry, outcomes=self.telemetry,
-            ))
+            entry_started = self.lifecycle.begin("session")
+            entered = False
+            try:
+                session = await resources.enter_async_context(factory(
+                    self.settings, parsed=self.parsed, secrets=secrets, reporter=self.telemetry,
+                    stream_reporter=self.telemetry, outcomes=self.telemetry,
+                ))
+                entered = True
+            finally:
+                self.tasks.capture(entered)
+                self.lifecycle.mark(
+                    "session", outcome=("succeeded" if entered else
+                                        "failed" if self.tasks.error is not None else "cancelled"),
+                    reason="fatal" if not entered and self.tasks.error is not None else None,
+                    since=entry_started,
+                )
+            self.lifecycle.mark("preflight")
             self.session = session
             self.tasks.session = session
             database = await database_identity(self.settings.database)
@@ -131,7 +155,7 @@ class RuntimeServices:
                 maintenance = self.tasks.start(maintain(
                     self.settings, self.stopped,
                     retention_days=self.parsed.config.storage.retention_days, timing=self.timing,
-                    tasks=self.tasks,
+                    tasks=self.tasks, diagnostics=self.diagnostics,
                 ))
                 await self.tasks.drain(running)
             completed = True
@@ -140,7 +164,7 @@ class RuntimeServices:
             self.stop()
             if maintenance is not None:
                 await self.tasks.drain(maintenance)
-            await self.tasks.finish(resources.aclose())
+            await self.tasks.finish(self._cleanup(resources))
             self.monitor.closed.set()
             self.monitor.wake.set()
             if monitoring is not None:
@@ -148,3 +172,18 @@ class RuntimeServices:
             if database is not None:
                 phase: RuntimePhase = "stopped" if self.tasks.error is None else "failed"
                 await self.tasks.finish(self.monitor.publish(phase, database, writer))
+
+    async def _cleanup(self, resources: AsyncExitStack) -> None:
+        started = self.lifecycle.begin("cleanup")
+        completed = False
+        try:
+            await resources.aclose()
+            completed = True
+        finally:
+            self.tasks.capture(completed)
+            self.lifecycle.mark(
+                "cleanup", outcome=("succeeded" if completed else
+                                    "failed" if self.tasks.error is not None else "cancelled"),
+                reason="fatal" if not completed and self.tasks.error is not None else None,
+                since=started,
+            )

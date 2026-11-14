@@ -49,6 +49,12 @@
   success or settlement. Diagnostics preserve permits/drain and existing INFO counts, and do
   not infer retry schedules, DLQ creation, provider status or remote IDs from boolean ACKs.
 
+- Runtime lifecycle observations include accepted configuration/preflight, measured session
+  entry, cleanup and drain, with fixed fatal reasons and unchanged first-error identity.
+  Optional polling lifecycle observations cover admission close, shared-grace expiry and
+  cancellation requests. Retention and metric probes report measured normal-return facts;
+  early configuration/preflight failures remain outside the configured logger lifecycle.
+
 ### 2026-11-13
 
 #### Added

@@ -6,7 +6,12 @@ from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.runtime_support import RuntimeSettings
 from relay_engine.application.runtime_tasks import RuntimeTasks
 from relay_engine.contracts.observability import RuntimePublisher
-from relay_engine.domain.diagnostics import MAX_DIAGNOSTIC_COUNT, LifecycleDetail
+from relay_engine.domain.diagnostics import (
+    MAX_DIAGNOSTIC_COUNT,
+    DiagnosticMeasurements,
+    LifecycleDetail,
+    MaintenanceDetail,
+)
 from relay_engine.domain.runtime_status import FileIdentity, RuntimePhase, RuntimeSnapshot
 from relay_engine.infrastructure.json_logging import JsonLogWriter
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
@@ -91,6 +96,7 @@ class RuntimeMonitor:
 
     async def metrics(self, writer: JsonLogWriter) -> None:
         now = self.timing.clock()
+        started = self.timing.monotonic() if self.diagnostics.enabled else None
         async with open_operations_reader(self.settings) as reader:
             completed = False
             try:
@@ -98,6 +104,12 @@ class RuntimeMonitor:
                 completed = True
             finally:
                 self.tasks.capture(completed)
+        if self.diagnostics.enabled and started is not None:
+            self.diagnostics.emit(MaintenanceDetail(
+                "metrics", measurements=DiagnosticMeasurements(
+                    duration_ms=max(0, int((self.timing.monotonic() - started) * 1000)),
+                ),
+            ))
         gauges: tuple[tuple[str, int], ...] = (
             ("inbound_pending", sample.pending_events),
             ("delivery_backlog", sample.pending_deliveries + sample.retry_deliveries

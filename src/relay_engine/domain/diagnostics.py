@@ -100,8 +100,14 @@ class _PhaseDetail:
 
 @dataclass(frozen=True, slots=True)
 class LifecycleDetail(_PhaseDetail):
-    stage: Literal["beginning", "running", "stopping", "drained"]
-    _stages = ("beginning", "running", "stopping", "drained")
+    stage: Literal[
+        "beginning", "configuration", "preflight", "session", "running", "stopping",
+        "admission_closed", "grace_expired", "cancel_requested", "cleanup", "drained",
+    ]
+    _stages = (
+        "beginning", "configuration", "preflight", "session", "running", "stopping",
+        "admission_closed", "grace_expired", "cancel_requested", "cleanup", "drained",
+    )
 
 
 @dataclass(frozen=True, slots=True)
