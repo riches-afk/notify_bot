@@ -51,6 +51,13 @@
 - Matrix onboarding terminal input uses cancellable canonical POSIX reads without blocked
   worker threads. Password reads suppress echo, reject non-TTY fallback, restore descriptor and
   terminal flags, and discard partial secrets; origin consent and target choice stay explicit.
+- `scripts/matrix_onboard.py` composes the retained login and native per-device verification
+  under one private credential lock, publishing ready only after fresh coverage and physical
+  drain. Cold help, target choice, safe failures and signal-driven interruption are covered by
+  real PTY tests; queued native SAS events outside an intended session are discarded before
+  SDK verification, preserving trust guards during interrupted-session resume.
+  A separate loopback acceptance verifies same-store encrypted engine handoff without onboarding
+  sending room data, creating inbox storage or starting the pipeline.
 - Optional runtime `engine.log_file` adds UTF-8 append-only JSONL output alongside existing
   stderr, sharing `engine.log_level` and identical safe records. Default/null preserves the
   previous engine serialization; routing snapshot bytes/hashes and SQLite formats are unchanged.

@@ -21,7 +21,9 @@ class MatrixVerificationClient(OnboardingSasClient, MatrixOnboardingClient):
             raise MatrixVerificationError("unsupported")
         if isinstance(to_device_event, KeyVerificationEvent):
             peer = self.intended
-            if peer is None or to_device_event.sender != peer.user_id:
+            if peer is None:
+                return None
+            if to_device_event.sender != peer.user_id:
                 raise MatrixSessionError("permanent")
             if isinstance(to_device_event, KeyVerificationStart):
                 if (self.transaction_id is not None
