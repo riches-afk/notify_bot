@@ -118,6 +118,14 @@
   phase-specific DEBUG and ACK meanings, timing, privacy, bounded-buffer drops and disk usage.
   The manual-test entry documents the small real-CLI loopback logging acceptance runner.
 
+#### Changed
+
+- Matrix user guidance documents retained onboarding phases, ready-only run credentials,
+  direct-start SAS compatibility and independent manual operator recovery. The profile now
+  explicitly places inbox and crypto state under `runtime/`; existing configurations, default
+  wire values and historical snapshots are not migrated. The manual guide distinguishes real
+  onboarding PTY/same-store handoff acceptance from the existing fingerprint-trust runner.
+
 ### 2026-11-13
 
 #### Added

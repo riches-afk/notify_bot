@@ -316,3 +316,25 @@ JSONL logs and a safe summary, not fixture payloads or credentials. The runner c
 file/stderr tee, append, permissions, phase correlation/timings, uncertain-send ACKs, cold reads,
 DLQ requeue and restart against durable state and independent receipts. It requires normal
 SIGTERM exits without forced cleanup. These small checks are not provider or load acceptance.
+
+## Matrix Onboarding PTY Acceptance
+
+This separate runner drives `scripts/matrix_onboard.py` through real PTYs against verified
+loopback TLS and synthetic accounts. Native SDK peers initiate direct-start emoji SAS;
+the runner checks hidden passwords, retained login, interrupted and repeated-ready resume,
+own-account sibling coverage, no onboarding room send and no inbox creation.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m tests.manual.matrix_onboard_acceptance
+```
+
+After onboarding, a separate explicit action consumes the ready file through the run-only
+credential mapping and real engine Client factory. Native peers must decrypt its encrypted
+send while the sender identity, credentials and crypto database inode remain unchanged.
+The safe JSON report under `runtime/` contains counts, booleans and a body digest, not secrets
+or terminal recordings. Temporary state and TLS files also stay under unique `runtime/` roots.
+
+This is not live Element/provider, full legacy-only negotiation, cross-platform or load
+acceptance. The supplied SDK rejects modern request/ready/done verification; the fixture
+does not add a protocol workaround. The original manual fingerprint-trust runner above is
+a separate scenario and cannot stand in for onboarding completion.

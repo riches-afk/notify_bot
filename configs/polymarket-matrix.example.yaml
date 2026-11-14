@@ -1,6 +1,10 @@
 # Schema example only, not a prepared provider configuration.
 # Both storage paths resolve against the working directory, not this YAML directory.
-# Provision and verify a dedicated Matrix device before running the pipeline.
+# Keep operational YAML and all runtime state under runtime/; keep this example in configs/.
+# Use scripts/matrix_onboard.py for an existing account/room, or the separate manual mode.
+# Run with --matrix-credentials FILE only after onboarding is ready; env-only run still works.
+# Keep credentials and their stable sibling lock outside the dedicated crypto directory.
+# Explicit example paths do not migrate existing configs, defaults or historical snapshots.
 schema_version: 1
 engine:
   timezone: UTC
@@ -19,7 +23,7 @@ engine:
 #     password_env: RELAY_PROXY_PASSWORD
 
 storage:
-  sqlite_path: ./data/relay.db
+  sqlite_path: ./runtime/relay.db
   busy_timeout_ms: 5000
   retention_days: 30
 
@@ -58,7 +62,7 @@ clients:
       device_id_env: MATRIX_DEVICE_ID
       access_token_env: MATRIX_ACCESS_TOKEN
       pickle_key_env: MATRIX_PICKLE_KEY
-      crypto_store_path: ./data/matrix
+      crypto_store_path: ./runtime/matrix
       timeout_seconds: 30
       max_concurrency: 1
 

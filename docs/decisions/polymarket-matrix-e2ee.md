@@ -90,11 +90,15 @@ revision 区分 A-B-A 的再次出现，不会因旧 A 的 signature 相同而�
 client ID 为 `matrix`、plugin 为 `matrix_e2ee`。来源产出 text，路由无需 processor。
 目标精确保持 `destination: {url_env: MATRIX_ROOM_ID}`；环境值是 room ID，不是 Apprise URL。
 相对 `storage.sqlite_path` 与 `crypto_store_path` 均相对于工作目录，不相对于 YAML。
+示例现在显式使用 `./runtime/relay.db` 与 `./runtime/matrix`；操作配置、日志、备份、锁和凭证也在 `runtime/` 下，
+tracked example 留在 `configs/`。这里只改示例，不迁移既有操作配置或 persisted snapshots，
+不改变 schema/defaults、历史 `crypto_store_path` 默认值或 `destination.url_env` wire format。
 
 `MatrixOptions` 默认引用 `MATRIX_HOMESERVER`、`MATRIX_USER_ID`、`MATRIX_DEVICE_ID`、
 `MATRIX_ACCESS_TOKEN`、`MATRIX_PICKLE_KEY`。目标再引用 `MATRIX_ROOM_ID`。
 `config check` 只检查这些环境名称存在，不读值、不创建 SDK、inbox 或 crypto store，不发网络请求。
-它可能导入受信任的 Entry Points，不是插件沙箱。`.env` 不自动加载，秘密由环境或 secret manager 注入。
+它可能导入受信任的 Entry Points，不是插件沙箱。`.env` 不自动加载，environment-only 模式由环境或 secret manager 注入秘密；
+新增凭证文件仅在显式 `run --matrix-credentials FILE` 时消费，`config check` 与 cold reads 不读取该文件。
 
 `builtin_registry()` 仍是 schema-only。默认 polling/streaming acquisition 已绑定
 `polymarket_top10`；默认 [client_registry](../../src/relay_engine/application/client_registry.py)
@@ -109,6 +113,10 @@ client ID 为 `matrix`、plugin 为 `matrix_e2ee`。来源产出 text，路由�
 当前依赖固定为 `matrix-nio[e2e]==0.26.0`、`vodozemac==0.10.0`、`peewee==3.19.0`、
 `aiohttp==3.14.5`、`yarl==1.25.1`。SDK 和持久化适配在 infrastructure 内，
 client 对外只暴露 text-only encrypted session 契约。
+onboarding 的 SAS 依赖同版本的本地 fixed build，checkout commit 为
+`f8de51fcc8432616d325a32e00fc0155d4d3c432`，包含已核验的 commitment/MAC 与 native emoji 修正。
+版本号不足以证明实际安装含这些修正；原始未修补 `0.26.0` 未验证为等价，copied installation 也不会随 checkout 更新。
+固定依赖不变，不安装、降级或加入协议 workaround。
 
 Each serial send attempt follows these gates:
 
@@ -121,7 +129,8 @@ Each serial send attempt follows these gates:
 7. Require exact acknowledged sharing coverage, then permit one encrypted room send for the expected transaction/session.
 8. Physically drain HTTP, close SQL and release the lock; discard the outbound Megolm session for this attempt.
 
-exact sender device 的 keys 自动核对，其余包括同账号其他设备都要人工双指纹 pin。
+exact sender device 的 keys 自动核对，其余包括同账号其他设备都要匹配的双 key pin 与 SDK trust，
+可来自已完成的 onboarding SAS 或独立人工双指纹模式。
 unknown、新增、changed、ignored、blacklisted、deleted 或不完整证据均阻止发送。
 签名有效只认证 candidate，不授信。当前 SDK 跨用户同 device ID 字符串可能跳过 sharing，
 尤其与 sender device ID 相同时；覆盖检查会 fail closed，不允许静默漏发。
@@ -143,11 +152,58 @@ transaction ID 由 durable delivery ID 稳定派生，只在同一设备、endpo
 进入 room send 后超时或断连可留下 `unknown`，远端也许已收到；仍是 at-least-once，
 不是 exactly-once。不推断接收者已解密或已读。
 
+## Onboarding And Run-Only Credentials
+
+新增脚本面向**已有 MXID**，不注册账号：
+`PYTHONPATH=src python3 scripts/matrix_onboard.py -c PATH [--credentials FILE] [--target-id ID] [--resume]`。
+凭证默认 `runtime/matrix-onboard/credentials.json`，唯一 Matrix target 自动选择，多个时提示选择；
+client 从 target 推导，没有 `--client-id`。`--help` 不读取配置、凭证或 SDK，也不访问网络。
+nio HTTPS discovery 后先展示并明确确认 origin，再隐藏输入密码；login 禁用 crypto initialization，
+返回的专用 device/token 和持久高熵 pickle key 先落盘，再输入既有 room 并授权 provision 唯一 engine store。
+流程不自动 join/create、切换加密、test-send 或启动 Runtime。
+
+被动接收另一客户端发起的 direct-start emoji SAS，覆盖 joined members 的全部 nondeleted devices，
+包括自己的 sibling devices，只排除精确 sender `(user_id, device_id)`。
+用户确认须与真实完成的 native SAS、精确 transaction/peer/Ed25519、fresh signed Curve25519 绑定，
+再在既有 SQLite 边界原子写入双 key pin 与 SDK trust；server-signed keys 本身只是 candidates。
+ordinary production trust guard 与独立人工 `MatrixTrustProof` 语义不放宽，人工双指纹不是 onboarding fallback。
+两个 native confirmation orders 均由同一 proof 约束，不能把 UI 输入或注入 store 当成协议完成。
+
+凭证 schema version 为 `1`，阶段依次为 `login_pending`、`authenticated`、`provisioning`、`verifying`、`ready`。
+只有 native completion 与最终 fresh signed room-device coverage 均通过，才发布 `ready`；
+新增设备须补验证，changed keys 阻止完成。它不是登录成功、provider 健康、送达或持续 liveness 声明。
+已有状态要求显式 `--resume`，精确字段与恢复操作见[运行手册](../matrix-e2ee-runbook.md#私有凭证与显式恢复)：
+
+- `login_pending` 没有响应 credentials，远端 session 可能已创建；拒绝静默重登，须先由操作人员对账处理。
+- `authenticated` 保留登录后可继续 room/provision；`provisioning` 只恢复完整既有 store，missing/partial/corrupt 不删除重建。
+- `verifying` 保留完成的设备信任，只为缺失授权重做 SAS；`ready` 重验前先持久退回 `verifying`。
+- 取消或意外错误不发布未完成的 ready，保留同一身份与进度，physical drain 后才释放文件/crypto 所有权。
+
+JSON 不保存密码、私钥或 pins，不复制其他 SDK store；同一 token/device/pickle key 与唯一 crypto store 直接交给 engine。
+凭证目录 `0700`、文件与锁 `0600`，校验 effective UID 并拒绝 symlinks/hardlinks。
+原子替换凭证文件，稳定 sibling onboarding lock 位于 crypto 目录之外且不删除/替换；
+crypto 仍只允许 `crypto.db`、`owner.lock`、WAL/SHM。JSON 与 SQLite 没有跨文件原子事务，不支持旧 crypto clone 恢复。
+
+`run --matrix-credentials FILE` 仅接受 ready 与精确 target/client/crypto-path binding，
+按既有环境引用名构造进程内 mapping，冲突 ambient values 或承载不同值的 aliases 均拒绝。
+不修改 `os.environ`、YAML 或 historical snapshots；完整配置验证仍要求其他引用的环境名称和运行 secrets。
+未给此 flag 时原有 environment-only 路径不变，手工 operator commands 也不消费该文件。
+
+整体应用入口负责 credential lock、登录、设备验证、physical drain 与 ready 发布；
+直接调用低层入口时，调用者仍须拥有 onboarding files，并在完整验证与 drain 后才发布 ready/释放锁：
+
+| API | 结果与边界 |
+| --- | --- |
+| `application.matrix_onboarding.complete_matrix_onboarding(binding, credentials_path, prompts, *, resume=False)` | Await for retained `MatrixReady`; owns the credential lock through completion and durable publication. |
+| `application.matrix_onboarding_login.login_matrix_onboarding(binding, files, prompts, *, resume=False)` | Await for `MatrixVerifying`, not ready. |
+| `application.matrix_onboarding_verification.verify_matrix_onboarding(settings, room_id, prompts)` | Await for `MatrixVerificationReport` after fresh coverage; does not publish credential state. |
+| `application.matrix_credentials.matrix_credentials_environment(config_path, credentials_path)` | Return a process-local `Mapping[str, str]` for run; does not mutate `os.environ`. |
+
 ## Operator And State Contracts
 
-当前 CLI 为 `matrix provision / inspect / devices / trust / untrust`，完整 flags 与例子见
-[运行手册](../matrix-e2ee-runbook.md)。操作人员提供专用 token/device；不实现账号创建、
-login、password、OAuth、SAS、cross-signing、server key backup、Matrix backup/rekey/import。
+原有独立手工 CLI 为 `matrix provision / inspect / devices / trust / untrust`，完整 flags 与例子见
+[运行手册](../matrix-e2ee-runbook.md)。此模式由操作人员提供专用 token/device，不执行 login/password/SAS，
+也不替代 onboarding 完成。两种模式都不实现账号创建、OAuth、cross-signing、server key backup 或 Matrix backup/rekey/import。
 不得复用已发布 E2EE keys 的 Element device 或复制其他 SDK 状态。
 
 provision 先验证精确 `whoami` 与 fresh remote device absence，才在新空私有目录建 account。
@@ -208,12 +264,23 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
 - [CLI device trust](../../tests/application/test_matrix_operator_devices.py) 与
   [rotation](../../tests/application/test_matrix_operator_rotation.py)：逐设备双 key、真实解密与撤销后再授权。
 - [Session device gates](../../tests/infrastructure/test_matrix_session_devices.py)：未知、changed 与跨用户 ID 冲突拒绝。
+- [Onboarding login resume](../../tests/application/test_matrix_onboarding_login_resume.py)：保留登录、显式恢复及重验前撤回 ready。
+- [Native passive SAS](../../tests/application/test_matrix_onboarding_verification.py) 与
+  [coverage](../../tests/application/test_matrix_onboarding_verification_coverage.py)：真实 direct-start 交换、本人其他设备与 fresh coverage。
+- [Run-only credentials](../../tests/application/test_matrix_credentials_validation.py)：非 ready、绑定、ambient conflict 与 aliases 拒绝。
 
 这些链接标明当前组件自测范围，不是此文档执行了这些测试或最终验收的证明。
+direct-start 只有合成 loopback 证据。native modern `request/ready/done` 不支持并会明确报错，
+完整 legacy-only negotiation 与 live Element/account/provider 未验证，不承诺 UI 兼容或协议转换。
+验证可区分跨用户相同 device ID，但不会解除 native delivery sharing 的碰撞限制，发送仍可 fail closed。
+最终脚本 CLI tests/交互验收须由当次执行记录证明，不能从既有手工 trust 验收推定通过。
+脚本的独立真实 PTY 与同一 store 加密交接入口是
+[matrix_onboard_acceptance](../../tests/manual/matrix_onboard_acceptance.py)，
+其安全报告保存在 `runtime/`；命令与证据边界见[运行手册](../matrix-e2ee-runbook.md#7-超时关闭与验收限制)。
 整条 real-CLI 验收入口为 [polymarket_matrix_acceptance](../../tests/manual/polymarket_matrix_acceptance.py)，
 精确源码与解包 wheel 命令见 [运行手册](../matrix-e2ee-runbook.md#7-超时关闭与验收限制)。
 它核对 18 项限定场景、独立解密、持久化历史与实际子进程来源；最终全量 gates 和工件身份
 仍须绑定当次实际执行记录，不从入口存在或本文链接推定 PASS。
 没有本功能的 10k stress 结论，旧 Phase 8 的 PASS、负载结果与 candidate 批准不能继承。
-当前环境的公开 Gamma 只读 probe 为 connect timeout，没有获取数据；真实 Matrix credentials
+既有记录中的公开 Gamma 只读 probe 为 connect timeout，没有获取数据；当时真实 Matrix credentials
 缺失，未进行真实 login/send/trust。外部接受性验收待完成，其他 Python、平台和 UI 仍未验证。

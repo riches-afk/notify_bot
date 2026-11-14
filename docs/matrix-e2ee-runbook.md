@@ -10,7 +10,7 @@
 [运行手册](operating-runbook.md)。
 
 需要代理时，在操作 YAML 顶层显式设置 `network.proxy.enabled: true`，默认关闭，详见[全局 SOCKS5 指南](network-proxy.md)。
-启用后，Matrix 发送与 `matrix provision/devices/trust` 使用同一代理；`matrix inspect/untrust`
+启用后，Matrix 发送、onboarding 与 `matrix provision/devices/trust` 使用同一代理；`matrix inspect/untrust`
 保持离线且不要求代理凭证值，原有 Matrix 身份要求不变。代理失败不回退直连，E2EE 与设备 pins 不变。
 启用全局代理时，仍启用的 Apprise 或其他不支持该策略的网络绑定会在 SQLite 与运行任务之前拒绝启动。
 
@@ -21,15 +21,22 @@
 - 使用者须预先提供依赖。当前固定版本为 `matrix-nio[e2e]==0.26.0`、
   `vodozemac==0.10.0`、`peewee==3.19.0`、`aiohttp==3.14.5`、`yarl==1.25.1`，
   以 [pyproject.toml](../pyproject.toml) 为准，不在此提供安装或升级流程。
-- 示例的 `storage.sqlite_path: ./data/relay.db` 是 durable inbox；
-  `crypto_store_path: ./data/matrix` 是另一个独立的加密状态目录。
+- onboarding 的 SAS 修正依赖使用者提供的 `matrix-nio 0.26.0` 本地 fixed build，
+  对应 checkout commit `f8de51fcc8432616d325a32e00fc0155d4d3c432`。
+  版本号相同不证明补丁已包含，原始未修补 SDK 未验证为等价；copied installation 不会随 checkout 更新。
+  本功能不修改固定依赖，不提供降级、替换或协议 workaround。
+- 示例显式设置 `storage.sqlite_path: ./runtime/relay.db` 作为 durable inbox；
+  `crypto_store_path: ./runtime/matrix` 是另一个独立的加密状态目录。
   **两者均按工作目录解析，不按 YAML 文件目录解析。** 从仓库根目录执行全部源码命令，
   实际操作配置须确认选中的 inbox，而不是盲目复用旧示例数据库。
+- 操作 YAML、日志、DB/sidecars、锁、备份及凭证都保存在 `runtime/` 下；tracked example 仍在 `configs/`。
+  示例路径变更不会迁移既有操作配置或 persisted snapshots，也不改变默认值与历史 wire format。
+  旧路径需由操作人员在停止/drain 后单独处理，不能因此重写历史 snapshot 或复制旧 crypto clone。
 - inbox 父目录须私有、由运行进程的 Linux effective UID 拥有，并位于可靠本地 WAL 存储。
   crypto 目录必须为同一 effective UID 所有的 `0700` 目录，文件必须为 `0600`；
   不得有 symlink 路径或 hardlinked 文件。
 - crypto 目录专用，只允许 `crypto.db`、稳定的 `owner.lock`、
-  `crypto.db-wal`、`crypto.db-shm`。不要把 `.env`、日志或备份放进去。
+  `crypto.db-wal`、`crypto.db-shm`。不要把凭证 JSON、onboarding lock、`.env`、日志或备份放进去。
   新建身份只接受空目录或新的私有目录；已有、部分写入或损坏的状态不能通过删除重建来处理。
 - 状态使用 `WAL + FULL`，校验 SDK schema `2`、adapter identity version `1`、
   身份与 pickle。未知 schema 或身份不匹配会拒绝继续，不自动迁移或修复密钥。
@@ -42,15 +49,16 @@
 ## 2. 环境引用与只读检查
 
 [.env.example](../.env.example) 只列名称，**程序不会自动加载 `.env` 文件**。
-由进程环境或 secret manager 注入实际值，不打印、提交或复制秘密到工单。
+原有 environment-only 模式由进程环境或 secret manager 注入实际值；onboarding 模式由
+`run --matrix-credentials FILE` 提供选中绑定的进程内 overlay。两者都不将秘密写入 YAML、日志或工单。
 
 | 环境名称 | 实际运行含义 |
 | --- | --- |
 | `MATRIX_HOMESERVER` | 授权 homeserver 的 HTTPS origin，不带 API path、query 或 fragment。 |
 | `MATRIX_USER_ID` | 与 token 对应的完整 Matrix user ID。 |
 | `MATRIX_DEVICE_ID` | 此工具专用的 device ID，与 token 的 `whoami` 完全一致。 |
-| `MATRIX_ACCESS_TOKEN` | 操作人员已取得的该 device token，不能为空。 |
-| `MATRIX_PICKLE_KEY` | 至少 32 字符的私有高熵密钥，必须由 secret manager 持续保留。 |
+| `MATRIX_ACCESS_TOKEN` | 与专用 device 对应的 token，不能为空。 |
+| `MATRIX_PICKLE_KEY` | 至少 32 字符的私有高熵密钥，须由 secret manager 或私有 onboarding 文件持续保留。 |
 | `MATRIX_ROOM_ID` | 已获授权、发送者已加入且启用 Megolm 的 room ID，不是 Apprise URL。 |
 
 不要每次启动生成新 pickle key；长度检查不能代替足够的熵。丢失或换错 key 会使既有状态不可用。
@@ -71,17 +79,91 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/polymarket-matrix
 `config check` 校验 YAML、schema、引用、环境名称存在性与 canonical snapshot，
 不解析秘密值、不调用 adapter factory、不加载 Matrix SDK、不打开 inbox 或 crypto store，
 也不访问网络；受信任的插件 Entry Points 仍可能被导入。
+它不接受 `--matrix-credentials`，也不读取该文件；onboarding 不会替 `config check` 设置环境名称。
 成功不证明 placeholder 是有效 homeserver、room、token 或 pickle key。
 **绝不使用 placeholder 执行 `run` 或任何 Matrix provider 操作。**
 
 以下命令均使用另行准备、已获授权的 `OPERATOR_CONFIG`，它是待替换的文件名，
-不是已提供的配置或 shell 环境变量赋值。`RECEIVER`、`DEVICE`、`ED`、`CURVE` 与
+应位于 `runtime/` 下，不是已提供的配置或 shell 环境变量赋值。`FILE`、`ID`、`RECEIVER`、`DEVICE`、`ED`、`CURVE` 与
 `DEAD_LETTER_ID` 也是替换标记；文件名和参数按需引用。
 
 ## 3. 取得专用设备并 provision
 
-账号、token 和 device 必须由操作人员通过授权 homeserver 的登录或设备流程取得。
-本工具不创建账号，不做 login、password、OAuth、SAS、cross-signing 或 server key backup。
+### 交互式 onboarding
+
+已有账号与已加入、启用 Megolm 的 room 才能使用此流程，不注册账号。先停止并 drain Runtime
+及其他 crypto state 使用者，在 POSIX 交互终端执行：
+
+```bash
+PYTHONPATH=src python3 scripts/matrix_onboard.py --help
+PYTHONPATH=src python3 scripts/matrix_onboard.py -c OPERATOR_CONFIG
+```
+
+完整参数形式为 `-c PATH [--credentials FILE] [--target-id ID] [--resume]`。
+`--credentials` 默认 `runtime/matrix-onboard/credentials.json`；只有一个可选 Matrix target 时自动选择，
+多个时提示选择，也可显式给 `--target-id matrix_room`。client 从 target 推导，**没有 `--client-id`**。
+`--help` 是 cold help，不读取配置或凭证、不加载 SDK、不请求网络。
+
+1. 输入现有完整 MXID，不是新账号名。nio discovery 解析 HTTPS homeserver，展示实际 origin；
+   操作人员明确同意后才检查 password flow 并隐藏输入密码。无 password flow 不会改走 OAuth 或注册。
+2. 登录创建新的专用 `relay-engine` device，登录 client 关闭 crypto initialization，
+   不预建另一套 SDK crypto account。密码不持久化；响应 token/device 与高熵 pickle key
+   先保存为 `authenticated`，再提示输入既有 room ID，并按 engine 的授权检查 provision 唯一 crypto store。
+3. 查询 joined members 与 fresh signed devices，逐个提示待核验设备。
+   在对应的另一客户端主动发起 **direct-start emoji SAS**，本工具被动接收；
+   对照双方完整七个 emoji，只有一致才确认。所有未删除的 joined member devices 都在范围内，
+   包括本人其他设备；只排除精确的发送端 `(user_id, device_id)`，不按 device ID 字符串批量排除。
+4. 本地确认不是成功凭据。须等 native `Sas.verified` 完成、精确 transaction/peer/Ed25519
+   与 fresh signed Curve25519 关联成功，才原子保存该设备的双 key pin 与 SDK trust。
+   server 返回的 signed keys 只是 candidates，不是独立用户信任证明。
+5. 最后重新核对 fresh signed room-device coverage；新增设备须完成核验，变更 keys 会阻止完成。
+   只有全部覆盖通过才发布 `ready`。登录成功、按下确认或已有部分 pins 均不等于完成，
+   `ready` 也不证明 provider 健康、送达或持续在线；发送时仍执行独立的实时检查。
+
+不自动 join/create room、开启或切换加密、test-send，也不启动 Runtime。
+当前 native modern `request/ready/done` 不支持，会明确失败并提示使用支持 direct-start SAS 的客户端，
+不转换协议或改用人工双指纹来宣告 onboarding 完成。
+direct-start 仅有合成 loopback 证据，完整 legacy-only negotiation 与真实 Element/account/provider 互通未验证。
+跨用户相同 device ID 可在验证时按完整身份区分，但 native delivery sharing 的碰撞限制仍然存在，
+因此完成验证不保证这种配置可以发送，须保留后文的 fail-closed 限制。
+
+### 私有凭证与显式恢复
+
+JSON schema 为 `schema_version: 1`，字段为 `phase`、`client_id`、`target_id`、`homeserver`、
+`user_id`、`device_id`、`access_token`、`pickle_key`、`room_id`、`crypto_store_path`。
+它不保存密码、私钥或 pins，也不替代 `crypto.db`。始终保留同一个 token/device、高熵 pickle key
+和同一份 engine crypto store，不复制其他 SDK store，也不恢复旧 crypto clone。
+成功后保留专用 session，不 logout；关闭连接不等于撤销 token。
+
+凭证父目录为 effective UID 所有的 `0700`，凭证及锁为 `0600`，拒绝 symlinks/hardlinks。
+凭证通过原子文件替换写入；默认文件的稳定 sibling lock 为 `.credentials.json.onboarding.lock`，
+自定义文件名时仍在凭证同目录生成对应锁。两者都在 crypto 目录之外，永远不要删除或替换锁。
+JSON 与 crypto SQLite **没有跨文件原子事务**，
+恢复依赖已保存阶段与身份，不是两个文件的同步回滚。
+
+已有状态只接受显式恢复，使用原配置、原凭证路径及相同 target：
+
+```bash
+PYTHONPATH=src python3 scripts/matrix_onboard.py -c OPERATOR_CONFIG \
+  --credentials runtime/matrix-onboard/credentials.json --resume
+```
+
+| 已保存阶段 | 恢复边界 |
+| --- | --- |
+| `login_pending` | 没有响应 token/device，远端却可能已创建 session；脚本拒绝静默重登。先由操作人员在授权 homeserver 对账处理远端 session，不删除文件后盲目重试。 |
+| `authenticated` | 保留登录与 pickle key；可继续 room 输入及首次 provision，不再登录。 |
+| `provisioning` | 只恢复完整的既有 crypto store；missing/partial/corrupt 或 wrong-key 均失败，不删除重建 keys。 |
+| `verifying` | 复用同一身份和已持久化的设备信任，只为仍缺授权的设备重做 SAS，并重新核对 coverage。 |
+| `ready` | 网络重验前先持久退回 `verifying`；重验完成后才能再次发布 `ready`。 |
+
+拒绝、取消或意外错误不会把未完成流程标为 `ready`；保留已落盘的身份与进度，
+等待 terminal、HTTP、SDK/SQL physical drain 后才释放所有权。不要强杀后删除状态或换身份重跑。
+
+### 独立手工 provision 模式
+
+以下是原有 environment-only/manual operator 模式，不是 onboarding 的 fallback 或完成替代方式。
+账号、token 和 device 由操作人员通过授权 homeserver 的登录或设备流程取得；
+`matrix provision` 本身不 login 或执行 SAS。两种模式都不做 cross-signing 或 server key backup。
 **不要复用已经由 Element 或其他客户端发布过 E2EE keys 的 device token，
 不要从其他 SDK 复制 crypto state。** 为此发送端使用唯一、专用的 device ID。
 
@@ -114,6 +196,8 @@ PYTHONPATH=src python3 -m relay_engine matrix provision -c OPERATOR_CONFIG \
 
 ## 4. 查询 candidate，独立核对两把公钥
 
+本节只适用于独立人工双指纹模式，不作为 emoji onboarding 的替代完成流程。
+
 发送者须已加入获授权的加密 room。先查询当前成员的 signed device candidates：
 
 ```bash
@@ -129,7 +213,7 @@ PYTHONPATH=src python3 -m relay_engine matrix devices -c OPERATOR_CONFIG \
 并分别核对**完整、未分组的 Base64 Ed25519 和 Curve25519 公钥**。
 不是仅核对缩写、显示名或一把 key。不要把 server query 的两列原样复制后当成独立核验，
 也不要写 `trust all`、`--yes` 或自动批量授信脚本。
-本工具没有 SAS/cross-signing 流程；若接收端界面不能可靠提供两把完整公钥，
+此手工命令不执行 SAS/cross-signing；若接收端界面不能可靠提供两把完整公钥，
 应另行建立可信核对方法，不声称该 UI 已经互通。
 
 仅对已独立确认的一个 device 执行：
@@ -152,7 +236,20 @@ unknown、新增、指纹变化、ignored、blacklisted、deleted 或证据不�
 
 ## 5. 启动、观察与维护
 
-准备好真实配置、provision 与所有接收设备 pins 后，才启动 pipeline：
+onboarding 已发布 `ready` 后，显式使用它保留的身份和 crypto store：
+
+```bash
+PYTHONPATH=src python3 -m relay_engine run -c OPERATOR_CONFIG \
+  --matrix-credentials runtime/matrix-onboard/credentials.json
+```
+
+`--matrix-credentials FILE` 只属于 `run`，仅接受 ready 文件；要求选中 target/client 与配置的
+crypto path 精确绑定。六个值通过配置已有环境引用名称进入进程内 mapping，
+与 ambient environment 冲突或同一引用名承载不同值时拒绝，不静默覆盖。
+不修改 `os.environ`、YAML 或 secret-free historical snapshots，也不打开另一套 crypto store。
+仍执行完整配置验证，无关来源/目标/代理引用的环境名称及实际运行 secrets 仍须单独提供。
+
+原有 environment-only 路径保持有效：准备真实环境值、provision 与所有接收设备 pins 后执行：
 
 ```bash
 PYTHONPATH=src python3 -m relay_engine config check -c OPERATOR_CONFIG
@@ -181,7 +278,7 @@ PYTHONPATH=src python3 -m relay_engine queue list -c OPERATOR_CONFIG --limit 50 
 PYTHONPATH=src python3 -m relay_engine dlq list -c OPERATOR_CONFIG --limit 50
 ```
 
-这些 inbox cold reads 不要求 Matrix secrets/SDK；`health` 只是近期 Runtime 观测与 DB probe，
+这些 inbox cold reads 不要求 Matrix secrets/SDK 或 onboarding 文件；`health` 只是近期 Runtime 观测与 DB probe，
 不是 homeserver 健康、消息解密或接收者已读检查。
 每次实际发送都新建 Megolm session，持久保留本地身份、pins 与 Olm state。
 稳定 delivery transaction ID 只在**同一设备、同一 endpoint 与 server 去重缓存范围内**减少重复。
@@ -204,6 +301,9 @@ Matrix 五类运维操作的依赖与副作用不同：
 已知失败返回 exit `1` 与安全 `category`，成功 exit `0`，用法错误 exit `2`。
 
 ### 指纹变化或撤销
+
+以下是独立人工双指纹模式的维护步骤，不是 onboarding 的补验证或完成方式；
+onboarding 的中断与缺失 SAS 仍按第 3 节显式 `--resume` 处理。
 
 维护前停止并 drain Runtime，确保锁所有者已退出。不要尝试直接信任替换后的 active pin：
 
@@ -234,6 +334,7 @@ Olm ratchet rollback 与 key reuse 的风险不能靠文件完整性检查解决
 本 adapter **不能检测一个结构合法但已经回滚的旧状态**。
 
 - 分别保护当前 crypto state 与持久 pickle key；secret manager 与私有状态不能因重启或部署被替换。
+  onboarding 模式还须保留当前凭证文件中的同一 token/device 与 pickle key，但该 JSON 不是 crypto backup。
   保存的旧 crypto 副本只能用于获准取证或历史用途，不能作为同设备自动续跑备份。
 - 丢失、损坏或回滚过的 crypto state 必须人工恢复：取得新的专用 device，使用新的 state，
   重新 provision，并让接收方明确核验和信任新发送身份，再重新核验本地接收设备 pins。
@@ -257,8 +358,19 @@ Ctrl-C 或 `SIGTERM` 请求停机后，等待物理 drain 和进程退出。
 当前已有组件自测覆盖合成 TLS loopback、真实 Olm/Megolm 加解密、持久身份重启、
 拒绝未授权设备及 CLI 运维路径；相关代码入口见
 [实现与证据边界](decisions/polymarket-matrix-e2ee.md#verification-and-limits)。
+onboarding 的 direct-start SAS 组件覆盖不等于最终脚本 CLI 验收；脚本 tests 与实际交互结果须由当次执行记录确认，
+不能从以下既有手工 trust runner 的结果推导 onboarding 已通过。
+新增的独立 [onboarding acceptance](../tests/manual/matrix_onboard_acceptance.py) 通过真实 PTY 驱动脚本，
+核对隐藏密码、native SAS、中断及重复 resume，并在 onboarding 结束后单独验证同一 store 的 engine 加密发送与解密：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m tests.manual.matrix_onboard_acceptance
+```
+
+它使用临时 loopback TLS 与合成账户，安全报告保存在 `runtime/`；onboarding 自身必须无 room send、无 inbox DB。
+报告不是实时 provider、Element UI、跨平台或完整 legacy-only negotiation 的验收证明。
 这不等于真实 homeserver、Element UI 或生产互通已通过。
-当前环境对公开 Gamma 的只读探测为 connect timeout，未取得数据；没有真实 Matrix credentials，
+既有记录中对公开 Gamma 的只读探测为 connect timeout，未取得数据；当时没有真实 Matrix credentials，
 未执行真实 provider login、send 或 trust。**外部验收仍待完成。**
 完整 gates 必须绑定本次交付的源码、wheel 与实际执行记录，不能继承旧 Phase 8 PASS、
 旧负载数字或历史批准作为本功能结果。以下已实现的限定验收入口使用真实 CLI、
@@ -278,6 +390,8 @@ runner 的 18 项检查包含榜单/重启抑制、A-B-A、unknown ACK 重试、
 可以安全核对当前操作语法：
 
 ```bash
+PYTHONPATH=src python3 scripts/matrix_onboard.py --help
+PYTHONPATH=src python3 -m relay_engine run --help
 PYTHONPATH=src python3 -m relay_engine matrix --help
 PYTHONPATH=src python3 -m relay_engine matrix provision --help
 PYTHONPATH=src python3 -m relay_engine matrix inspect --help

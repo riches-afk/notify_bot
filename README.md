@@ -15,8 +15,8 @@
 - 每小时观察 Polymarket 按 `volume24hr` 排序的 parent events，榜单有序 IDs 变化时生成完整摘要。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
-- 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备双指纹信任；不会降级为 Apprise 或明文，
-  也不改变旧 Telegram、飞书的非 E2EE 行为。
+- 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任，支持 emoji SAS onboarding 和独立人工双指纹模式；
+  不会降级为 Apprise 或明文，也不改变旧 Telegram、飞书的非 E2EE 行为。
 - 全局 SOCKS5 默认关闭，仅显式设置 `network.proxy.enabled: true` 才启用；
   启用后，支持的网络传输统一使用代理与远端目标 DNS，失败不回退直连。
   启用代理时，若仍启用 Apprise 则拒绝启动；配置与兼容边界见[代理指南](docs/network-proxy.md)。
@@ -63,16 +63,17 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 检查成功不代表凭证有效或目标可达。
 
 新增的 [Polymarket → Matrix profile](configs/polymarket-matrix.example.yaml) 独立于上述示例。
-六个 Matrix 环境名称的只读检查、专用设备 provision 与逐设备信任流程见
-[Matrix E2EE 运行手册](docs/matrix-e2ee-runbook.md)。`.env` 文件不会自动加载，
-实际值须通过进程环境或 secret manager 注入，不打印秘密。
+现有 MXID 的交互式 onboarding、六个 Matrix 环境名称的只读检查及原有手工运维流程见
+[Matrix E2EE 运行手册](docs/matrix-e2ee-runbook.md)。`.env` 文件不会自动加载。
+可用私有 onboarding 凭证文件供 `run` 消费，也可继续通过进程环境或 secret manager 注入实际值。
 
 ### 3. 准备实际运行
 
 **不要用上述 placeholder 凭证或示例 provider 地址执行 `run`。**
 另行准备操作配置，确认真实来源、通知目标、环境凭证和 `storage.sqlite_path`，
 并满足上述数据库目录要求，再使用下面的运行命令。
-凭证通过进程环境提供，不写入 YAML 字面量；启动前请阅读[运行手册](docs/operating-runbook.md)。
+操作 YAML、日志、数据库、备份及凭证均放在 `runtime/` 下，受版本管理的示例仍在 `configs/`。
+凭证不写入 YAML 字面量；启动前请阅读[运行手册](docs/operating-runbook.md)。
 
 ## Current Commands
 
@@ -103,6 +104,30 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 不要并行执行 `run` 与 `db migrate`；具体启停、排错和退出码见[运行手册](docs/operating-runbook.md)。
 
 ### Matrix 专用运维
+
+使用已有 MXID 和已加入的加密 room，不注册账号。先准备 `runtime/` 下的操作配置，
+再在交互终端执行，`PATH` 为该配置的替换标记：
+
+```bash
+PYTHONPATH=src python3 scripts/matrix_onboard.py --help
+PYTHONPATH=src python3 scripts/matrix_onboard.py -c PATH
+PYTHONPATH=src python3 -m relay_engine run -c PATH --matrix-credentials runtime/matrix-onboard/credentials.json
+```
+
+脚本可加 `--credentials FILE`、`--target-id ID`；默认凭证路径如上，client 从 target 推导，
+没有 `--client-id`。已有状态必须显式加 `--resume`，不得删除状态后重新登录。
+流程先用 nio HTTPS discovery 展示并确认 homeserver origin，再隐藏输入密码；
+创建专用 engine device，并逐一接收另一客户端发起的 direct-start emoji SAS。
+范围包含 room 内所有未删除的 joined member devices，包括本人其他设备，只排除精确的发送端自身。
+只有 native SAS 完成且最终 fresh signed coverage 通过后才发布 `ready`，不是登录或输入确认即成功，
+也不是 provider 健康或持续在线证明。脚本不自动 join/create、切换加密、test-send 或启动 Runtime。
+须使用已核验的 `matrix-nio 0.26.0` 本地 fixed build `f8de51f`，版本号本身不足以确认修复；
+modern request/ready/done 不支持，真实 Element/account/provider 互通未验证。
+恢复阶段、私有文件与同一 crypto store 的保留要求见[完整操作说明](docs/matrix-e2ee-runbook.md#3-取得专用设备并-provision)。
+
+原有 environment-only `run -c PATH` 与下面的人工双指纹运维模式仍可独立使用，
+**人工 trust 不是 onboarding 的 fallback 或完成替代方式**。`--matrix-credentials` 仅用于 `run`；
+`config check` 仍只检查环境名称，不读取该文件，cold reads 也不依赖它。
 
 `PYTHONPATH=src python3 -m relay_engine matrix --help` 列出以下操作；
 精确 flags、授权前提和完整源码命令见 [Matrix 手册](docs/matrix-e2ee-runbook.md)。
