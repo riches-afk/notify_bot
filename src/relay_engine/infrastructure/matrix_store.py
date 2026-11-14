@@ -2,7 +2,7 @@ import sqlite3
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from importlib.metadata import version
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.domain.matrix_errors import MatrixSessionError
@@ -14,6 +14,9 @@ from relay_engine.infrastructure.matrix_store_api import (
     SqliteDatabase,
     SqliteStore,
 )
+
+if TYPE_CHECKING:
+    from relay_engine.infrastructure.matrix_sas_proof import SasProofIssuer
 
 SDK_VERSION: Final = "0.26.0"
 SDK_SCHEMA_DIGEST: Final = "f098003018ce426cb54bdab5f9d1781c66069f0e8c8adb775f2a8fdbd05cadf1"
@@ -80,6 +83,7 @@ class GuardedMatrixStore(SqliteStore):
             raise MatrixSessionError("permanent")
         binding.files.check()
         self.binding = binding
+        self._sas_issuer: SasProofIssuer | None = None
         self._initialize = initialize
         connection = binding.connection
         super().__init__(connection.user_id, connection.device_id,
@@ -164,6 +168,9 @@ class GuardedMatrixStore(SqliteStore):
 
     @matrix_logging_scope()
     def verify_device(self, device: OlmDevice) -> bool:
+        if self._sas_issuer is not None and self._sas_issuer.active:
+            self._sas_issuer.consume(self, device)
+            return self._persist_pin(device)
         pin = self.read_pin(device.user_id, device.id)
         if pin is None or pin.revoked or (pin.ed25519, pin.curve25519) != (
             device.ed25519, device.curve25519,
@@ -178,6 +185,9 @@ class GuardedMatrixStore(SqliteStore):
         Only explicit revocation authorizes changed peer keys; SDK key-query saves cannot rotate
         pins. Persist SDK keys, the dual pin and verification together, or roll them all back.
         """
+        self._persist_pin(device)
+
+    def _persist_pin(self, device: OlmDevice) -> bool:
         if device.deleted or not device.ed25519 or not device.curve25519:
             raise MatrixSessionError("permanent")
         previous = device.trust_state
@@ -201,8 +211,9 @@ class GuardedMatrixStore(SqliteStore):
                         "WHERE user_id=? AND device_id=?",
                         (device.ed25519, device.curve25519, device.user_id, device.id),
                     )
-                self.verify_device(device)
+                changed = super().verify_device(device)
             committed = True
+            return changed
         finally:
             if not committed:
                 device.trust_state = previous
