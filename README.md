@@ -133,6 +133,7 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 ## 文档入口
 
 - [运行手册](docs/operating-runbook.md)：配置准备、监控、DLQ、备份恢复与启停。
+- [日志指南](docs/logging.md)：输出位置、级别、DEBUG 隐私边界与排错步骤。
 - [全局 SOCKS5 代理](docs/network-proxy.md)：可选认证、统一传输、Apprise 限制与拒绝绕过的边界。
 - [配置示例](configs/relay.example.yaml)与[环境变量名称示例](.env.example)：了解配置形态与凭证引用。
 - [Polymarket → Matrix 示例](configs/polymarket-matrix.example.yaml)、[专用运行手册](docs/matrix-e2ee-runbook.md)

@@ -66,6 +66,10 @@
   run/delivery correlation, measured stages and private-value exclusion. Dedicated negative
   tests reject missing/duplicate ACKs, invented success/status detail and unsafe output.
 
+- Added an operator logging guide and documentation links covering file/level configuration,
+  phase-specific DEBUG and ACK meanings, timing, privacy, bounded-buffer drops and disk usage.
+  The manual-test entry documents the small real-CLI loopback logging acceptance runner.
+
 ### 2026-11-13
 
 #### Added

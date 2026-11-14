@@ -184,6 +184,16 @@ Unavailable latency and dead/retry totals aren't invented. Metrics are INFO reco
 so `engine.log_level` can suppress them. The bounded buffer drops diagnostics, never
 durable work; reporter `emit` doesn't perform blocking log writes.
 
+Optional `DiagnosticObserver` bindings forward one no-I/O observer through HTTP/WSS acquisition,
+routing, delivery and lifecycle owners. Runtime enables its independent 1024-record buffer
+only at DEBUG; encoded records are capped at 4096 bytes. Explicit openers start no acquisition,
+routing or delivery tasks and own no log sinks. Pure processing returns bounded trace values;
+application code emits them after
+evaluation, without inventing per-processor timings or durable transitions from call ACKs.
+DEBUG records retain observation time and run ID; oversized correlation IDs are omitted,
+not truncated. `diagnostic_records_dropped_total` is separate from existing outcome drops.
+The [logging guide](../logging.md) defines the phase-specific fields and limitations.
+
 既有 SDK 日志保护及共享 `aiosqlite` 抑制边界不因此扩大为任意插件日志沙箱。插件仍是可信
 代码，不能宣称所有第三方日志或 traceback 都安全。Sidecar 不是任务队列，也不是 DB 真相来源。
 

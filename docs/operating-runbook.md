@@ -174,6 +174,11 @@ Only engine-opened files are closed; stderr and injected streams remain caller-o
 There is no built-in rotation or size cap: monitor disk usage, stop/drain before replacing
 the log, and restart to reopen it. Live path swaps are unsupported; root/SDK loggers are unchanged.
 
+`DEBUG` adds allowlisted phase observations, not raw request/response dumps. It uses a separate
+1024-record buffer and reports `diagnostic_records_dropped_total`; each encoded record is at
+most 4096 bytes. See the [logging guide](logging.md) for configuration, stage/ACK semantics,
+timing, privacy limits and the troubleshooting workflow.
+
 ## 5. 排错顺序与隐私
 
 先记录时间、退出码、安全 error category 与 event/delivery/target IDs，再决定是否停机。

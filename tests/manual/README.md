@@ -301,3 +301,18 @@ an incomplete Gamma query and public-provider fixture endpoints:
 ```bash
 python3 -m pytest -q -W error tests/unit/test_polymarket_matrix_acceptance.py tests/unit/test_polymarket_matrix_runner_fixtures.py
 ```
+
+## Structured Logging Acceptance
+
+Run from the repository root with the provisioned dependencies; all endpoints are loopback TLS:
+
+```bash
+PYTHONPATH=src:. python3 -m tests.manual.logging_acceptance --relay-path src
+PYTHONPATH=src:. python3 -m tests.manual.logging_acceptance --relay-path src --output-dir logging-artifacts
+```
+
+Use a new output directory in an existing parent. The optional artifacts contain only scanned
+JSONL logs and a safe summary, not fixture payloads or credentials. The runner checks DEBUG/INFO,
+file/stderr tee, append, permissions, phase correlation/timings, uncertain-send ACKs, cold reads,
+DLQ requeue and restart against durable state and independent receipts. It requires normal
+SIGTERM exits without forced cleanup. These small checks are not provider or load acceptance.
