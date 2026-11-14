@@ -48,6 +48,9 @@
   Fresh signed coverage includes own-account sibling devices, detects additions and key changes,
   and excludes only the exact sender or absent devices. Completed trust survives interruption;
   first unexpected faults and physical-drain ownership survive repeated cancellation.
+- Matrix onboarding terminal input uses cancellable canonical POSIX reads without blocked
+  worker threads. Password reads suppress echo, reject non-TTY fallback, restore descriptor and
+  terminal flags, and discard partial secrets; origin consent and target choice stay explicit.
 - Optional runtime `engine.log_file` adds UTF-8 append-only JSONL output alongside existing
   stderr, sharing `engine.log_level` and identical safe records. Default/null preserves the
   previous engine serialization; routing snapshot bytes/hashes and SQLite formats are unchanged.
