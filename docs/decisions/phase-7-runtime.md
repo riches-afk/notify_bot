@@ -155,10 +155,12 @@ Use a trusted local filesystem with working WAL locks.
 
 ### Structured Logs And Privacy
 
-Use scoped stderr JSON logs at `engine.log_level`. Optional `engine.log_file` (string or
-`null`, default `null`) tees the identical records to an engine-owned file at the same
-threshold, preserving stderr and caller ownership of injected streams. Use fixed safe codes,
-bounded fields and IDs such as `event_id`, `delivery_id` and `target_id`.
+Use scoped engine JSON logs at `engine.log_level`. With `engine.log_file` omitted or `null`
+(the default), output goes to stderr. A configured file is the only engine JSON output,
+including reports, runtime phases, metrics and diagnostics. An explicitly supplied logger stream
+retains its behavior only without a file; with a file it is ignored, never written, flushed
+or closed. Startup/CLI errors before logger establishment may still use stderr.
+Use fixed safe codes, bounded fields and IDs such as `event_id`, `delivery_id` and `target_id`.
 IDs are log fields, not metric labels.
 Exclude payloads, URLs, raw exception text, credentials, authorization values and secrets
 from owned logs, sidecar and cold command output. Expected failures use safe categories.
@@ -168,12 +170,15 @@ and existing permissions retained. Paths resolve from cwd and require an existin
 Reject blank/NUL paths at configuration parsing and nonregular/symlink/hardlinked endpoints
 at open. Protect the active DB, WAL/SHM/journal and runtime owner directory by resolved path
 and file identity. No rotation, size cap or live path replacement is supported.
+There is no hot reload; stop/drain and restart to change the level/path or reopen the file.
 Open only in Runtime, after acquiring ownership and before pipeline admission; open failure
 is a fixed safe configuration error. Configuration checks, cold operations and explicit
 storage/acquisition openers have no log-file side effects. All file I/O uses the existing
 serialized executor, physically draining open/write/flush/close through repeated cancellation
 before owner release. Known sink failures increment best-effort counts without recursive logs;
-close only engine-owned files. Root/SDK logging configuration and routing snapshots are unchanged.
+a configured file's later failure never falls back to stderr or an injected stream.
+Close only engine-owned files. External/root/SDK logger state, existing guards and routing
+snapshots are unchanged.
 
 Every `60s`, the Runtime emits `27` fixed process-observed aggregate counts, separately
 from SQL gauges and logging-failure counts. These cover acknowledged repository calls
@@ -181,16 +186,22 @@ and their operation-specific affected counts, Source reports, inserted/duplicate
 routing/delivery observations and dropped diagnostic records. They reset on restart;
 they aren't durable all-time totals, remote-delivery proof or reconstructed SQL history.
 Unavailable latency and dead/retry totals aren't invented. Metrics are INFO records,
-so `engine.log_level` can suppress them. The bounded buffer drops diagnostics, never
+so `engine.log_level` can suppress them. Bounded log buffers drop records, never
 durable work; reporter `emit` doesn't perform blocking log writes.
+
+Ordinary `repository` reports for `operation=recover_expired_claims` use DEBUG when `affected=0`,
+hidden at INFO; positive affected counts remain WARNING. Recovery scheduling and metric accounting
+are unchanged. These reports retain batch-publication timestamps and the regular observation buffer,
+not the diagnostic record's occurrence timestamp or `run_id`.
 
 Optional `DiagnosticObserver` bindings forward one no-I/O observer through HTTP/WSS acquisition,
 routing, delivery and lifecycle owners. Runtime enables its independent 1024-record buffer
-only at DEBUG; encoded records are capped at 4096 bytes. Explicit openers start no acquisition,
+only at DEBUG; encoded diagnostic records are capped at 4096 bytes, including the newline.
+These diagnostic-specific bounds don't apply to every DEBUG log. Explicit openers start no acquisition,
 routing or delivery tasks and own no log sinks. Pure processing returns bounded trace values;
 application code emits them after
 evaluation, without inventing per-processor timings or durable transitions from call ACKs.
-DEBUG records retain observation time and run ID; oversized correlation IDs are omitted,
+Diagnostic records retain observation time and run ID; oversized correlation IDs are omitted,
 not truncated. `diagnostic_records_dropped_total` is separate from existing outcome drops.
 The [logging guide](../logging.md) defines the phase-specific fields and limitations.
 

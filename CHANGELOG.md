@@ -33,6 +33,9 @@
 
 #### Changed
 
+- Operator logging guides and loopback acceptance instructions now document file-only sink
+  selection, idle-recovery DEBUG severity and diagnostic-specific fields and limits, while
+  preserving historical verification records.
 - Configured `engine.log_file` now selects file-only engine JSONL output for reports,
   phases, metrics and diagnostics, overriding stderr and supplied streams without console
   fallback on file failures. No-file stream behavior, safe opening, append, permissions,
