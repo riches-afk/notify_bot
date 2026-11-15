@@ -46,6 +46,7 @@ sources:
   - id: top10
     plugin: polymarket_top10
     enabled: true
+    # Configurable positive integer interval; 3600 is this example's choice, not the schema default.
     interval_seconds: 3600
     timeout_seconds: 15
     dedup:

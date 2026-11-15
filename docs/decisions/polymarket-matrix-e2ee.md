@@ -8,7 +8,7 @@
 
 ## Context And Decisions
 
-本 profile 每小时检查一次 Polymarket 的 24 小时交易量榜单，在成员或排序变化时通知 Matrix，
+本 profile 按配置的正整数 `interval_seconds` 检查 Polymarket 的 24 小时交易量榜单，在成员或排序变化时生成供 Matrix 投递的摘要，
 并且只允许向本地已授权设备执行 E2EE 投递；默认 onboarding 使用一次性全 room TOFU，
 另保留独立人工双指纹模式。它不是交易信号、净流入榜、网页 Trending
 抓取器，也不是通用 Matrix 客户端。
@@ -43,9 +43,12 @@ offset=0
 榜单由返回的 **parent events** 定义，保留接口返回顺序，不在本地按 volume 重新排序。
 不是子 markets、网页 Trending，也不计算 net inflow。
 不跟随重定向，没有隐藏重试、分页或历史补采。
-`polymarket_top10` 要求 `interval_seconds: 3600`、`dedup.mode: external_id` 与空 `options: {}`；
-默认 source timeout 为 `15` 秒。每次启动后首轮调度等待完整 interval，
-没有立即 fetch/test-send，也不追补停机期间各小时的榜单。
+`polymarket_top10` 的 `interval_seconds` 可设为正整数，示例显式使用 `3600` 秒；
+省略该字段时仍采用通用 `SourceConfig` 默认值 `60` 秒，`3600` 不是 schema 默认值。
+`dedup.mode` 默认且推荐为 `external_id`，也可显式选择 `content_window`，但必须提供正整数
+`dedup.window_seconds`。空 `options: {}` 仍是能力边界，默认 source timeout 仍为 `15` 秒。
+每次启动后首轮调度等待完整的配置 interval，没有立即 fetch/test-send，也不追补停机期间的榜单。
+轮询不保证每个 interval 都有通知，配置通过也不证明符合上游速率限制。
 
 有效 page 是最多十条、ID 唯一的列表，零条或不足十条都有效。`id` 为非空且无空白的字符串。
 `title`、`slug`、`volume24hr` 可缺失或为 null：
@@ -76,12 +79,16 @@ The transition is:
 2. Compare the ordered-ID signature with `last_signature`.
 3. If unchanged, return an empty event batch without advancing the checkpoint.
 4. If changed, emit one whole text digest, increment `revision` (initially `1`), and return the new checkpoint.
-5. Commit the Source event and checkpoint atomically through the existing ingestion repository.
+5. Apply the configured inbox dedup policy and atomically commit any new event plus the checkpoint through the existing ingestion repository.
 
-标题或 volume 等 metadata 单独变化不会产生新通知。成员或排序变化则发送**完整榜单摘要**，
+标题或 volume 等 metadata 单独变化不会产生新事件，榜单有序 IDs 不变时也不产生事件。
+成员或排序变化则生成**完整榜单摘要**，
 不只发送新增项。external ID 形态为 `polymarket-top10:v1:{revision}:{signature}`，
-revision 区分 A-B-A 的再次出现，不会因旧 A 的 signature 相同而吞掉新 occurrence。
-持久化后即成为新 baseline，不等 Matrix receipt；重启后相同榜单被抑制，
+默认 `external_id` 模式下，revision 区分 A-B-A 的再次出现，不会因旧 A 的 signature 相同而吞掉新 occurrence。
+显式选择 `content_window` 时，inbox 按接收时间的固定桶对摘要内容做弱去重，忽略 external ID；
+若 A-B-A 的两次 A 摘要完全相同且落在同一桶，第二次 A 可被抑制，但该次 checkpoint 仍原子推进。
+跨桶不保证去重。切换去重策略只影响之后的 intake，不重算或改写已有 stored rows 的 dedup keys。
+成功提交后 checkpoint 即成为新 baseline，不等 Matrix receipt；重启后相同榜单被抑制，
 原 pending deliveries 仍按 durable 状态续跑。失败发送沿用已有 bounded retry 与 DLQ，
 不把发送成功标志写回来源 checkpoint。
 
