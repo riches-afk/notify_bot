@@ -12,12 +12,20 @@ from relay_engine.contracts.streaming import StreamReport
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.infrastructure.json_log_format import LogLevel
 from relay_engine.infrastructure.json_logging import open_json_logger
-from tests.infrastructure.test_json_logging_lifecycle import BrokenStream
+from tests.infrastructure.test_json_logging import common
+
+
+class UntouchedStream(StringIO):
+    def write(self, value: str) -> int:
+        raise AssertionError("file-only logging wrote to a console stream")
+
+    def flush(self) -> None:
+        raise AssertionError("file-only logging flushed a console stream")
 
 
 class JsonLoggingFileTests(IsolatedAsyncioTestCase):
-    async def test_appends_identical_json_when_file_is_added_to_stderr(self) -> None:
-        """Given existing JSONL; When logging twice; Then append UTF-8 and tee identical records."""
+    async def test_appends_json_when_file_replaces_default_stderr(self) -> None:
+        """Given existing JSONL; When logging twice; Then append UTF-8 without console output."""
         with TemporaryDirectory() as directory:
             path = Path(directory) / "relay.jsonl"
             prefix = '{"previous":"\u00e9"}\n'
@@ -28,14 +36,21 @@ class JsonLoggingFileTests(IsolatedAsyncioTestCase):
                 for _ in range(2):
                     async with open_json_logger("INFO", log_file=str(path)) as writer:
                         await writer.publish((PollingReport("feed", "poll_ok"),),
-                                             timestamp_ms=1234)
+                                             timestamp_ms=1234, phase="running",
+                                             metrics=(("inbound_inserted_total", 2),))
 
-            self.assertEqual(path.read_text(encoding="utf-8"), prefix + stderr.getvalue())
-            self.assertEqual(len(stderr.getvalue().splitlines()), 2)
+            content = path.read_text(encoding="utf-8")
+            self.assertTrue(content.startswith(prefix))
+            self.assertEqual([json.loads(line) for line in content[len(prefix):].splitlines()], [
+                common("polling") | {"source_id": "feed", "code": "poll_ok"},
+                common("metrics") | {"counts": {"inbound_inserted_total": 2}},
+                common("runtime") | {"phase": "running"},
+            ] * 2)
+            self.assertEqual(stderr.getvalue(), "")
             self.assertFalse(stderr.closed)
 
-    async def test_filters_both_sinks_when_each_existing_level_is_selected(self) -> None:
-        """Given mixed levels; When using a file and injected stream; Then filter both equally."""
+    async def test_filters_file_when_each_existing_level_is_selected(self) -> None:
+        """Given mixed levels and a stream; When using a file; Then filter only file output."""
         levels: tuple[LogLevel, ...] = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
         with TemporaryDirectory() as directory:
             for level, expected in zip(levels, (3, 3, 2, 1, 0), strict=True):
@@ -47,23 +62,31 @@ class JsonLoggingFileTests(IsolatedAsyncioTestCase):
                                               StreamReport("feed", "reconnect_scheduled")),
                                              timestamp_ms=1234, phase="failed")
 
-                    self.assertEqual(path.read_text(encoding="utf-8"), stream.getvalue())
-                    self.assertEqual(len(stream.getvalue().splitlines()), expected)
+                    self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), expected)
+                    self.assertEqual(stream.getvalue(), "")
                     self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
                     self.assertFalse(stream.closed)
 
-    async def test_counts_stderr_failure_when_file_can_still_receive_record(self) -> None:
-        """Given broken stderr and usable file; When publishing; Then count and continue teeing."""
+    async def test_ignores_console_when_file_is_configured(self) -> None:
+        """Given failing console probes; When using a file; Then never write, flush or own them."""
         with TemporaryDirectory() as directory:
-            path = Path(directory) / "relay.jsonl"
-            stream = BrokenStream(OSError("private-error-canary"))
+            for supplied in (False, True):
+                path = Path(directory) / f"{supplied}.jsonl"
+                stream, stderr = UntouchedStream(), UntouchedStream()
+                with self.subTest(supplied=supplied), patch("sys.stderr", stderr):
+                    async with open_json_logger("INFO", stream=stream if supplied else None,
+                                                log_file=str(path)) as writer:
+                        await writer.publish((PollingReport("feed", "poll_ok"),),
+                                             timestamp_ms=1234, phase="running",
+                                             metrics=(("inbound_inserted_total", 2),))
+                        self.assertEqual(writer.failures, 0)
 
-            async with open_json_logger("INFO", stream=stream, log_file=str(path)) as writer:
-                await writer.publish((), timestamp_ms=1234, phase="running")
-                self.assertEqual(writer.failures, 1)
-
-            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["phase"], "running")
-            self.assertFalse(stream.closed)
+                    self.assertEqual(writer.failures, 0)
+                    content = path.read_text(encoding="utf-8")
+                    self.assertEqual(len(content.splitlines()), 3)
+                    self.assertEqual(json.loads(content.splitlines()[-1])["phase"], "running")
+                    self.assertFalse(stream.closed)
+                    self.assertFalse(stderr.closed)
 
     async def test_rejects_endpoint_when_symlink_hardlink_or_fifo_is_selected(self) -> None:
         """Given unsafe endpoints; When opening logging; Then fail safely without modifying them."""

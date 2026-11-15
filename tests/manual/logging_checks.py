@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from relay_engine.domain.diagnostics import DiagnosticOutcome, DiagnosticReason
+from relay_engine.domain.models import JsonValue
 from tests.manual.cli_process import PythonChild
 from tests.manual.logging_fixture import CURSOR_CANARY, LoggingFixture
 from tests.manual.phase7_control_io import BODY_CANARY, JSON_RECORD, rows
@@ -76,16 +78,32 @@ def private_output(raw: bytes, canaries: tuple[str, ...]) -> None:
     assert not any(value.encode() in raw for value in canaries), "private logging output"
 
 
-def collect_logs(child: PythonChild, fixture: LoggingFixture, logfile: Path) -> LogBundle:
+def file_records(logfile: Path, offset: int) -> Iterator[dict[str, JsonValue]]:
+    if not logfile.exists():
+        return
+    with logfile.open("rb") as stream:
+        stream.seek(offset)
+        for line in stream:
+            if line.endswith(b"\n"):
+                yield JSON_RECORD.validate_json(line)
+
+
+def collect_logs(
+    child: PythonChild, fixture: LoggingFixture, logfile: Path, *, prefix: bytes,
+) -> LogBundle:
     stdout, stderr = child.stdout_path.read_bytes(), child.stderr_path.read_bytes()
-    for raw in (stdout, stderr, logfile.read_bytes()):
+    content = logfile.read_bytes()
+    for raw in (stdout, stderr, content):
         private_output(raw, fixture.canaries)
     assert stdout == b"", "daemon wrote unexpected stdout"
+    assert stderr == b"", "file-only daemon wrote unexpected stderr"
     assert S_IMODE(logfile.stat().st_mode) == 0o600, "log file permissions"
-    assert stderr.endswith(b"\n"), "incomplete JSON log record"
+    assert content.startswith(prefix), "existing log prefix changed"
+    raw = content[len(prefix):]
+    assert raw.endswith(b"\n"), "incomplete JSON log record"
     reports: list[ReportRecord] = []
     debug: list[DebugRecord] = []
-    for line in stderr.splitlines():
+    for line in raw.splitlines():
         record = JSON_RECORD.validate_json(line)
         if "stage" in record or "run_id" in record:
             assert len(line) + 1 <= 4096, "diagnostic exceeded bound"
@@ -100,7 +118,7 @@ def collect_logs(child: PythonChild, fixture: LoggingFixture, logfile: Path) -> 
     assert {item.phase for item in reports if item.phase is not None} == {
         "starting", "running", "stopping", "stopped",
     }, "daemon lifecycle was incomplete"
-    return LogBundle(stderr, tuple(debug), tuple(reports))
+    return LogBundle(raw, tuple(debug), tuple(reports))
 
 
 def verify_hot_stages(bundle: LogBundle, database: Path) -> None:

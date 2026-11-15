@@ -14,19 +14,19 @@ from relay_engine.infrastructure.json_logging import JsonLogWriter
 
 
 class RuntimeLogFileTests(IsolatedAsyncioTestCase):
-    async def test_tees_lifecycle_when_real_runtime_uses_relative_log_file(self) -> None:
-        """Given real composition; When stopped cleanly; Then append lifecycle to both sinks."""
-        with TemporaryDirectory(dir=Path.cwd()) as directory:
+    async def test_writes_file_only_when_real_runtime_uses_relative_log_file(self) -> None:
+        """Given real composition; When stopped cleanly; Then write lifecycle only to the file."""
+        with TemporaryDirectory(dir=Path.cwd() / "runtime") as directory:
             root = Path(directory)
             log_file = root / "relay.jsonl"
             relative = log_file.relative_to(Path.cwd())
             config = root / "relay.yaml"
             config.write_text(json.dumps({
-                "schema_version": 1, "engine": {"log_file": str(relative)},
+                "schema_version": 1, "engine": {"log_file": str(relative), "log_level": "DEBUG"},
                 "storage": {"sqlite_path": str(root / "relay.db")},
             }), encoding="utf-8")
             runtime = Runtime(config)
-            stderr = StringIO()
+            stdout, stderr = StringIO(), StringIO()
             original = JsonLogWriter.publish
 
             async def publish(
@@ -38,14 +38,21 @@ class RuntimeLogFileTests(IsolatedAsyncioTestCase):
                 if phase == "running":
                     runtime.stop()
 
-            with patch("sys.stderr", stderr), patch.object(JsonLogWriter, "publish", publish):
+            with (patch("sys.stderr", stderr), patch("sys.stdout", stdout),
+                  patch.object(JsonLogWriter, "publish", publish)):
                 await asyncio.wait_for(runtime.run(), 10)
 
-            self.assertEqual(log_file.read_text(encoding="utf-8"), stderr.getvalue())
-            phases = [json.loads(line).get("phase") for line in stderr.getvalue().splitlines()]
+            content = log_file.read_text(encoding="utf-8")
+            records = [json.loads(line) for line in content.splitlines()]
+            self.assertEqual(stderr.getvalue(), "")
+            self.assertEqual(stdout.getvalue(), "")
+            phases = [record["phase"] for record in records if "phase" in record]
             self.assertIn("running", phases)
             self.assertEqual(phases[-1], "stopped")
+            self.assertTrue(any("stage" in record and record["level"] == "DEBUG"
+                                for record in records))
             self.assertFalse(stderr.closed)
+            self.assertFalse(stdout.closed)
 
     async def test_skips_pipeline_when_log_open_fails(self) -> None:
         """Given a missing parent; When Runtime starts; Then reject before factory/DB admission."""

@@ -1,9 +1,12 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from tests.manual.logging_checks import (
     DebugRecord,
     LogBundle,
     ReportRecord,
+    file_records,
     private_output,
     verify_failure,
 )
@@ -29,6 +32,39 @@ def failure_bundle() -> LogBundle:
 
 
 class LoggingAcceptanceCheckTests(TestCase):
+    def test_skips_previous_lifecycle_when_current_run_has_no_complete_record(self) -> None:
+        """Given old running JSON and a partial tail; When reading this run; Then return nothing."""
+        previous = b'{"level":"INFO","component":"runtime","phase":"running"}\n'
+        partial = b'{"level":"INFO","component":"runtime","phase":"running"}'
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "relay.jsonl"
+            path.write_bytes(previous + partial)
+
+            records = tuple(file_records(path, len(previous)))
+
+        self.assertEqual(records, ())
+
+    def test_reads_current_records_when_file_has_prefix_and_partial_tail(self) -> None:
+        """Given prior logs and a partial tail; When reading this run; Then return complete JSON."""
+        previous = b'{"level":"INFO","component":"runtime","phase":"running"}\n'
+        current = b'{"level":"INFO","component":"runtime","phase":"starting"}\n'
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "relay.jsonl"
+            path.write_bytes(previous + current + b'{"level":')
+
+            records = tuple(file_records(path, len(previous)))
+
+        self.assertEqual(records, ({"level": "INFO", "component": "runtime", "phase": "starting"},))
+
+    def test_waits_for_file_when_logger_has_not_opened_it_yet(self) -> None:
+        """Given a daemon before setup; When reading its absent file; Then keep waiting."""
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "relay.jsonl"
+
+            records = tuple(file_records(path, 0))
+
+        self.assertEqual(records, ())
+
     def test_accepts_ack_when_unknown_send_has_correlated_failure_reports(self) -> None:
         """Given uncertain sends with ACKs; When audited; Then return only acknowledged IDs."""
         bundle = failure_bundle()

@@ -84,11 +84,14 @@ class _StreamHandler(logging.Handler):
 class JsonLogWriter:
     """Serialize bounded diagnostic batches; own no record queue or caller stream lifecycle."""
 
-    def __init__(self, level: LogLevel, stream: TextIO) -> None:
+    def __init__(self, level: LogLevel, stream: TextIO | None) -> None:
         self._logger = logging.Logger("relay.json.owned", _LEVELS[level])
         self._logger.propagate = False
-        self._handlers = [_StreamHandler(stream)]
-        self._logger.addHandler(self._handlers[0])
+        self._handlers: list[_StreamHandler] = []
+        if stream is not None:
+            handler = _StreamHandler(stream)
+            self._handlers.append(handler)
+            self._logger.addHandler(handler)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="relay-json-log")
         self._lock = asyncio.Lock()
         self._closed = False
@@ -192,8 +195,11 @@ async def open_json_logger(
     level: LogLevel, *, stream: TextIO | None = None,
     log_file: str | None = None, database: Path | None = None,
 ) -> AsyncIterator[JsonLogWriter]:
-    """Tee isolated JSON to a caller stream/stderr and optional owned file; drain on exit."""
-    writer = JsonLogWriter(level, sys.stderr if stream is None else stream)
+    """Write JSON to one sink: the configured file or caller stream/stderr; drain on exit."""
+    if log_file is not None:
+        writer = JsonLogWriter(level, None)
+    else:
+        writer = JsonLogWriter(level, sys.stderr if stream is None else stream)
     try:
         if log_file is not None:
             await writer._open_file(log_file, database)

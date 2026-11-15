@@ -14,13 +14,14 @@ from tests.manual.logging_checks import (
     DebugEvidence,
     LogBundle,
     collect_logs,
+    file_records,
     private_output,
     verify_durable,
     verify_failure,
     verify_hot_stages,
 )
 from tests.manual.logging_fixture import LoggingFixture, logging_fixture
-from tests.manual.phase7_control_io import CommandResult, log_records, rows, wait_condition
+from tests.manual.phase7_control_io import CommandResult, rows, wait_condition
 
 
 class LoggingReport(BaseModel):
@@ -74,7 +75,7 @@ async def drive(fixture: LoggingFixture, config: RelayConfig, *, failed: bool) -
         limits=ChildLimits(deadline_seconds=30, shutdown_seconds=15),
     ) as child:
         await wait_condition(child, lambda: any(
-            record.get("phase") == "running" for record in log_records(child)
+            record.get("phase") == "running" for record in file_records(logfile, len(prefix))
         ))
         expected = (("first", "succeeded", 2), ("second", "dead" if failed else "succeeded", 2))
         await wait_condition(child, lambda: rows(fixture.config.database,
@@ -87,9 +88,9 @@ async def drive(fixture: LoggingFixture, config: RelayConfig, *, failed: bool) -
         assert child.signals_sent == 1 and not (
             child.forced_kill or child.deadline_expired or child.unexpected_exit
         ), "daemon needed forced termination"
-        bundle = await asyncio.to_thread(collect_logs, child, fixture, logfile)
+        bundle = await asyncio.to_thread(collect_logs, child, fixture, logfile, prefix=prefix)
         assert await asyncio.to_thread(logfile.read_bytes) == prefix + bundle.raw, (
-            "stderr/file tee or append diverged"
+            "file append diverged"
         )
     assert fixture.http.header_seen and fixture.wire.websocket_headers and all(
         fixture.wire.websocket_headers
@@ -154,7 +155,9 @@ async def debug_scenario(relay_path: Path, output_dir: Path | None) -> DebugEvid
                    item.target_id) in first_identity for item in sends), "cross-run correlation"
         assert any(item.component == "ingest" and item.reason == "duplicate"
                    for item in second.debug), "WSS replay did not deduplicate"
-        assert logfile.read_bytes() == first.raw + second.raw, "restart did not append exact tee"
+        assert logfile.read_bytes() == first.raw + second.raw, (
+            "restart did not append exact records"
+        )
         retain(output_dir, "debug-first.jsonl", first.raw)
         retain(output_dir, "debug-resumed.jsonl", second.raw)
         attempts = rows(fixture.config.database, "SELECT COUNT(*) FROM delivery_attempts")[0][0]

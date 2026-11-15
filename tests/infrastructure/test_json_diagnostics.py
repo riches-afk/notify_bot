@@ -21,6 +21,7 @@ from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.infrastructure.json_log_format import LogLevel
 from relay_engine.infrastructure.json_logging import open_json_logger
 from tests.infrastructure.test_json_logging import parsed
+from tests.infrastructure.test_json_logging_file import UntouchedStream
 from tests.infrastructure.test_json_logging_lifecycle import HeldStream, turn
 
 
@@ -47,8 +48,8 @@ class JsonDiagnosticsTests(IsolatedAsyncioTestCase):
                     await writer.publish_diagnostics(records)
                 self.assertEqual(len(parsed(stream)), int(level == "DEBUG"))
 
-    async def test_tees_allowlisted_json_when_private_details_are_published(self) -> None:
-        """Given all phases and private state; When published; Then tee only bounded safe JSON."""
+    async def test_writes_file_only_when_private_details_are_published(self) -> None:
+        """Given private state; When using a file; Then write only bounded safe JSON."""
         diagnostics = BufferedDiagnostics("run_one", clock=lambda: 1234)
         correlation = DiagnosticCorrelation(
             source_id="feed", event_id="event", route_id="route", target_id="target",
@@ -63,27 +64,35 @@ class JsonDiagnosticsTests(IsolatedAsyncioTestCase):
             if isinstance(record.detail, RoutingDetail) else record
             for record in diagnostics.drain_records()
         )
-        stream = StringIO()
+        contents: list[str] = []
         with TemporaryDirectory() as directory:
-            log = Path(directory) / "debug.jsonl"
+            for supplied in (False, True):
+                log = Path(directory) / f"{supplied}.jsonl"
+                stream, stderr = UntouchedStream(), UntouchedStream()
+                with self.subTest(supplied=supplied), patch("sys.stderr", stderr):
+                    async with open_json_logger("DEBUG", stream=stream if supplied else None,
+                                                log_file=str(log)) as writer:
+                        await writer.publish_diagnostics(input_records)
 
-            with patch("sys.stderr", stream):
-                async with open_json_logger("DEBUG", log_file=str(log)) as writer:
-                    await writer.publish_diagnostics(input_records)
-
-            self.assertEqual(stream.getvalue(), log.read_text(encoding="utf-8"))
-        records = parsed(stream)
-        self.assertEqual(
-            [record["component"] for record in records],
-            ["lifecycle", "acquisition", "ingest", "routing", "delivery", "maintenance"],
-        )
-        for record in records:
-            self.assertEqual(record["level"], "DEBUG")
-            self.assertEqual(record["timestamp_utc"], "1970-01-01T00:00:01.234Z")
-            self.assertEqual((record["run_id"], record["event_id"]), ("run_one", "event"))
-        self.assertNotIn("private.invalid", stream.getvalue())
-        self.assertTrue(all(len(line.encode()) + 1 <= 4096
-                            for line in stream.getvalue().splitlines()))
+                    contents.append(log.read_text(encoding="utf-8"))
+                    self.assertEqual(writer.failures, 0)
+                    self.assertEqual(stream.getvalue(), "")
+                    self.assertEqual(stderr.getvalue(), "")
+                    self.assertFalse(stream.closed)
+                    self.assertFalse(stderr.closed)
+        for content in contents:
+            records = parsed(StringIO(content))
+            self.assertEqual(
+                [record["component"] for record in records],
+                ["lifecycle", "acquisition", "ingest", "routing", "delivery", "maintenance"],
+            )
+            for record in records:
+                self.assertEqual(record["level"], "DEBUG")
+                self.assertEqual(record["timestamp_utc"], "1970-01-01T00:00:01.234Z")
+                self.assertEqual((record["run_id"], record["event_id"]), ("run_one", "event"))
+            self.assertNotIn("private.invalid", content)
+            self.assertTrue(all(len(line.encode()) + 1 <= 4096
+                                 for line in content.splitlines()))
 
     async def test_rejects_unbounded_fields_when_runtime_values_are_tampered(self) -> None:
         """Given poisoned typed records; When published; Then drop without serializing secrets."""
