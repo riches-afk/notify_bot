@@ -95,10 +95,6 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/polymarket-matrix
 
 ### 交互式 onboarding
 
-**本节记录已批准的最终双模式契约。当前生产入口仍仅连接 TOFU，`--trust-mode`、默认 SAS、
-模式冲突与同一 store 的 TOFU/SAS guard、模式对应的控制台文案尚待后续 mode-wiring slice 实现并验证。
-以下新参数示例仅在该 slice 完成后才算完整验证；本次文档合并没有运行命令或测试，不宣称整体分支已通过行为验收。**
-
 已有账号与已加入、启用 Megolm 的 room 才能使用此流程，不注册账号。先停止并 drain Runtime
 及其他 crypto state 使用者，在 POSIX 交互终端执行：
 
@@ -109,9 +105,9 @@ PYTHONPATH=src python3 scripts/matrix_onboard.py -c OPERATOR_CONFIG
 
 常用参数形式为 `-c PATH [--credentials FILE] [--target-id ID] [--trust-mode {sas,tofu}] [--resume [--migrate-tofu]]`。
 新状态省略 `--trust-mode` 时默认 SAS；首次全 room TOFU 必须显式选择 `--trust-mode tofu`。
-恢复时省略模式参数遵循已保存版本，v1 为 SAS，v2 为 TOFU；显式模式不符须在写入或网络前拒绝，不能自动转换。
-`--resume --migrate-tofu` 是唯一显式 v1 到 v2 转换，与 `--trust-mode sas` 冲突；不自动 TOFU 到 SAS 转换，
-也不在 SAS 失败后转为 TOFU。`--migrate-tofu` 单独使用是用法错误，转换步骤见下文。
+恢复时省略模式参数遵循已保存版本，v1 为 SAS，v2 为 TOFU；显式模式不符在修改凭证或访问网络前拒绝，不能自动转换。
+`--resume --migrate-tofu` 是唯一显式 v1 到 v2 转换；不提供 TOFU 到 SAS 转换，也不在 SAS 失败后转为 TOFU。
+`--migrate-tofu` 单独使用或与 `--trust-mode sas` 同用均为 exit `2` 的用法错误，转换步骤见下文。
 `--credentials` 默认 `runtime/matrix-onboard/credentials.json`；只有一个可选 Matrix target 时自动选择，
 多个时提示选择，也可显式给 `--target-id matrix_room`。client 从 target 推导，**没有 `--client-id`**。
 `--help` 是 cold help，不读取配置或凭证、不加载 SDK、不请求网络。
@@ -128,8 +124,10 @@ PYTHONPATH=src python3 scripts/matrix_onboard.py -c OPERATOR_CONFIG
 
 **SAS 模式，`--trust-mode sas`，新状态默认值：**
 
-1. 只有 fresh 核对仍有效的合法 SAS 双 key pins 与 SDK trust 授权才可复用。
-   同一 store 的 TOFU baseline/pins 不能重解释为 native proof；最终 guard 必须 fail closed，选择参数本身不是证明。
+1. fresh 核对仍有效的既有双 key pins 与 SDK trust 授权可复用，包括 legacy/no-row store 中合法的人工本地 pins；
+   v1 本身不证明这些 pins 来自 native SAS。pins 为 store-global，public SAS session 入口在 client authentication 前、
+   每次 coverage 在 peer I/O 前，均拒绝同一 store 任意 room 的已持久化 TOFU row，不只检查当前 room。
+   TOFU 授权不能重解释为 native proof，选择参数本身也不是证明。
    其余待核验设备按精确 `(user_id, device_id)` 串行处理，
    本工具逐个发送带毫秒时间戳、声明 `m.sas.v1` 的 to-device Request，等待同一 user/device/transaction
    的 Ready 也包含 `m.sas.v1` 后才进入 native SAS。bot 可以是 native initiator 或 responder；
@@ -185,7 +183,8 @@ SAS 组件失败时可核对安全的 `Verification [reason] phase=... origin=..
 其他 Matrix/网络失败仍可能报告安全的 `Matrix [category]`。
 客户端没弹出提示不能证明 peer 已取消，也不表示会自动切换协议。
 排错只使用这些安全诊断，不分享 raw SDK logs、凭证、完整 URL 或 payload。
-TOFU 不执行这些 SAS 阶段；最终 CLI 的模式对应诊断与 ready 文案仍须随 mode wiring 验证，不能从组件文案推定已接通。
+TOFU 不执行这些 SAS 阶段。控制台 sender/ready 文案描述 retained/selected mode 的信任与 fresh validation，
+不宣称所有流程都做 SAS；`prepare_device()` 与 `compare_emoji()` 提示只用于 SAS 的待核验设备。
 
 ### 私有凭证与显式恢复
 
@@ -197,16 +196,16 @@ TOFU 不执行这些 SAS 阶段；最终 CLI 的模式对应诊断与 ready 文�
 成功后保留专用 session，不 logout；关闭连接不等于撤销 token。
 
 已有 `schema_version: 1` ready 文件保留既有 SAS/manual `run` 策略；普通 `--resume` 不转换模式，
-不指定模式时继续 SAS。v2 普通恢复继续 TOFU。显式模式与版本不符须在写入或网络前拒绝。
+不指定模式时继续 SAS。v2 普通恢复继续 TOFU。显式模式与版本不符在修改凭证或访问网络前拒绝。
 显式 v1 到 v2 转换只使用 `--resume --migrate-tofu`，可同时显式选择 `--trust-mode tofu`；
-与 `--trust-mode sas` 冲突，单独给 `--migrate-tofu` 属于用法错误。
+与 `--trust-mode sas` 同用或单独给 `--migrate-tofu` 均为 exit `2` 的用法错误。
 转换必须保留原 target/client、room、连接值、专用 user/device、token、pickle key 与同一 crypto store，
 不重新登录、不重置 keys、不撤销合法 pins；由 onboarding 在 `owner.lock` 下显式迁移 crypto schema，
 只允许首次显式建立一次 baseline。v1 `ready` 在转换时先退回 v2 `provisioning`，
 不再授权按旧 ready 启动；`login_pending` 的不确定登录不能转换后静默重登。
-已有 v2 baseline 必须原样验证，不能用转换参数覆盖。
-没有自动 TOFU 到 SAS 转换；把模式 flag 或 JSON 版本改为 SAS 不能把 TOFU 授权变成 native proof，
-同一 store 中已有 TOFU baseline/pins 时 SAS guard 须拒绝，不能借此绕过冻结 roster。
+已有 v2 再给转换参数按普通 TOFU 恢复处理，不重新执行 v1 转换或退回 `provisioning`，已有 baseline 必须原样验证。
+不提供 TOFU 到 SAS 转换；把模式 flag 或 JSON 版本改为 SAS 不能把 TOFU 授权变成 native proof，
+同一 store 任意 room 已有 TOFU row 时 SAS session/coverage guard 都拒绝，不能借此绕过冻结 roster。
 
 对保留的 v1 文件显式转换，仍使用原配置、凭证路径和 target：
 
@@ -237,7 +236,7 @@ PYTHONPATH=src python3 scripts/matrix_onboard.py -c OPERATOR_CONFIG \
 | `login_pending` | 没有响应 token/device，远端却可能已创建 session；脚本拒绝静默重登。先由操作人员在授权 homeserver 对账处理远端 session，不删除文件后盲目重试。 |
 | `authenticated` | 保留登录与 pickle key；可继续 room 输入及首次 provision，不再登录。 |
 | `provisioning` | 只恢复完整的既有 crypto store；missing/partial/corrupt 或 wrong-key 均失败。v2 首次 baseline 尚未提交时，只能在该阶段完成一次原子初始化；若 baseline 已提交而 JSON 尚未推进，只验证既有 baseline，不重建或扩充。 |
-| `verifying` | v1 SAS 复用同一身份，fresh 重验合法 SAS 双 pins/SDK trust；仍缺授权的 peer 使用新 nonce 的 Request/Ready/SAS/Done flow，并重验 coverage，不把 TOFU pins 当作 native proof。v2 TOFU 必须已有 baseline，否则失败；只验证冻结 roster、设备、双 keys 和既有授权，不补录新设备。 |
+| `verifying` | v1 SAS 复用同一身份，fresh 重验既有合法双 pins/SDK trust，不额外证明其 native 来源；仍缺授权的 peer 使用新 nonce 的 Request/Ready/SAS/Done flow，并重验 coverage。store 中任意 TOFU row 均阻止 SAS。v2 TOFU 必须已有 baseline，否则失败；只验证冻结 roster、设备、双 keys 和既有授权，不补录新设备。 |
 | `ready` | 两种模式都在网络重验前先持久退回 `verifying`，重验与 physical drain 完成后才能再次发布 `ready`。v2 缺失 baseline 时失败，不能重新学习。 |
 
 SAS 恢复不持久化或重放旧 handshake transaction IDs。合法 native trust 已持久化后，
@@ -488,7 +487,9 @@ Ctrl-C 或 `SIGTERM` 请求停机后，等待物理 drain 和进程退出。
 [resume](../tests/application/test_matrix_onboarding_modern_resume.py) 定义现代 SAS 的限定组件检查。
 [matrix_onboard_sas_flows.py](../tests/manual/matrix_onboard_sas_flows.py) 提供真实 PTY helpers
 `complete_native()` 与 `interrupted_sas_resume()`；目前没有独立 SAS acceptance runner，不能把下面 TOFU 命令称为 SAS 验收。
-这些 helpers 和新参数须在 mode-wiring slice 完成后再执行验证。
+[CLI mode tests](../tests/unit/test_matrix_onboard_cli_modes.py) 驱动真实脚本与这些 helpers，定义新状态省略模式时默认 SAS、
+显式两种模式、按版本恢复及冲突拒绝的检查；[mode assurance](../tests/application/test_matrix_onboarding_mode_assurance.py)
+另行检查 store-global TOFU guard。这些测试定义不等于完整仓库 gates 或最终验收已通过。
 peer fixtures 手工适配控制帧，密码学交换仍由未改动的 provisioned native SDK 完成；这不是真实 Element X UI 证据。
 
 ### TOFU onboarding 与同一 store 交接

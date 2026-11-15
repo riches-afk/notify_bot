@@ -67,6 +67,10 @@
 
 #### Changed
 
+- Matrix onboarding documentation now reflects the implemented default-SAS/explicit-TOFU
+  selector, version-bound resume, explicit one-way migration, updated application signatures
+  and store-wide TOFU assurance guard. Operator and fixture guidance keeps both trust models,
+  required-room Runtime behavior and their independent evidence boundaries distinct.
 - Matrix onboarding exposes `--trust-mode {sas,tofu}`: fresh state defaults to native SAS
   with existing credential schema v1; explicit TOFU uses v2. Mode-free resume follows the
   retained version. Explicit mode conflicts fail before credential changes or network;

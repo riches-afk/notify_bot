@@ -1,19 +1,16 @@
 # Polymarket Top 10 与 Mandatory Matrix E2EE
 
 **状态：实现已接入默认 Runtime；组件自测已有合成 loopback 真实加密证据，外部验收待完成。**
-onboarding 的最终双模式契约已批准：新状态默认 SAS，显式选择 TOFU。
-当前生产入口仍仅连接 TOFU；`--trust-mode`、模式选择/冲突与同一 store 的 TOFU/SAS guard、
-模式对应控制台输出尚待后续 mode-wiring slice 实现并验证。新参数和示例只有在该 slice 完成后才算完整验证，
-本次文档合并未执行命令或测试，也不宣称整体分支已通过行为验收。
-本记录保留既有 Runtime 契约并区分上述最终契约，不改写原始设计输入或旧阶段批准；实际 QA 由当次执行记录给出，
-不以本文本身作为最终批准。
+onboarding 已接入新状态默认 SAS、显式选择 TOFU 的双模式入口及 store-global TOFU/SAS guard。
+完整仓库 gates 与最终 review 须绑定本次源码和实际执行记录，本文不作为整体分支行为验收或外部互通批准。
+本记录保留既有 Runtime 契约，不改写原始设计输入或旧阶段批准；实际 QA 由当次执行记录给出。
 操作入口见 [Matrix 运行手册](../matrix-e2ee-runbook.md)，独立配置见
 [polymarket-matrix.example.yaml](../../configs/polymarket-matrix.example.yaml)。
 
 ## Context And Decisions
 
 本 profile 按配置的正整数 `interval_seconds` 检查 Polymarket 的 24 小时交易量榜单，在成员或排序变化时生成供 Matrix 投递的摘要，
-并且只允许向本地已授权设备执行 E2EE 投递；已批准 onboarding 支持默认 SAS 与显式一次性全 room TOFU，
+并且只允许向本地已授权设备执行 E2EE 投递；onboarding 支持默认 SAS 与显式一次性全 room TOFU，
 另保留独立人工双指纹模式。两种 onboarding 不能互作失败 fallback。它不是交易信号、净流入榜、网页 Trending
 抓取器，也不是通用 Matrix 客户端。
 
@@ -183,8 +180,8 @@ transaction ID 由 durable delivery ID 稳定派生，只在同一设备、endpo
 凭证默认 `runtime/matrix-onboard/credentials.json`，唯一 Matrix target 自动选择，多个时提示选择；
 client 从 target 推导，没有 `--client-id`。`--help` 不读取配置、凭证或 SDK，也不访问网络。
 新状态省略 `--trust-mode` 默认 SAS，显式 `tofu` 才选首次全 room TOFU。
-恢复时省略参数遵循已保存版本，v1 为 SAS，v2 为 TOFU；显式模式与版本冲突须在写入或网络前拒绝。
-模式选择不是转换或 native proof；SAS 失败不自动转 TOFU，没有自动 TOFU 到 SAS 转换。
+恢复时省略参数遵循已保存版本，v1 为 SAS，v2 为 TOFU；显式模式与版本冲突在修改凭证或访问网络前拒绝。
+模式选择不是转换或 native proof；SAS 失败不自动转 TOFU，不提供 TOFU 到 SAS 转换。
 nio HTTPS discovery 后先展示并明确确认 origin，再隐藏输入密码；login 禁用 crypto initialization，
 返回的专用 device/token 和持久高熵 pickle key 先落盘，再输入既有 room 并授权 provision 唯一 engine store。
 两种模式都不发送 room data/group keys，不自动 join/create、切换加密、test-send 或启动 Runtime，也不创建/打开 inbox。
@@ -216,8 +213,10 @@ native initiator 或 responder 两种角色都可用；同时 Start 按 `(user_i
 只允许替换未确认、未冻结的 initiator candidate，不能在 Accept/Key 或人工 prompt 后替换 proof。
 双方比较全部七个 emoji，一致后双方明确确认。范围覆盖 joined members 的全部
 nondeleted devices，包括自己的 sibling devices，只排除精确 sender `(user_id, device_id)`；
-仅 fresh 核对仍有效的合法 SAS 双 key pins 与 SDK trust 完整授权可复用。
-同一 store 的 TOFU baseline/pins 不能作为 native proof；最终 guard 必须 fail closed，不能仅给 `sas` flag 就放行。
+fresh 核对仍有效的既有双 key pins 与 SDK trust 完整授权可复用，包括 legacy/no-row store 中合法的人工本地 pins；
+v1 本身不证明这些 pins 来自 native SAS。pins 为 store-global，public SAS session 入口在 client authentication 前、
+每次 coverage 在 peer I/O 前，均拒绝同一 store 任意 room 的已持久化 TOFU row，不只检查当前 room。
+TOFU 授权不能作为 native proof，不能仅给 `sas` flag 就放行。
 用户确认须与真实完成的 native commitment/MAC、精确 transaction/peer/Ed25519、fresh signed Curve25519 绑定，
 再在既有 SQLite 边界原子写入双 key pin 与 SDK trust；server-signed keys 本身只是 candidates。
 ordinary production trust guard 与独立人工 `MatrixTrustProof` 语义不放宽，人工双指纹不是 onboarding fallback。
@@ -236,7 +235,8 @@ SAS 组件的安全诊断为 `Verification [reason] phase=... origin=... cancel_
 只显示 allowlisted cancel code 或 `none`。本地 `timeout` 不是 peer Cancel；`peer_canceled` 须实际收到绑定 flow 的 Cancel，
 malformed control 导致的 `protocol_canceled` 也不表示收到 Cancel。其他 Matrix/网络失败仍可报告安全的 `Matrix [category]`。
 客户端没有提示不能证明对端取消或自动协议 fallback；排错不分享 raw SDK logs、凭证、完整 URL 或 payload。
-TOFU 不执行 SAS 阶段，最终 CLI 的诊断与 ready 文案仍须按所选模式接线并验证，不能从组件输出推定已接通。
+TOFU 不执行 SAS 阶段。控制台 sender/ready 文案描述 retained/selected mode 的信任与 fresh validation，
+不宣称所有流程都做 SAS；`prepare_device()` 与 `compare_emoji()` 提示只用于 SAS 的待核验设备。
 
 SAS 凭证使用 `schema_version: 1`，TOFU 使用 `schema_version: 2`，版本编码模式，不增加 schema 3 或模式字段。
 两者保留 `phase`、`client_id`、`target_id`、`homeserver`、`user_id`、`device_id`、`access_token`、
@@ -251,18 +251,19 @@ SAS 在 provision 后进入 `verifying`，
 - `authenticated` 保留登录后可继续 room/provision；`provisioning` 只恢复完整既有 store，missing/partial/corrupt 或 wrong-key 不删除重建。
 - v2 `provisioning` 可以完成尚未提交的首次 baseline；若 SQLite 已提交而 JSON 尚未推进，只严格验证原 baseline。
 - v2 `verifying`/`ready` 必须已有 baseline，缺失即失败，不能重新学习；只验证原 roster、设备和双 keys。
-- v1 `verifying` 复用同一身份与 fresh 核对仍有效的合法 SAS 授权；缺授权的 peers 使用新 nonce 的 flow，不复用 TOFU pins。
+- v1 `verifying` 复用同一身份与 fresh 核对仍有效的既有合法双 pin/SDK 授权，不额外证明其 native 来源；缺授权的 peers 使用新 nonce 的 flow，store 中任意 TOFU row 均阻止 SAS。
 - 两种模式的 `ready` 重验前都先持久退回 `verifying`，重验与 physical drain 后才重新发布。
 - 取消或意外错误不发布未完成的 ready，保留同一身份与进度，physical drain 后才释放文件/crypto 所有权。cleanup fatal 不被取消或预期 Matrix 错误掩盖；已有首个 fatal 保持其身份。
 
 v1 ready 文件保留既有 SAS/manual `run` 策略；普通 v1 `--resume` 继续 SAS，不隐式转换。
 显式 `--resume --migrate-tofu` 在文件锁内转换保留状态，复用同一 target/client、room、user/device、token、
 pickle key、crypto store 与合法 pins，不重新登录或重生 keys；这是唯一显式 v1 到 v2 转换，
-与 `--trust-mode sas` 冲突，单独 `--migrate-tofu` 是用法错误。
+与 `--trust-mode sas` 同用或单独 `--migrate-tofu` 均为 exit `2` 的用法错误。
 v1 `ready`/`verifying` 转换时回到 v2 `provisioning`，不再作为旧 ready 使用；
 不确定的 `login_pending` 拒绝转换。baseline 仅允许首次初始化一次，已有 v2 baseline 必须原样验证。
-恢复、重启或重复给转换 flag 都不能扩大、替换或重建已提交的 baseline。
-没有自动反向转换，不能只改 JSON 版本或选择 SAS 把 TOFU baseline/pins 重解释为 native SAS 证据。
+已有 v2 重复给转换 flag 按普通 TOFU 恢复处理，不重新执行 v1 转换或退回 `provisioning`；
+恢复、重启或重复转换都不能扩大、替换或重建已提交的 baseline。
+不提供反向转换，不能只改 JSON 版本或选择 SAS 把 TOFU baseline/pins 重解释为 native SAS 证据。
 
 SAS 不持久化或重放旧 handshake transaction IDs；仍缺授权的 peers 使用新 nonce 的 flow。
 合法 native trust 后，Done 缺失、格式错误、迟到或中断不撤销已持久化 pins，但失败的本次流程不发布 `ready`。
@@ -287,13 +288,13 @@ v1 不自动增加 TOFU required-room intent，但 store 中任何已存在 base
 整体应用入口负责 credential lock、登录、设备验证、physical drain 与 ready 发布；
 直接调用低层入口时，调用者仍须拥有 onboarding files，并在完整验证与 drain 后才发布 ready/释放锁：
 
-下表保留本次 mode wiring 前实际存在的 API signatures。生产 complete/login 入口当前只接 TOFU，
-不能因本文最终 CLI 契约就假定它们已接受模式参数；SAS 组件接入与模式 guard 须由后续 slice 验证。
+两个入口的 keyword-only `trust_mode` 均为 `MatrixOnboardingTrustMode | None = None`；
+该 domain alias 为 `Literal["sas", "tofu"]`。`None` 在新状态选择 SAS，恢复时遵循已保存版本。
 
 | API | 结果与边界 |
 | --- | --- |
-| `application.matrix_onboarding.complete_matrix_onboarding(binding, credentials_path, prompts, *, resume=False, migrate_tofu=False)` | Await for retained `MatrixReady`; owns the credential lock through TOFU coverage, physical drain and durable publication. |
-| `application.matrix_onboarding_login.login_matrix_onboarding(binding, files, prompts, *, resume=False, migrate_tofu=False)` | Await for `MatrixProvisioning \| MatrixVerifying`, not ready; no room baseline commit at this layer. |
+| `application.matrix_onboarding.complete_matrix_onboarding(binding, credentials_path, prompts, *, resume=False, migrate_tofu=False, trust_mode: MatrixOnboardingTrustMode \| None = None)` | Await for retained `MatrixReady` in either mode; owns the credential lock through selected-mode verification, physical drain and durable publication. |
+| `application.matrix_onboarding_login.login_matrix_onboarding(binding, files, prompts, *, resume=False, migrate_tofu=False, trust_mode: MatrixOnboardingTrustMode \| None = None)` | Await for `MatrixVerifying` in SAS; TOFU returns `MatrixProvisioning` before baseline work, or `MatrixVerifying` when resuming that phase, including a withdrawn ready. Never ready; no room baseline commit at this layer. |
 | `infrastructure.matrix_onboarding_tofu.onboarding_tofu_session(settings, room_id)` | Async context manager yielding `MatrixTofuSession`; owns existing crypto state and HTTP/SDK/SQL drain. |
 | `infrastructure.matrix_onboarding_tofu.MatrixTofuSession.coverage(*, initialize=False)` | Await for `RoomTofuBaseline`; `initialize=True` explicitly migrates and initializes only if absent, otherwise compares the committed baseline. Default requires an existing baseline. |
 | `application.matrix_credentials.matrix_credentials_context(config_path, credentials_path)` | Return `MatrixCredentialsContext(environment, required_room)`: a process-local mapping and v2 `RequiredMatrixRoom`, or `None` for v1. No `os.environ` mutation. |
@@ -302,7 +303,7 @@ v1 不自动增加 TOFU required-room intent，但 store 中任何已存在 base
 | `application.matrix_runtime.create_matrix_session(options, connection, *, proxy=None, required_matrix_room=None)` | Return `MatrixSession`; lazily constructs Nio and binds the required room only when connection/store match. |
 | `infrastructure.matrix_session.NioMatrixSession(options, connection, *, ssl_context=None, proxy=None, required_room=None)` | Inert handle; `required_room` is an optional room-ID string. No state/network until send. |
 | `infrastructure.matrix_preparation.prepare_matrix_room(client, state, connection, *, required=False)` | Await for `PreparedMatrixRoom`; boolean `required=True` rejects an absent baseline before sharing or room send, while any present baseline is always enforced. |
-| `application.matrix_onboarding_verification.verify_matrix_onboarding(settings, room_id, prompts)` | Modern SAS component API returning `MatrixVerificationReport`; not called by the current TOFU-only production entry point and doesn't publish credentials. Final SAS mode wiring is pending. |
+| `application.matrix_onboarding_verification.verify_matrix_onboarding(settings, room_id, prompts)` | Await for `MatrixVerificationReport`; called by the v1/SAS complete path, with store-global TOFU guards, fresh coverage, native verification for pending devices and physical drain. Doesn't publish credentials. |
 
 ## Operator And State Contracts
 
@@ -376,6 +377,9 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
   [rotation](../../tests/application/test_matrix_operator_rotation.py)：逐设备双 key、真实解密与撤销后再授权。
 - [Session device gates](../../tests/infrastructure/test_matrix_session_devices.py)：未知、changed 与跨用户 ID 冲突拒绝。
 - [Onboarding login resume](../../tests/application/test_matrix_onboarding_login_resume.py)：保留登录、显式恢复及重验前撤回 ready。
+- [Mode selection](../../tests/application/test_matrix_onboarding_modes.py) 与
+  [store assurance](../../tests/application/test_matrix_onboarding_mode_assurance.py)：默认/显式模式、按版本恢复、转换幂等及任意 room TOFU row 对 public SAS session/coverage 的阻断。
+- [Real CLI modes](../../tests/unit/test_matrix_onboard_cli_modes.py)：cold flags、默认省略模式时的 SAS、显式两种模式、按版本恢复与修改凭证/网络前的冲突拒绝。
 - [TOFU resume](../../tests/application/test_matrix_onboarding_tofu_resume.py)、
   [roster](../../tests/application/test_matrix_onboarding_tofu_roster.py) 与
   [keys](../../tests/application/test_matrix_onboarding_tofu_keys.py)：提交/checkpoint 间隙、不重建 baseline、成员/设备/双 key 变化拒绝。
@@ -412,7 +416,7 @@ Web trust/cross-signing 不会自动传给专用 Python `relay-engine` device/st
 
 - [matrix_onboard_sas_flows](../../tests/manual/matrix_onboard_sas_flows.py) 提供 PTY helpers
   `complete_native()` 与 `interrupted_sas_resume()`，不是独立 acceptance runner；目前没有新的 SAS runner 命令。
-  helpers 与最终 CLI 模式参数需在 mode wiring 后执行验证，TOFU runner 的结果不是 SAS 或真实 Element UI 证明。
+  real CLI mode tests 使用这些 helpers；测试定义与 TOFU runner 的结果都不是完整验收或真实 Element UI 证明，TOFU 也不证明 SAS。
 - [matrix_onboard_acceptance](../../tests/manual/matrix_onboard_acceptance.py) 驱动真实 PTY no-SAS 登录、
   baseline 提交前后中断、重复 resume 和显式 legacy 转换；随后经 mapping-only seam 与真实 Client factory
   交接同一 store，由两个 native peers 解密，包括 own-account sibling。它不启动 Runtime，也不覆盖所有 Runtime/DLQ/malformed cases。
