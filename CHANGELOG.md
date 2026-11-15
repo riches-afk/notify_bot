@@ -77,6 +77,11 @@
   `--resume --migrate-tofu`, never relogs in or resets keys, and cannot replace committed
   trust. Expected checkpoint failures cannot hide unexpected cleanup faults, including falsy
   fatal exceptions; standalone SAS components remain independent of the default flow.
+- Onboarding guides describe the modern to-device flow, native role arbitration, safe phase
+  diagnostics, separate 30-second Ready/Done waits and retained-trust resume semantics.
+  They distinguish test-only control adapters and native cryptographic evidence from
+  unverified live Element X/provider interoperability, and preserve operational path,
+  manual-trust and crypto-state recovery boundaries.
 - Matrix onboarding now initiates direct-start emoji SAS serially for every pending room-member
   device, including the sender account's sibling devices and excluding only the exact sender.
   Locally captured transactions are bound before sending or syncing; unsolicited peer Starts
