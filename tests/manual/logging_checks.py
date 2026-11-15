@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from relay_engine.domain.diagnostics import DiagnosticOutcome, DiagnosticReason
 from tests.manual.cli_process import PythonChild
 from tests.manual.logging_fixture import CURSOR_CANARY, LoggingFixture
-from tests.manual.phase7_control_io import BODY_CANARY, rows
+from tests.manual.phase7_control_io import BODY_CANARY, JSON_RECORD, rows
 
 
 class DebugRecord(BaseModel):
@@ -86,11 +86,16 @@ def collect_logs(child: PythonChild, fixture: LoggingFixture, logfile: Path) -> 
     reports: list[ReportRecord] = []
     debug: list[DebugRecord] = []
     for line in stderr.splitlines():
-        report = ReportRecord.model_validate_json(line)
-        if report.level == "DEBUG":
+        record = JSON_RECORD.validate_json(line)
+        if "stage" in record or "run_id" in record:
             assert len(line) + 1 <= 4096, "diagnostic exceeded bound"
             debug.append(DebugRecord.model_validate_json(line))
         else:
+            report = ReportRecord.model_validate(record)
+            assert report.level != "DEBUG" or (
+                report.component == "repository" and report.operation == "recover_expired_claims"
+                and report.affected == 0
+            ), "unexpected non-diagnostic DEBUG report"
             reports.append(report)
     assert {item.phase for item in reports if item.phase is not None} == {
         "starting", "running", "stopping", "stopped",

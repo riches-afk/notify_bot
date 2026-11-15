@@ -95,11 +95,13 @@ class JsonLoggingTests(IsolatedAsyncioTestCase):
         levels: tuple[Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"], ...] = (
             "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL",
         )
-        for level, expected in zip(levels, (3, 3, 2, 1, 0), strict=True):
+        for level, expected in zip(levels, (5, 4, 3, 1, 0), strict=True):
             stream = StringIO()
             with self.subTest(level=level):
                 async with open_json_logger(level, stream=stream) as writer:
-                    await writer.publish((PollingReport("feed", "poll_ok"),
+                    await writer.publish((RepositoryOutcome("recover_expired_claims", 0),
+                                          RepositoryOutcome("recover_expired_claims", 3),
+                                          PollingReport("feed", "poll_ok"),
                                           StreamReport("feed", "reconnect_scheduled")),
                                          timestamp_ms=1234, phase="failed")
                 self.assertEqual(len(parsed(stream)), expected)
@@ -125,14 +127,14 @@ class JsonLoggingTests(IsolatedAsyncioTestCase):
         )
         stream = StringIO()
 
-        async with open_json_logger("INFO", stream=stream) as writer:
+        async with open_json_logger("DEBUG", stream=stream) as writer:
             await writer.publish(polling_codes + stream_codes + tuple(
                 RepositoryOutcome(operation, 0) for operation in operations
             ), timestamp_ms=1234)
 
         self.assertEqual([record["level"] for record in parsed(stream)],
                          ["INFO"] * 2 + ["WARNING"] * 5 + ["INFO"] * 2 + ["WARNING"] * 7
-                         + ["INFO"] * 3 + ["WARNING"] * 4 + ["INFO"])
+                          + ["INFO"] * 3 + ["WARNING"] * 4 + ["DEBUG"])
 
     async def test_emits_fixed_counts_when_metrics_and_lifecycle_are_supplied(self) -> None:
         """Given aggregate counters and phases; When published; Then use fixed unlabeled records."""
@@ -180,10 +182,10 @@ class JsonLoggingTests(IsolatedAsyncioTestCase):
 
     async def test_distinguishes_severity_when_recovery_affects_zero_or_more_claims(self) -> None:
         """Given idle/actual recovery; When published; Then warn only for recovered claims."""
-        for affected, level in ((0, "INFO"), (1, "WARNING"), (3, "WARNING")):
+        for affected, level in ((0, "DEBUG"), (1, "WARNING"), (3, "WARNING")):
             stream = StringIO()
             with self.subTest(affected=affected):
-                async with open_json_logger("INFO", stream=stream) as writer:
+                async with open_json_logger("DEBUG", stream=stream) as writer:
                     await writer.publish((RepositoryOutcome("recover_expired_claims", affected),),
                                          timestamp_ms=1234)
 

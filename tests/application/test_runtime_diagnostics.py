@@ -49,8 +49,9 @@ class RuntimeDiagnosticsTests(RuntimeFixture):
             self.runtime.stop()
             await asyncio.wait_for(running, 5)
 
-        records = [json.loads(line) for line in self.log.getvalue().splitlines()
-                   if json.loads(line)["level"] == "DEBUG"]
+        records = [record for record in map(json.loads, self.log.getvalue().splitlines())
+                   if "stage" in record or "run_id" in record]
+        self.assertTrue(all(record["level"] == "DEBUG" for record in records))
         lifecycle = [record["stage"] for record in records if record["component"] == "lifecycle"]
         self.assertEqual(lifecycle, [
             "beginning", "configuration", "session", "session", "preflight", "running",

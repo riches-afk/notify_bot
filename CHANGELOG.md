@@ -33,6 +33,10 @@
 
 #### Changed
 
+- Zero-effect `recover_expired_claims` reports now use `DEBUG` instead of `INFO`, while
+  positive recoveries remain `WARNING`. Repository outcome collection and telemetry counters
+  are unchanged. Logging acceptance distinguishes diagnostics from repository DEBUG reports,
+  retaining strict diagnostic validation, privacy scans and stderr/file tee checks.
 - Matrix operator guides, API references and test instructions now document first-use TOFU,
   explicit legacy conversion, required-room runtime binding and immutable recovery. PTY/handoff,
   default Runtime/DLQ and legacy/manual acceptance scopes are separated, with first-contact,

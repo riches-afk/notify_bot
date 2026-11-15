@@ -26,7 +26,10 @@ METRIC_NAMES: Final = frozenset({
     )
     for measurement in ("calls", "affected")
 })
-_LEVEL_NAMES: Final = {logging.INFO: "INFO", logging.WARNING: "WARNING", logging.ERROR: "ERROR"}
+_LEVEL_NAMES: Final = {
+    logging.DEBUG: "DEBUG", logging.INFO: "INFO",
+    logging.WARNING: "WARNING", logging.ERROR: "ERROR",
+}
 
 
 class _Fields(TypedDict):
@@ -122,7 +125,7 @@ def report_line(report: Report, timestamp: str) -> tuple[int, str]:
                       | "release_unstarted"):
                     level = logging.WARNING
                 case "recover_expired_claims":
-                    level = logging.WARNING if report.affected else logging.INFO
+                    level = logging.WARNING if report.affected else logging.DEBUG
                 case operation:
                     assert_never(operation)
         case unreachable:

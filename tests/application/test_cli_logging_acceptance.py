@@ -46,12 +46,23 @@ class CliLoggingAcceptanceTests(IsolatedAsyncioTestCase):
                 private_output(path.read_bytes(), (HEADER_CANARY, BODY_CANARY, PATH_CANARY,
                                                    CURSOR_CANARY, "://"))
                 self.assertEqual(S_IMODE(path.stat().st_mode), 0o600)
-            first = tuple(DebugRecord.model_validate_json(line)
-                          for line in (artifacts / "debug-first.jsonl").read_bytes().splitlines()
-                          if ReportRecord.model_validate_json(line).level == "DEBUG")
+            records = tuple(JSON_RECORD.validate_json(line)
+                            for line in (artifacts / "debug-first.jsonl").read_bytes().splitlines())
+            first = tuple(DebugRecord.model_validate(record) for record in records
+                          if "stage" in record or "run_id" in record)
             self.assertEqual({item.run_id for item in first}, {report.debug_run_ids[0]})
             self.assertEqual(len(first), report.debug_records[0])
             self.assertTrue(any(item.stage == "processor" for item in first))
+            recoveries = tuple(ReportRecord.model_validate(record) for record in records
+                               if record.get("operation") == "recover_expired_claims")
+            self.assertTrue(recoveries)
+            self.assertTrue(all(item.level == "DEBUG" and item.affected == 0
+                                for item in recoveries))
+            info = tuple(JSON_RECORD.validate_json(line)
+                         for line in (artifacts / "info.jsonl").read_bytes().splitlines())
+            self.assertFalse(any(item.get("level") == "DEBUG" for item in info))
+            self.assertFalse(any(item.get("operation") == "recover_expired_claims"
+                                 for item in info))
 
     async def test_fails_safely_when_public_runner_root_is_invalid(self) -> None:
         """Given an empty artifact root; When acceptance starts; Then emit a fixed safe failure."""
