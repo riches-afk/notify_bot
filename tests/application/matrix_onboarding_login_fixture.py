@@ -4,6 +4,7 @@ from contextlib import AsyncExitStack
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
@@ -105,11 +106,13 @@ class MatrixOnboardingLoginFixture(IsolatedAsyncioTestCase):
     def state(self) -> MatrixOnboardingState:
         return read_matrix_onboarding_state(self.credentials)
 
-    async def login(self, *, resume: bool = False, migrate_tofu: bool = False
+    async def login(self, *, resume: bool = False, migrate_tofu: bool = False,
+                    trust_mode: Literal["sas", "tofu"] | None = "tofu",
                     ) -> MatrixProvisioning | MatrixVerifying:
         with open_matrix_onboarding(self.credentials, self.crypto) as files:
             return await login_matrix_onboarding(
                 self.binding, files, self.prompts, resume=resume, migrate_tofu=migrate_tofu,
+                trust_mode=trust_mode,
             )
 
     def bind_proxy(self, proxy: ProxyConfig, *, supported: bool = True) -> None:

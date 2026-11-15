@@ -10,8 +10,7 @@ class MatrixOnboardingConsole(MatrixOnboardingTerminal):
     async def show_sender(self, user_id: str, device_id: str) -> None:
         self._write(
             f"Dedicated sender: {ascii(user_id)} device {ascii(device_id)}\n"
-            "Freezing the full room's first signed device observation using local TOFU.\n"
-            "TOFU is not remote identity proof. This is not ready yet.\n",
+            "Validating room-device trust for the retained onboarding mode. Not ready yet.\n",
         )
 
     async def prepare_device(self, device: MatrixVerificationDevice) -> None:
@@ -37,6 +36,6 @@ class MatrixOnboardingConsole(MatrixOnboardingTerminal):
 
     def show_ready(self) -> None:
         self._write(
-            "Ready: credentials durably saved after full-room TOFU and fresh exact validation.\n"
+            "Ready: credentials durably saved after selected-mode trust and fresh validation.\n"
             "Onboarding sent no room message and did not start the engine.\n",
         )

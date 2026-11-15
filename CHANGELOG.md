@@ -67,6 +67,13 @@
 
 #### Changed
 
+- Matrix onboarding exposes `--trust-mode {sas,tofu}`: fresh state defaults to native SAS
+  with existing credential schema v1; explicit TOFU uses v2. Mode-free resume follows the
+  retained version. Explicit mode conflicts fail before credential changes or network;
+  only `--resume --migrate-tofu` converts v1 to v2 while retaining the exact connection,
+  identity and crypto store. Redundant v2 migration revalidates its unchanged baseline.
+  SAS completion uses its existing native verification service, without TOFU's whole-session
+  HTTP deadline or automatic fallback. No persisted field or schema version is added.
 - Matrix operator guides, API references and test instructions now document first-use TOFU,
   explicit legacy conversion, required-room runtime binding and immutable recovery. PTY/handoff,
   default Runtime/DLQ and legacy/manual acceptance scopes are separated, with first-contact,
@@ -118,6 +125,13 @@
   cancellation codes, never peer reason text or arbitrary codes. Native cancellation messages
   drain before failure is reported; existing trust/proof and retained-session behavior remain
   unchanged. Unsupported request/ready/done guidance now appears only for unsupported events.
+
+#### Security
+
+- Public SAS sessions and coverage reject any persisted room-TOFU baseline in the crypto
+  store before peer observation or authorization, including another room's baseline and a
+  counterfeit v1 credential file. The read-only guard preserves pins and baselines, does not
+  migrate or create stores, and leaves legitimate v1/manual trust without TOFU rows usable.
 
 ### 2026-11-14
 

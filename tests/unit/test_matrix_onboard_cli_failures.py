@@ -36,7 +36,9 @@ class MatrixOnboardCliFailureTests(IsolatedAsyncioTestCase):
             with self.subTest(code=code):
                 async with (
                     onboard_scenario() as fixture,
-                    onboard_process(fixture.arguments(), fixture.environment()) as child,
+                    onboard_process(
+                        fixture.arguments(trust_mode="sas"), fixture.environment(),
+                    ) as child,
                 ):
                     await fixture.login(child)
                     peer = fixture.peers[0]
@@ -80,7 +82,9 @@ class MatrixOnboardCliFailureTests(IsolatedAsyncioTestCase):
             with self.subTest(answer=repr(answer)):
                 async with (
                     onboard_scenario() as fixture,
-                    onboard_process(fixture.arguments(), fixture.environment()) as child,
+                    onboard_process(
+                        fixture.arguments(trust_mode="sas"), fixture.environment(),
+                    ) as child,
                 ):
                     await fixture.login(child)
                     remote = await fixture.comparison(child, fixture.peers[0])
