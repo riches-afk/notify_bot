@@ -5,7 +5,7 @@ import httpx
 
 from relay_engine.application.polymarket_factory import PolymarketTop10Factory
 from relay_engine.domain.errors import ConfigurationError
-from relay_engine.domain.inbox import ExternalIdDedup
+from relay_engine.domain.inbox import ContentWindowDedup, ExternalIdDedup
 from relay_engine.domain.models import JsonValue
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
@@ -90,11 +90,42 @@ class PolymarketRuntimeTests(IsolatedAsyncioTestCase):
             async with runtime_sources(parsed, streaming, registry) as sources:
                 self.assertIsInstance(sources[0].source, PolymarketTop10Source)
 
-    def test_rejects_configuration_when_source_policy_or_options_are_overridden(self) -> None:
-        """Given invalid policy or endpoint options; When parsing; Then reject unsafe config."""
+    def test_preserves_policy_when_positive_intervals_and_generic_dedup_are_selected(self) -> None:
+        """Given supported policies; When parsing; Then preserve intervals and dedup settings."""
+        for interval in (1, 30, 60, 3599, 3600, 7200):
+            for dedup in (DedupConfig(), DedupConfig(mode="content_window", window_seconds=300)):
+                configured: dict[str, JsonValue] = {
+                    **polymarket_config(), "interval_seconds": interval,
+                    "dedup": dedup.model_dump(mode="json"), "timeout_seconds": 37,
+                }
+
+                with self.subTest(interval=interval, dedup=dedup):
+                    parsed = source_configuration([configured])
+
+                    source, = parsed.config.sources
+                    self.assertEqual(source.interval_seconds, interval)
+                    self.assertEqual(source.timeout_seconds, 37)
+                    self.assertEqual(source.dedup, dedup)
+
+    def test_uses_generic_defaults_when_interval_and_dedup_are_omitted(self) -> None:
+        """Given no policy overrides; When parsing Polymarket; Then retain generic defaults."""
+        configured = polymarket_config()
+        configured.pop("interval_seconds")
+
+        parsed = source_configuration([configured])
+
+        source, = parsed.config.sources
+        self.assertEqual(source.interval_seconds, 60)
+        self.assertEqual(source.timeout_seconds, 15)
+        self.assertEqual(source.dedup, DedupConfig(mode="external_id"))
+
+    def test_rejects_configuration_when_source_schema_or_options_are_invalid(self) -> None:
+        """Given invalid intervals, dedup or endpoint options; When parsing; Then reject them."""
         invalid: tuple[dict[str, JsonValue], ...] = (
-            {"interval_seconds": 60},
-            {"dedup": {"mode": "content_window", "window_seconds": 3600}},
+            {"interval_seconds": 0}, {"interval_seconds": -1}, {"interval_seconds": 1.5},
+            {"dedup": {"mode": "content_window"}},
+            {"dedup": {"mode": "content_window", "window_seconds": 0}},
+            {"dedup": {"mode": "unsupported"}},
             {"options": {"url": "https://private.invalid"}},
             {"options": {"verify": False}}, {"options": {"limit": 5}},
         )
@@ -102,17 +133,63 @@ class PolymarketRuntimeTests(IsolatedAsyncioTestCase):
             with self.subTest(changes=changes), self.assertRaises(ConfigurationError):
                 source_configuration([{**polymarket_config(), **changes}])
 
-    async def test_rechecks_policy_when_parsed_configuration_is_modified(self) -> None:
-        """Given a modified SourceConfig; When preflighting either runtime; Then reject policy."""
+    async def test_binds_policy_when_valid_parsed_configuration_is_modified(self) -> None:
+        """Given operator policies; When preflighting both runtimes; Then forward them unchanged."""
         original = source_configuration([polymarket_config()])
-        for changes in (
-            {"interval_seconds": 1},
-            {"dedup": DedupConfig(mode="content_window", window_seconds=2)},
-        ):
-            source = original.config.sources[0].model_copy(update=changes)
+        received: list[PolymarketSettings] = []
+
+        def configured_source(settings: PolymarketSettings) -> PolymarketTop10Source:
+            received.append(settings)
+            return PolymarketTop10Source(settings)
+
+        with patch("relay_engine.application.polymarket_factory.PolymarketTop10Source",
+                   configured_source):
+            for interval in (1, 30, 60, 3599, 3600, 7200):
+                for dedup, policy in (
+                    (DedupConfig(), ExternalIdDedup()),
+                    (DedupConfig(mode="content_window", window_seconds=300),
+                     ContentWindowDedup(300)),
+                ):
+                    source = original.config.sources[0].model_copy(update={
+                        "interval_seconds": interval, "dedup": dedup, "timeout_seconds": 37,
+                    })
+                    parsed = type(original)(
+                        original.config.model_copy(update={"sources": (source,)}),
+                        original.snapshot,
+                    )
+                    for streaming in (False, True):
+                        with self.subTest(interval=interval, dedup=dedup, streaming=streaming):
+                            async with runtime_sources(parsed, streaming) as sources:
+                                owned, = sources
+                                self.assertEqual(owned.interval_seconds, interval)
+                                self.assertEqual(owned.binding.timeout_seconds, 37)
+                                self.assertEqual(owned.binding.dedup_policy, policy)
+                                self.assertEqual(owned.binding.config_hash,
+                                                 original.snapshot.config_hash)
+                                self.assertEqual(received[-1].timeout_seconds, 37)
+
+    async def test_rejects_interval_when_modified_configuration_bypasses_schema(self) -> None:
+        """Given non-positive or non-integer intervals; When preflighting; Then reject them."""
+        original = source_configuration([polymarket_config()])
+        for interval in (0, -1, True, False, 1.5, 3600.0):
+            source = original.config.sources[0].model_copy(update={"interval_seconds": interval})
             parsed = type(original)(original.config.model_copy(update={"sources": (source,)}),
                                     original.snapshot)
             for streaming in (False, True):
-                with self.subTest(streaming=streaming), self.assertRaises(ConfigurationError):
+                with (self.subTest(interval=interval, streaming=streaming),
+                      self.assertRaises(ConfigurationError)):
                     async with runtime_sources(parsed, streaming):
-                        self.fail("invalid source policy must fail preflight")
+                        self.fail("invalid interval must fail preflight")
+
+    async def test_requires_window_when_modified_configuration_bypasses_schema(self) -> None:
+        """Given no content window; When preflighting; Then reject incomplete dedup settings."""
+        original = source_configuration([polymarket_config()])
+        source = original.config.sources[0].model_copy(update={
+            "dedup": DedupConfig().model_copy(update={"mode": "content_window"}),
+        })
+        parsed = type(original)(original.config.model_copy(update={"sources": (source,)}),
+                                original.snapshot)
+        for streaming in (False, True):
+            with self.subTest(streaming=streaming), self.assertRaises(ConfigurationError):
+                async with runtime_sources(parsed, streaming):
+                    self.fail("missing content window must fail preflight")

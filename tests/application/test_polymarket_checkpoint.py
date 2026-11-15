@@ -4,10 +4,12 @@ from unittest import IsolatedAsyncioTestCase
 
 from relay_engine.application.source_runner import SourceRunner
 from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
-from relay_engine.domain.inbox import ExternalIdDedup
+from relay_engine.domain.inbox import ContentWindowDedup, DedupPolicy, ExternalIdDedup
+from relay_engine.domain.models import SourceBatch
 from relay_engine.domain.polling import PollBinding
 from relay_engine.domain.repository import BatchCommit
 from relay_engine.domain.routing_retry import RoutingRetryPolicy
+from relay_engine.infrastructure.config_schema import DedupConfig
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
 from relay_engine.infrastructure.sqlite_polling import open_polling_storage
 from tests.application.polymarket_fixture import polymarket_config
@@ -58,34 +60,51 @@ class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
             self.assertEqual([report.code for report in reports.items], ["poll_ok", "poll_ok"])
 
     async def test_revises_occurrences_when_changes_cross_real_sqlite_restarts(self) -> None:
-        """Given A-B-A across restarts; When each batch commits; Then retain three occurrences."""
-        parsed = source_configuration([polymarket_config()])
-        with TemporaryDirectory() as directory, https_server() as server:
-            settings = SqliteSettings(Path(directory) / "top10.db")
-            for revision, identifier in enumerate(("1", "2", "1"), 1):
-                async with (
-                    open_polling_storage(
-                        settings, routing_retry_policy=RoutingRetryPolicy(),
-                        delivery_retry_policy=DeliveryRetryPolicy(),
-                    ) as storage,
-                    polymarket_source(server) as source,
-                ):
-                    inbox = storage.inbox
-                    await inbox.persist_snapshot(parsed.snapshot)
-                    server.enqueue(response([event(identifier)]))
-                    batch = await source.fetch(await inbox.get_checkpoint("top10"))
-                    identity = batch.events[0].external_id
-                    assert identity is not None
-                    self.assertTrue(identity.startswith(
-                        f"polymarket-top10:v1:{revision}:",
-                    ))
-                    commit = BatchCommit("top10", batch, parsed.snapshot.config_hash,
-                                         ExternalIdDedup())
-                    self.assertEqual(await inbox.commit_batch(commit), 1)
-                    self.assertEqual(await inbox.commit_batch(commit), 0)
-                    self.assertEqual(await inbox.get_checkpoint("top10"), batch.checkpoint)
-                    self.assertEqual(len(await inbox.list_due_events(9_000_000_000_000, 10)),
-                                     revision)
+        """Given A-B-A in one bucket; When restarting; Then dedup as selected and advance state."""
+        policies: tuple[tuple[DedupConfig, DedupPolicy, tuple[int, int, int]], ...] = (
+            (DedupConfig(), ExternalIdDedup(), (1, 1, 1)),
+            (DedupConfig(mode="content_window", window_seconds=300),
+             ContentWindowDedup(300), (1, 1, 0)),
+        )
+        for dedup, policy, expected in policies:
+            with self.subTest(dedup=dedup):
+                parsed = source_configuration([{
+                    **polymarket_config(), "dedup": dedup.model_dump(mode="json"),
+                }])
+                batches: list[SourceBatch] = []
+                with TemporaryDirectory() as directory, https_server() as server:
+                    settings = SqliteSettings(Path(directory) / "top10.db")
+                    for revision, identifier in enumerate(("1", "2", "1"), 1):
+                        async with (
+                            open_polling_storage(
+                                settings, routing_retry_policy=RoutingRetryPolicy(),
+                                delivery_retry_policy=DeliveryRetryPolicy(), clock=lambda: 600_000,
+                            ) as storage,
+                            polymarket_source(server) as source,
+                        ):
+                            inbox = storage.inbox
+                            await inbox.persist_snapshot(parsed.snapshot)
+                            server.enqueue(response([event(identifier)]))
+                            batch = await source.fetch(await inbox.get_checkpoint("top10"))
+                            batches.append(batch)
+                            identity = batch.events[0].external_id
+                            assert identity is not None
+                            self.assertRegex(identity,
+                                             rf"^polymarket-top10:v1:{revision}:[0-9a-f]{{64}}$")
+                            commit: BatchCommit[DedupPolicy] = BatchCommit(
+                                "top10", batch, parsed.snapshot.config_hash, policy,
+                            )
+                            self.assertEqual(await inbox.commit_batch(commit),
+                                             expected[revision - 1])
+                            self.assertEqual(await inbox.commit_batch(commit), 0)
+                            self.assertEqual(await inbox.get_checkpoint("top10"), {
+                                "version": 1, "revision": revision,
+                                "last_signature": identity.rsplit(":", 1)[1],
+                            })
+                            pending = await inbox.list_due_events(600_000, 10)
+                            self.assertEqual(len(pending), sum(expected[:revision]))
+                self.assertEqual(batches[0].events[0].content, batches[2].events[0].content)
+                self.assertNotEqual(batches[0].events[0].content, batches[1].events[0].content)
 
     async def test_preserves_baseline_when_later_wire_observation_is_invalid(self) -> None:
         """Given a committed baseline; When a later poll fails; Then preserve events and state."""

@@ -150,7 +150,7 @@ def _validate_options(
 
 def _validate_source_options(source: SourceConfig, options: BaseModel, index: int) -> None:
     if source.plugin == "polymarket_top10":
-        validate_polymarket_policy(source.interval_seconds, source.dedup.mode)
+        validate_polymarket_policy(source.interval_seconds)
     match options:
         case HttpOptions(external_id_path=external_id_path):
             _require_external_id(source, external_id_path, index)

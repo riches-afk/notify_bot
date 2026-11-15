@@ -63,7 +63,7 @@ async def open_source_runtime(
         if source.plugin == "ws_json":
             raise ConfigurationError("sources.plugin", "websocket execution is unsupported")
         if source.plugin == "polymarket_top10":
-            validate_polymarket_policy(source.interval_seconds, source.dedup.mode)
+            validate_polymarket_policy(source.interval_seconds)
         binding = PollBinding(source.id, parsed.snapshot.config_hash, _dedup(source),
                               source.timeout_seconds)
         if not supplied_registry and source.plugin == "http_json_poll":

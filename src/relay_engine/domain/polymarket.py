@@ -69,11 +69,9 @@ class PolymarketCheckpoint(FrozenModel):
     revision: int = Field(gt=0)
 
 
-def validate_polymarket_policy(interval_seconds: int, dedup_mode: str) -> None:
-    if interval_seconds != 3600:
-        raise ConfigurationError("sources.interval_seconds", "polymarket_top10 requires 3600")
-    if dedup_mode != "external_id":
-        raise ConfigurationError("sources.dedup.mode", "polymarket_top10 requires external_id")
+def validate_polymarket_policy(interval_seconds: int) -> None:
+    if type(interval_seconds) is not int or interval_seconds <= 0:
+        raise ConfigurationError("sources.interval_seconds", "must be a positive integer")
 
 
 def observation_batch(

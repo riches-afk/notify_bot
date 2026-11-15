@@ -54,6 +54,11 @@
 
 #### Fixed
 
+- Polymarket accepts positive integer polling intervals and either supported inbox dedup
+  policy instead of forcing hourly polling and external-ID-only dedup. Existing defaults,
+  revision IDs, checkpoints and snapshots remain unchanged. Opt-in content-window dedup
+  retains its weak receipt-time-bucket semantics, including possible same-bucket A-B-A
+  suppression with checkpoint advancement; existing stored dedup keys are not rewritten.
 - Schema-v2 Matrix credentials retain a private, connection/store/room-scoped required
   baseline binding through the default Runtime and session factory. Missing or malformed
   trust cannot fall back to manual pins: attempts fail permanently into DLQ before sharing,
