@@ -9,7 +9,11 @@ from unittest.mock import patch
 
 from relay_engine.application.matrix_onboarding_login import login_matrix_onboarding
 from relay_engine.application.matrix_onboarding_selection import select_matrix_onboarding_target
-from relay_engine.domain.matrix_onboarding import MatrixOnboardingState, MatrixVerifying
+from relay_engine.domain.matrix_onboarding import (
+    MatrixOnboardingState,
+    MatrixProvisioning,
+    MatrixVerifying,
+)
 from relay_engine.infrastructure.config_schema import (
     ClientConfig,
     NetworkConfig,
@@ -101,9 +105,12 @@ class MatrixOnboardingLoginFixture(IsolatedAsyncioTestCase):
     def state(self) -> MatrixOnboardingState:
         return read_matrix_onboarding_state(self.credentials)
 
-    async def login(self, *, resume: bool = False) -> MatrixVerifying:
+    async def login(self, *, resume: bool = False, migrate_tofu: bool = False
+                    ) -> MatrixProvisioning | MatrixVerifying:
         with open_matrix_onboarding(self.credentials, self.crypto) as files:
-            return await login_matrix_onboarding(self.binding, files, self.prompts, resume=resume)
+            return await login_matrix_onboarding(
+                self.binding, files, self.prompts, resume=resume, migrate_tofu=migrate_tofu,
+            )
 
     def bind_proxy(self, proxy: ProxyConfig, *, supported: bool = True) -> None:
         config = self.config.model_copy(update={

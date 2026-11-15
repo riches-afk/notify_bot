@@ -1,3 +1,4 @@
+from nio.crypto import DeviceStore as DeviceStore
 from nio.crypto import OlmAccount as OlmAccount
 from nio.crypto import OlmDevice as OlmDevice
 from nio.crypto import TrustState as TrustState

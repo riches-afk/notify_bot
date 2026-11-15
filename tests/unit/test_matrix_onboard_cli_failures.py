@@ -1,7 +1,6 @@
-import asyncio
 from unittest import IsolatedAsyncioTestCase
 
-from relay_engine.domain.matrix_onboarding import MatrixLoginPending, MatrixVerifying
+from relay_engine.domain.matrix_onboarding import MatrixLoginPending, MatrixProvisioning
 from relay_engine.infrastructure.matrix_onboarding_files import read_matrix_onboarding_state
 from relay_engine.infrastructure.matrix_state import open_matrix_state
 from tests.manual.matrix_onboard_fixture import onboard_scenario
@@ -10,32 +9,20 @@ from tests.manual.matrix_state import MatrixFault
 
 
 class MatrixOnboardCliFailureTests(IsolatedAsyncioTestCase):
-    async def test_grants_no_trust_when_native_comparison_answer_is_not_explicit_yes(self) -> None:
-        """Given peer MACs; When input cancels, defaults or ends; Then it never grants trust."""
-        for answer in ("\n", "cancel\n", "maybe\n", "\x04"):
-            with self.subTest(answer=repr(answer)):
-                async with (
-                    onboard_scenario() as fixture,
-                    onboard_process(fixture.arguments(), fixture.environment()) as child,
-                ):
-                    await fixture.login(child)
-                    remote = await fixture.comparison(child, fixture.peers[0])
-                    try:
-                        child.send(answer)
-                        self.assertEqual(await child.finish(), 1)
-                    finally:
-                        remote.cancel()
-                        await asyncio.gather(remote, return_exceptions=True)
-                    retained = read_matrix_onboarding_state(fixture.credentials)
-                    self.assertIsInstance(retained, MatrixVerifying)
-                    assert isinstance(retained, MatrixVerifying)
-                    with open_matrix_state(retained.connection(), fixture.crypto) as state:
-                        peer = fixture.peers[0].identity
-                        self.assertIsNone(state.attach_store().read_pin(
-                            peer.user_id, peer.device_id,
-                        ))
-                    fixture.assert_private_output(child)
-                    fixture.assert_passive()
+    async def test_grants_no_trust_when_room_encryption_is_not_megolm(self) -> None:
+        """Given an unsupported room; When observing first use; Then no trust or ready is saved."""
+        async with onboard_scenario() as fixture:
+            fixture.server.encryption_algorithm = "unsupported"
+            async with onboard_process(fixture.arguments(), fixture.environment()) as child:
+                await fixture.login(child)
+                self.assertEqual(await child.finish(), 1)
+                retained = read_matrix_onboarding_state(fixture.credentials)
+                assert isinstance(retained, MatrixProvisioning)
+                with open_matrix_state(retained.connection(), fixture.crypto) as state:
+                    peer = fixture.peers[0].identity
+                    self.assertIsNone(state.attach_store().read_pin(peer.user_id, peer.device_id))
+                fixture.assert_private_output(child)
+                fixture.assert_passive()
 
     async def test_refuses_relogin_when_login_ack_is_uncertain_and_resume_is_explicit(self) -> None:
         """Given accepted login without ACK; When resuming; Then do not silently create a device."""

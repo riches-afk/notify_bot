@@ -7,14 +7,14 @@ from pathlib import Path
 from uuid import uuid4
 
 from tests.manual.matrix_onboard_fixture import onboard_scenario
-from tests.manual.matrix_onboard_flows import complete_native, interrupted_resume
+from tests.manual.matrix_onboard_flows import complete_tofu, interrupted_resume, legacy_conversion
 from tests.manual.matrix_onboard_handoff import engine_handoff
 
 
 @dataclass(frozen=True, slots=True)
 class OnboardAcceptanceReport:
     result: str
-    native_devices: int
+    tofu_devices: int
     retained_login_count: int
     interrupted_resume: bool
     repeated_ready_resume: bool
@@ -23,13 +23,18 @@ class OnboardAcceptanceReport:
     same_store_identity: bool
     encrypted_handoff_receivers: int
     decrypted_body_sha256: str
+    explicit_legacy_conversion: bool = True
     live_element_verified: bool = False
 
 
 async def acceptance() -> OnboardAcceptanceReport:
     async with asyncio.timeout(90):
         async with onboard_scenario() as fresh:
-            await complete_native(fresh, fresh.peers)
+            await complete_tofu(fresh)
+        async with onboard_scenario() as before_commit:
+            await interrupted_resume(before_commit, after_commit=False)
+        async with onboard_scenario() as legacy:
+            await legacy_conversion(legacy)
         async with onboard_scenario(peers=2) as resumed:
             await interrupted_resume(resumed)
             resumed.assert_passive()

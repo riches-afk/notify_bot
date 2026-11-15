@@ -22,7 +22,7 @@ class MatrixOnboardSelectionCliTests(IsolatedAsyncioTestCase):
 
     async def test_derives_client_when_multiple_targets_are_chosen_before_loop(self) -> None:
         """Given multiple targets; When choosing exactly one; Then its client drives onboarding."""
-        async with onboard_scenario(peers=0) as fixture:
+        async with onboard_scenario(peers=1) as fixture:
             second = ClientConfig(id="second-matrix", plugin="matrix_e2ee", options={
                 "crypto_store_path": str(fixture.root / "second-crypto"),
             })

@@ -1,4 +1,3 @@
-import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -8,7 +7,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from relay_engine.domain.matrix_onboarding import MatrixVerifying
 from relay_engine.infrastructure.config_schema import (
     ClientConfig,
     RelayConfig,
@@ -20,7 +18,6 @@ from tests.manual.matrix_onboard_peer import NativeSasPeer
 from tests.manual.matrix_onboard_process import OnboardProcess
 from tests.manual.matrix_onboarding_nio import matrix_peer
 from tests.manual.matrix_onboarding_server import MatrixOnboardingServer, matrix_onboarding_server
-from tests.manual.matrix_onboarding_wire import VERIFICATION_TYPES
 from tests.sources.tls_fixture import tls_certificate
 
 
@@ -42,9 +39,10 @@ class OnboardScenario:
         return {**os.environ, "PYTHONPATH": "src", "PYTHONDONTWRITEBYTECODE": "1",
                 "SSL_CERT_FILE": str(self.certificate)}
 
-    def arguments(self, *, resume: bool = False) -> tuple[str, ...]:
+    def arguments(self, *, resume: bool = False, migrate_tofu: bool = False) -> tuple[str, ...]:
         return ("-c", str(self.config_path), "--credentials", str(self.credentials),
-                *(("--resume",) if resume else ()))
+                *(("--resume",) if resume else ()),
+                *(("--migrate-tofu",) if migrate_tofu else ()))
 
     async def login(self, child: OnboardProcess) -> None:
         account = self.server.account("sender")
@@ -57,40 +55,14 @@ class OnboardScenario:
         await child.expect(b"room ID: ")
         child.send(self.server.room_id + "\n")
 
-    async def comparison(self, child: OnboardProcess, peer: NativeSasPeer) -> asyncio.Task[None]:
-        await child.expect(b"Peer: ")
-        retained = read_matrix_onboarding_state(self.credentials)
-        assert isinstance(retained, MatrixVerifying)
-        task = asyncio.create_task(peer.verify(retained.user_id, retained.device_id))
-        try:
-            await child.expect(b"[y/yes, n/no, cancel]: ")
-            async with asyncio.timeout(5):
-                await peer.emoji_ready.wait()
-            assert len(peer.emoji) == 7
-            for emoji, label in peer.emoji:
-                assert f"{emoji}  {label}" in child.output
-            assert retained.user_id in child.output and retained.device_id in child.output
-            assert peer.identity.user_id in child.output and peer.identity.device_id in child.output
-            return task
-        except (AssertionError, TimeoutError, asyncio.CancelledError):
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-            raise
-
     def assert_passive(self) -> None:
         assert not (self.root / "inbox.db").exists()
         assert self.server.timeline_count == 0
         assert all(peer.peer.room_key_count == 0 for peer in self.peers)
-        assert all(queued.event.type in VERIFICATION_TYPES for queued in self.server.to_device)
+        assert not self.server.to_device
+        assert not self.server.verification_records
         assert not any(record.kind in {"claim", "room_send", "plaintext_room", "unknown"}
                        for record in self.server.records)
-        if self.credentials.exists():
-            retained = read_matrix_onboarding_state(self.credentials)
-            sender = retained.user_id, retained.device_id
-            assert all(record.event_type in {
-                "m.key.verification.start", "m.key.verification.key",
-                "m.key.verification.mac", "m.key.verification.cancel",
-            } for record in self.server.verification_records if record.sender == sender)
 
     def assert_private_output(self, child: OnboardProcess) -> None:
         canaries = [self.server.account("sender").password, "M_UNKNOWN", "M_FORBIDDEN",

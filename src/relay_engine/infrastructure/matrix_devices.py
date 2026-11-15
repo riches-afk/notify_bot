@@ -7,6 +7,7 @@ from relay_engine.infrastructure.matrix_device_crypto import verify_device_signa
 from relay_engine.infrastructure.matrix_device_models import (
     DeviceKeyFields,
     DeviceKeysQuery,
+    RoomDeviceKeysQuery,
     VerifiedMatrixDevice,
 )
 
@@ -15,16 +16,19 @@ _ALGORITHMS: Final = frozenset({"m.olm.v1.curve25519-aes-sha2", "m.megolm.v1.aes
 
 def parse_device_keys(
     response: JsonValue, requested_users: tuple[str, ...],
+    *, allow_empty_users: bool = False,
 ) -> tuple[VerifiedMatrixDevice, ...]:
     """Reject partial/unexpected users; authenticate raw JSON before projecting device fields.
 
-    Each requested user must have a nonempty device map and failures must be explicitly empty.
+    Unless explicitly observing a full roster, each user must have a nonempty device map.
+    Failures must be explicitly empty.
     Results follow request-user order and sorted device IDs. Input is never modified and can
     subsequently be passed intact to SDK receive. Pin, own-account and recipient policy are
     deliberately not evaluated here; a self-signature does not establish those forms of trust.
     """
     try:
-        query = DeviceKeysQuery.model_validate(response)
+        schema = RoomDeviceKeysQuery if allow_empty_users else DeviceKeysQuery
+        query = schema.model_validate(response)
         if (
             query.failures or set(query.device_keys) != set(requested_users)
             or len(set(requested_users)) != len(requested_users)

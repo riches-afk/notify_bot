@@ -1,3 +1,5 @@
+from dataclasses import dataclass, field
+
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.domain.matrix_errors import MatrixSessionError
 from relay_engine.infrastructure.matrix_api import (
@@ -17,9 +19,15 @@ from relay_engine.infrastructure.matrix_state import MatrixState
 from relay_engine.infrastructure.matrix_transport import GuardedMatrixClient
 
 
+@dataclass(frozen=True, slots=True)
+class MatrixRoomObservation(MatrixDeviceObservation):
+    joined_users: tuple[str, ...] = field(repr=False)
+
+
 async def observe_matrix_candidates(
     client: GuardedMatrixClient, state: MatrixState, connection: MatrixConnection,
-) -> MatrixDeviceObservation:
+    *, allow_empty_users: bool = False,
+) -> MatrixRoomObservation:
     await authenticate_connection(client, connection)
     if not await observe_own_device(client, state.identity):
         raise MatrixSessionError("permanent")
@@ -39,7 +47,8 @@ async def observe_matrix_candidates(
     users = tuple(sorted(member.user_id for member in joined.members))
     if connection.user_id not in users or set(users) != synced_users:
         raise MatrixSessionError("permanent")
-    observed = await observe_devices(client, users, synced.next_batch)
+    observed = await observe_devices(client, users, synced.next_batch,
+                                     allow_empty_users=allow_empty_users)
     if not require_own_identity(observed.devices, state.identity):
         raise MatrixSessionError("permanent")
-    return observed
+    return MatrixRoomObservation(observed.devices, observed.response, users)

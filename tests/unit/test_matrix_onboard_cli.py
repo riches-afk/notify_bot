@@ -19,7 +19,7 @@ class MatrixOnboardCliTests(TestCase):
         result = self.invoke("--help")
 
         self.assertEqual(result.returncode, 0)
-        for option in ("--config", "--credentials", "--target-id", "--resume"):
+        for option in ("--config", "--credentials", "--target-id", "--resume", "--migrate-tofu"):
             self.assertIn(option, result.stdout)
         self.assertNotIn("--client-id", result.stdout)
 
@@ -72,6 +72,17 @@ assert "relay_engine.application.matrix_onboarding_selection" not in sys.modules
 
             result = self.invoke("-c", "missing", "--credentials", str(credentials),
                                  "--client-id", "matrix")
+
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(credentials.parent.exists())
+
+    def test_rejects_migration_when_resume_is_missing_before_any_side_effect(self) -> None:
+        """Given conversion without resume; When parsing; Then exit usage before touching paths."""
+        with TemporaryDirectory(dir="runtime", prefix="matrix-onboard-migrate-") as directory:
+            credentials = Path(directory) / "private" / "credentials.json"
+
+            result = self.invoke("-c", "missing", "--credentials", str(credentials),
+                                 "--migrate-tofu")
 
             self.assertEqual(result.returncode, 2)
             self.assertFalse(credentials.parent.exists())

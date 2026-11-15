@@ -18,7 +18,12 @@ class _WireModel(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, hide_input_in_errors=True)
 
 
-class DeviceKeysQuery(_WireModel):
+class RoomDeviceKeysQuery(_WireModel):
+    device_keys: dict[str, dict[str, dict[str, JsonValue]]] = Field(repr=False)
+    failures: dict[str, JsonValue] = Field(repr=False)
+
+
+class DeviceKeysQuery(RoomDeviceKeysQuery):
     device_keys: dict[str, Annotated[dict[str, dict[str, JsonValue]], Field(min_length=1)]] = Field(
         repr=False,
     )

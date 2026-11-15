@@ -15,6 +15,7 @@ class OnboardingArguments(argparse.Namespace):
     credentials: Path
     target_id: str | None
     resume: bool
+    migrate_tofu: bool
 
 
 def _formatter(prog: str) -> argparse.HelpFormatter:
@@ -37,7 +38,12 @@ def parse_arguments(argv: list[str] | None = None) -> OnboardingArguments:
     parser.add_argument("--target-id", metavar="ID")
     parser.add_argument("--resume", action="store_true",
                         help="Resume the retained identity; never log in again.")
-    return parser.parse_args(argv, namespace=OnboardingArguments())
+    parser.add_argument("--migrate-tofu", action="store_true",
+                        help="Convert legacy credentials to full-room TOFU with --resume.")
+    arguments = parser.parse_args(argv, namespace=OnboardingArguments())
+    if arguments.migrate_tofu and not arguments.resume:
+        parser.error("--migrate-tofu requires --resume")
+    return arguments
 
 
 async def _run(
@@ -63,6 +69,7 @@ async def _run(
             loop.add_signal_handler(signum, interrupt)
         await complete_matrix_onboarding(
             binding, arguments.credentials, console, resume=arguments.resume,
+            migrate_tofu=arguments.migrate_tofu,
         )
     finally:
         for signum, handler in previous.items():
@@ -77,7 +84,6 @@ def main(argv: list[str] | None = None) -> int:
     from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
     from relay_engine.domain.matrix_errors import MatrixSessionError
     from relay_engine.domain.matrix_onboarding import MatrixOnboardingError
-    from relay_engine.domain.matrix_onboarding_verification import MatrixVerificationError
     from relay_engine.infrastructure.matrix_onboarding_console import MatrixOnboardingConsole
     from relay_engine.infrastructure.matrix_onboarding_terminal import MatrixOnboardingTerminalError
 
@@ -97,14 +103,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except MatrixOnboardingError as error:
         print(f"Onboarding [{error.reason}]: check private paths and selected binding. "
-              "Existing credentials require --resume. Uncertain login cannot be retried silently; "
+               "Existing credentials require --resume. Uncertain login cannot be retried silently; "
+               "legacy v1 conversion requires --resume --migrate-tofu. "
               "preserve the retained session and crypto store.", file=sys.stderr)
-        return 1
-    except MatrixVerificationError as error:
-        print(f"Verification [{error.reason}]: no ready result. "
-              "Accept the sender's direct-start SAS on the peer device, compare all seven emoji, "
-              "then use --resume for retained credentials. "
-              "Request/ready/done is unsupported by this SDK.", file=sys.stderr)
         return 1
     except MatrixSessionError as error:
         print(f"Matrix [{error.category}]: check connectivity, authorization and unchanged device "

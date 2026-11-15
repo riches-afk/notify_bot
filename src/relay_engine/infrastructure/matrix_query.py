@@ -57,11 +57,13 @@ async def query_device_keys(
 
 async def observe_devices(
     client: GuardedMatrixClient, users: tuple[str, ...], token: str | None = None,
+    *, allow_empty_users: bool = False,
 ) -> MatrixDeviceObservation:
     """Fetch and authenticate the original signed body, without applying pin authorization."""
     with matrix_logging_scope():
         transport = await query_device_keys(client, users, token)
-        devices = parse_device_keys(await read_matrix_json(transport), users)
+        devices = parse_device_keys(await read_matrix_json(transport), users,
+                                    allow_empty_users=allow_empty_users)
         response = require_response(
             await client.create_matrix_response(KeysQueryResponse, transport), KeysQueryResponse,
         )

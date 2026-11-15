@@ -5,9 +5,9 @@ from ssl import SSLContext
 from aiohttp import ClientResponse, ClientSession
 from pydantic import JsonValue
 
+from relay_engine.infrastructure.matrix_store_api import DeviceStore as DeviceStore
 from relay_engine.infrastructure.matrix_store_api import MatrixStore as MatrixStore
 from relay_engine.infrastructure.matrix_store_api import OlmAccount as OlmAccount
-from relay_engine.infrastructure.matrix_store_api import OlmDevice
 
 class OutboundGroupSession:
     shared: bool
@@ -23,9 +23,6 @@ class Session: ...
 
 class SessionStore:
     def get(self, sender_key: str) -> Session | None: ...
-
-class DeviceStore:
-    def __getitem__(self, user_id: str) -> dict[str, OlmDevice]: ...
 
 class MatrixRoom:
     encrypted: bool
@@ -157,6 +154,7 @@ class AsyncClient:
         data: tuple[str | ToDeviceMessage | set[tuple[str, str]], ...] | None = ...,
     ) -> Response: ...
     async def receive_response(self, response: Response) -> None: ...
+    async def _handle_to_device(self, response: SyncResponse) -> None: ...
     async def keys_upload(self) -> KeysUploadResponse | ErrorResponse: ...
     async def joined_members(self, room_id: str) -> JoinedMembersResponse | ErrorResponse: ...
     async def room_get_state_event(

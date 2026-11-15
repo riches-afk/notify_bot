@@ -20,7 +20,7 @@ from tests.manual.matrix_state import MatrixFault
 
 
 class MatrixOnboardingLoginTests(MatrixOnboardingLoginFixture):
-    async def test_returns_verifying_when_confirmed_password_login_is_provisioned(self) -> None:
+    async def test_retains_provisioning_when_confirmed_password_login_is_provisioned(self) -> None:
         """Given an account; When onboarding; Then retain one engine identity, never ready."""
         phases: list[str] = []
         with open_matrix_onboarding(self.credentials, self.crypto) as files:
@@ -33,9 +33,9 @@ class MatrixOnboardingLoginTests(MatrixOnboardingLoginFixture):
 
             with patch.object(files, "write", write):
                 result = await login_matrix_onboarding(self.binding, files, self.prompts)
-        self.assertIsInstance(result, MatrixVerifying)
+        self.assertIsInstance(result, MatrixProvisioning)
         self.assertEqual(self.state(), result)
-        self.assertEqual(phases, ["login_pending", "authenticated", "provisioning", "verifying"])
+        self.assertEqual(phases, ["login_pending", "authenticated", "provisioning"])
         self.assertEqual(self.prompts.calls, ["user_id", "confirm", "password", "room_id"])
         self.assertEqual(self.server.login_count, 1)
         self.assertEqual(len(self.server.identities), 1)
@@ -117,6 +117,7 @@ class MatrixOnboardingLoginTests(MatrixOnboardingLoginFixture):
         output = "\n".join(captured.output)
         for private in (self.account.password, result.access_token, result.pickle_key,
                         self.server.url, result.room_id):
+            assert private is not None
             self.assertNotIn(private, output)
         password = self.account.password.encode()
         self.assertNotIn(password, self.credentials.read_bytes())

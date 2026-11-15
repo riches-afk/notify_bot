@@ -78,7 +78,7 @@ class MatrixOnboardingLoginResumeTests(MatrixOnboardingLoginFixture):
         self.assertEqual(result.access_token, retained.access_token)
         self.assertEqual(self.prompts.calls, ["room_id"])
         self.assertEqual(self.server.login_count, 1)
-        self.assertIsInstance(self.state(), MatrixVerifying)
+        self.assertIsInstance(self.state(), MatrixProvisioning)
         self.assert_no_sends()
 
     async def test_refuses_relogin_when_login_ack_is_uncertain(self) -> None:
@@ -101,6 +101,10 @@ class MatrixOnboardingLoginResumeTests(MatrixOnboardingLoginFixture):
         """Given a ready checkpoint; When resuming revalidation; Then durable ready is withdrawn."""
         previous = await self.login()
         with open_matrix_onboarding(self.credentials, self.crypto) as files:
+            previous = MatrixVerifying.model_validate({
+                **previous.model_dump(), "phase": "verifying",
+            })
+            files.write(previous)
             files.write(MatrixReady.model_validate({**previous.model_dump(), "phase": "ready"}))
         fault = MatrixFault(hold=True, status=401)
         self.server.faults["whoami"] = fault
@@ -122,6 +126,11 @@ class MatrixOnboardingLoginResumeTests(MatrixOnboardingLoginFixture):
     async def test_revalidates_retained_identity_when_verifying_is_resumed(self) -> None:
         """Given verifying state; When resuming; Then authenticate the same engine store."""
         previous = await self.login()
+        with open_matrix_onboarding(self.credentials, self.crypto) as files:
+            previous = MatrixVerifying.model_validate({
+                **previous.model_dump(), "phase": "verifying",
+            })
+            files.write(previous)
         self.server.records.clear()
         self.prompts.calls.clear()
         result = await self.login(resume=True)

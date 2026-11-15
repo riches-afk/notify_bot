@@ -33,6 +33,12 @@
 
 #### Changed
 
+- Default Matrix onboarding now uses one-time full-room TOFU instead of emoji SAS. New v2
+  credentials remain provisioning until the immutable roster and all device trust commit;
+  fresh exact revalidation and physical drain precede ready. Explicit legacy conversion uses
+  `--resume --migrate-tofu`, never relogs in or resets keys, and cannot replace committed
+  trust. Expected checkpoint failures cannot hide unexpected cleanup faults, including falsy
+  fatal exceptions; standalone SAS components remain independent of the default flow.
 - Matrix onboarding now initiates direct-start emoji SAS serially for every pending room-member
   device, including the sender account's sibling devices and excluding only the exact sender.
   Locally captured transactions are bound before sending or syncing; unsolicited peer Starts
