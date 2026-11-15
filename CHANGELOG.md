@@ -30,6 +30,13 @@
   cached device before returning an unsent Start. Trust still requires the displayed affirmative
   decision and completed native MAC exchange; decimal-only negotiation and replaced native
   device objects cannot authorize an emoji prompt or trust.
+- Native SAS foundation optionally binds an explicit flow transaction ID at construction,
+  rejecting existing native or proof IDs without replacement. A guarded issuer primitive can
+  consume and retire only the sole live, pristine Start-only initiator for its exact peer,
+  leaving outgoing messages and stored trust untouched. A same-flow native responder requires
+  a distinct captured proof, fresh prompt, human affirmation and native MAC completion.
+  Role-transition authorization remains the caller's responsibility; the legacy driver is
+  unchanged and modern request/ready/done or live-client interoperability is not enabled.
 
 #### Changed
 

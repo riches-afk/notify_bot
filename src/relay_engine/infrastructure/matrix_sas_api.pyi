@@ -1,5 +1,6 @@
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
+from enum import Enum
 
 from pydantic import JsonValue
 from vodozemac import EstablishedSas
@@ -38,12 +39,25 @@ class KeyVerificationMac(KeyVerificationEvent):
 class KeyVerificationCancel(KeyVerificationEvent):
     code: str
 
+class SasState(Enum):
+    created = 0
+    started = 1
+    accepted = 2
+    key_received = 3
+    mac_received = 4
+    canceled = 5
+
 class Sas:
     own_user: str
     own_device: str
     own_fp_key: str
     other_olm_device: OlmDevice
     transaction_id: str
+    state: SasState
+    we_started_it: bool
+    commitment: str | None
+    chosen_mac_method: str
+    chosen_key_agreement: str | None
     sas_accepted: bool
     cancel_code: str
     short_auth_string: list[str]
@@ -51,6 +65,8 @@ class Sas:
     established_sas: EstablishedSas | None
     creation_time: datetime
     _last_event_time: datetime
+    _max_age: timedelta
+    _max_event_timeout: timedelta
     def __init__(
         self, own_user: str, own_device: str, own_fp_key: str, other_olm_device: OlmDevice,
         transaction_id: str | None = ...,

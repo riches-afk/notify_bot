@@ -7,6 +7,7 @@ from relay_engine.infrastructure.matrix_sas_api import (
     KeyVerificationEvent,
     KeyVerificationMac,
     KeyVerificationStart,
+    Sas,
     SasClient,
     SyncResponse,
     ToDeviceEvent,
@@ -42,7 +43,9 @@ class OnboardingSasClient(GuardedMatrixClient, SasClient):
         issuer.check_binding()
         return observed.devices
 
-    async def initiate_sas(self, peer: VerifiedMatrixDevice) -> ToDeviceMessage:
+    async def initiate_sas(
+        self, peer: VerifiedMatrixDevice, *, transaction_id: str | None = None,
+    ) -> ToDeviceMessage:
         """Capture a fresh peer-bound native SAS proof before returning its unsent Start."""
         issuer = self._issuer()
         device = self.device_store[peer.user_id].get(peer.device_id)
@@ -55,7 +58,14 @@ class OnboardingSasClient(GuardedMatrixClient, SasClient):
         ):
             raise MatrixSessionError("permanent")
         with matrix_logging_scope():
-            start = self.create_key_verification(device)
+            if transaction_id is None:
+                start = self.create_key_verification(device)
+            else:
+                issuer.check_available(transaction_id)
+                sas = Sas(self.user_id, self.device_id, issuer.identity.ed25519,
+                          device, transaction_id=transaction_id)
+                self.key_verifications[transaction_id] = sas
+                start = sas.start_verification()
         transaction = start.content["transaction_id"]
         if not isinstance(transaction, str):
             raise MatrixSessionError("permanent")

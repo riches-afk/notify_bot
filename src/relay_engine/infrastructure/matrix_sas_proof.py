@@ -1,13 +1,17 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Literal, assert_never
+from datetime import datetime
+from typing import TYPE_CHECKING, Literal, assert_never
 
 from relay_engine.domain.matrix_errors import MatrixSessionError
 from relay_engine.infrastructure.matrix_device_models import VerifiedMatrixDevice
-from relay_engine.infrastructure.matrix_sas_api import Sas, SasClient
+from relay_engine.infrastructure.matrix_sas_api import Sas, SasState
 from relay_engine.infrastructure.matrix_store import GuardedMatrixStore
 from relay_engine.infrastructure.matrix_store_api import OlmDevice
+
+if TYPE_CHECKING:
+    from relay_engine.infrastructure.matrix_sas_client import OnboardingSasClient
 
 
 def _peer(device: OlmDevice) -> VerifiedMatrixDevice:
@@ -44,7 +48,7 @@ class _Scope:
 class SasProofIssuer:
     """Authorize only synchronous SDK trust callbacks, never an async callback's aftermath."""
 
-    def __init__(self, client: SasClient) -> None:
+    def __init__(self, client: "OnboardingSasClient") -> None:
         store = client.store
         if not isinstance(store, GuardedMatrixStore) or store._sas_issuer is not None:
             raise MatrixSessionError("permanent")
@@ -77,7 +81,7 @@ class SasProofIssuer:
         ):
             raise MatrixSessionError("permanent")
 
-    def _validate(self, transaction: _Transaction) -> None:
+    def _validate(self, transaction: _Transaction, *, check_timeout: bool = True) -> None:
         self.check_binding()
         sas, peer = transaction.sas, transaction.peer
         cached = self.client.device_store[peer.user_id].get(peer.device_id)
@@ -88,7 +92,8 @@ class SasProofIssuer:
             or (sas.own_user, sas.own_device, sas.own_fp_key) != (
                 self.identity.user_id, self.identity.device_id, self.identity.ed25519,
             )
-            or sas.timed_out or sas.canceled or _peer(sas.other_olm_device) != peer
+            or (check_timeout and sas.timed_out) or sas.canceled
+            or _peer(sas.other_olm_device) != peer
             or cached is not sas.other_olm_device
         ):
             raise MatrixSessionError("permanent")
@@ -99,6 +104,41 @@ class SasProofIssuer:
             raise MatrixSessionError("permanent")
         self._validate(transaction)
         return transaction
+
+    def check_available(self, transaction_id: str) -> None:
+        if (not transaction_id or transaction_id in self.client.key_verifications
+            or transaction_id in self._transactions or self.store._sas_issuer is not self):
+            raise MatrixSessionError("permanent")
+
+    def retire_unconfirmed_initiator(
+        self, sas: Sas, fresh: tuple[VerifiedMatrixDevice, ...],
+    ) -> None:
+        """Retire only a pristine captured Start; caller must authorize any role transition."""
+        transaction = self._transactions.get(sas.transaction_id)
+        if transaction is None or transaction.sas is not sas:
+            raise MatrixSessionError("permanent")
+        now = datetime.now()
+        if (
+            self.active or self.client._confirmation is not None
+            or transaction.prompt is not None or transaction.affirmative or transaction.consumed
+            or transaction.peer not in fresh or not sas.we_started_it
+            or sas.state is not SasState.created or sas.commitment is not None
+            or sas.established_sas is not None or sas.sas_accepted or sas.verified_devices
+            or sas.chosen_mac_method or sas.chosen_key_agreement is not None
+            or now - sas.creation_time >= sas._max_age
+            or now - sas._last_event_time >= sas._max_event_timeout
+        ):
+            raise MatrixSessionError("permanent")
+        self._validate(transaction, check_timeout=False)
+        peer = transaction.peer
+        if sum(1 for candidate in self.client.key_verifications.values()
+               if not candidate.canceled and (
+                   candidate.other_olm_device.user_id, candidate.other_olm_device.id,
+               ) == (peer.user_id, peer.device_id)) != 1:
+            raise MatrixSessionError("permanent")
+        transaction.consumed = True
+        del self._transactions[sas.transaction_id]
+        del self.client.key_verifications[sas.transaction_id]
 
     def capture(self, transaction_id: str, fresh: tuple[VerifiedMatrixDevice, ...]) -> None:
         if transaction_id in self._transactions:
