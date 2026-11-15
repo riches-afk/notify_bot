@@ -26,6 +26,9 @@
   Locally captured transactions are bound before sending or syncing; unsolicited peer Starts
   cannot replace them. Freshly authorized devices are skipped, explicit resume retains the same
   identity and completed trust, and ready still requires final fresh device coverage.
+- Operator guides and loopback PTY instructions now describe accepting the bot's direct-start
+  SAS and comparing all seven emoji. They retain the deprecated legacy protocol boundary,
+  unsupported modern request/ready/done and unverified live Element/provider interoperability.
 
 ### 2026-11-14
 

@@ -160,14 +160,17 @@ transaction ID 由 durable delivery ID 稳定派生，只在同一设备、endpo
 client 从 target 推导，没有 `--client-id`。`--help` 不读取配置、凭证或 SDK，也不访问网络。
 nio HTTPS discovery 后先展示并明确确认 origin，再隐藏输入密码；login 禁用 crypto initialization，
 返回的专用 device/token 和持久高熵 pickle key 先落盘，再输入既有 room 并授权 provision 唯一 engine store。
-流程不自动 join/create、切换加密、test-send 或启动 Runtime。
+流程不自动 join/create、切换加密、test-send 或启动 Runtime，也不创建/打开 inbox。
 
-被动接收另一客户端发起的 direct-start emoji SAS，覆盖 joined members 的全部 nondeleted devices，
-包括自己的 sibling devices，只排除精确 sender `(user_id, device_id)`。
-用户确认须与真实完成的 native SAS、精确 transaction/peer/Ed25519、fresh signed Curve25519 绑定，
+bot 按精确 `(user_id, device_id)` 串行向各待核验设备发送 native Start，发起 direct-start emoji SAS；
+接收端响应/接受，双方比较全部七个 emoji，一致后双方明确确认。范围覆盖 joined members 的全部
+nondeleted devices，包括自己的 sibling devices，只排除精确 sender `(user_id, device_id)`；
+仅 fresh 核对仍具备双 key pin 与 SDK trust 完整授权的设备可跳过 SAS。
+用户确认须与真实完成的 native commitment/MAC、精确 transaction/peer/Ed25519、fresh signed Curve25519 绑定，
 再在既有 SQLite 边界原子写入双 key pin 与 SDK trust；server-signed keys 本身只是 candidates。
 ordinary production trust guard 与独立人工 `MatrixTrustProof` 语义不放宽，人工双指纹不是 onboarding fallback。
-两个 native confirmation orders 均由同一 proof 约束，不能把 UI 输入或注入 store 当成协议完成。
+两个 native confirmation orders 均由同一 proof 约束，不能把发送成功、UI 输入或注入 store 当成协议完成；
+自动发起不等于自动验证或授信。
 
 凭证 schema version 为 `1`，阶段依次为 `login_pending`、`authenticated`、`provisioning`、`verifying`、`ready`。
 只有 native completion 与最终 fresh signed room-device coverage 均通过，才发布 `ready`；
@@ -265,12 +268,13 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
   [rotation](../../tests/application/test_matrix_operator_rotation.py)：逐设备双 key、真实解密与撤销后再授权。
 - [Session device gates](../../tests/infrastructure/test_matrix_session_devices.py)：未知、changed 与跨用户 ID 冲突拒绝。
 - [Onboarding login resume](../../tests/application/test_matrix_onboarding_login_resume.py)：保留登录、显式恢复及重验前撤回 ready。
-- [Native passive SAS](../../tests/application/test_matrix_onboarding_verification.py) 与
+- [Native bot-initiated SAS](../../tests/application/test_matrix_onboarding_verification.py) 与
   [coverage](../../tests/application/test_matrix_onboarding_verification_coverage.py)：真实 direct-start 交换、本人其他设备与 fresh coverage。
 - [Run-only credentials](../../tests/application/test_matrix_credentials_validation.py)：非 ready、绑定、ambient conflict 与 aliases 拒绝。
 
 这些链接标明当前组件自测范围，不是此文档执行了这些测试或最终验收的证明。
-direct-start 只有合成 loopback 证据。native modern `request/ready/done` 不支持并会明确报错，
+legacy direct-start 在当前 Matrix 协议中已弃用，现有 direct-start 证据仅限合成 loopback。
+native modern `request/ready/done` 不支持并会明确报错，
 完整 legacy-only negotiation 与 live Element/account/provider 未验证，不承诺 UI 兼容或协议转换。
 验证可区分跨用户相同 device ID，但不会解除 native delivery sharing 的碰撞限制，发送仍可 fail closed。
 最终脚本 CLI tests/交互验收须由当次执行记录证明，不能从既有手工 trust 验收推定通过。

@@ -109,19 +109,23 @@ PYTHONPATH=src python3 scripts/matrix_onboard.py -c OPERATOR_CONFIG
 2. 登录创建新的专用 `relay-engine` device，登录 client 关闭 crypto initialization，
    不预建另一套 SDK crypto account。密码不持久化；响应 token/device 与高熵 pickle key
    先保存为 `authenticated`，再提示输入既有 room ID，并按 engine 的授权检查 provision 唯一 crypto store。
-3. 查询 joined members 与 fresh signed devices，逐个提示待核验设备。
-   在对应的另一客户端主动发起 **direct-start emoji SAS**，本工具被动接收；
-   对照双方完整七个 emoji，只有一致才确认。所有未删除的 joined member devices 都在范围内，
+3. 查询 joined members 与 fresh signed devices，只有 fresh 核对仍满足双 key pin 与 SDK trust
+   授权的设备才跳过 SAS。其余待核验设备按精确 `(user_id, device_id)` 串行处理，
+   本工具逐个发送 native Start，发起 **direct-start emoji SAS**；接收端响应/接受，
+   双方比较全部七个 emoji，只有一致才由双方明确确认。所有未删除的 joined member devices 都在范围内，
    包括本人其他设备；只排除精确的发送端 `(user_id, device_id)`，不按 device ID 字符串批量排除。
-4. 本地确认不是成功凭据。须等 native `Sas.verified` 完成、精确 transaction/peer/Ed25519
-   与 fresh signed Curve25519 关联成功，才原子保存该设备的双 key pin 与 SDK trust。
-   server 返回的 signed keys 只是 candidates，不是独立用户信任证明。
+4. 本地确认或 Start 发送成功不是成功凭据。须等 native commitment/MAC 校验完成、`Sas.verified` 成立，
+   且精确 transaction/peer/Ed25519 与 fresh signed Curve25519 关联成功，
+   才原子保存该设备的双 key pin 与 SDK trust。
+   server 返回的 signed keys 只是 candidates，任何发送成功也不能替代 native SAS 与明确人工比对。
 5. 最后重新核对 fresh signed room-device coverage；新增设备须完成核验，变更 keys 会阻止完成。
    只有全部覆盖通过才发布 `ready`。登录成功、按下确认或已有部分 pins 均不等于完成，
    `ready` 也不证明 provider 健康、送达或持续在线；发送时仍执行独立的实时检查。
 
-不自动 join/create room、开启或切换加密、test-send，也不启动 Runtime。
-当前 native modern `request/ready/done` 不支持，会明确失败并提示使用支持 direct-start SAS 的客户端，
+自动发起不等于自动验证或授信。不自动 join/create room、开启或切换加密、test-send，
+也不启动 Runtime 或创建/打开 inbox。
+legacy direct-start 在当前 Matrix 协议中已弃用。当前 native modern `request/ready/done` 不支持，
+会明确失败；接收端须能接收并响应 bot 的 direct-start SAS Start，
 不转换协议或改用人工双指纹来宣告 onboarding 完成。
 direct-start 仅有合成 loopback 证据，完整 legacy-only negotiation 与真实 Element/account/provider 互通未验证。
 跨用户相同 device ID 可在验证时按完整身份区分，但 native delivery sharing 的碰撞限制仍然存在，

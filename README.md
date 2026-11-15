@@ -117,12 +117,17 @@ PYTHONPATH=src python3 -m relay_engine run -c PATH --matrix-credentials runtime/
 脚本可加 `--credentials FILE`、`--target-id ID`；默认凭证路径如上，client 从 target 推导，
 没有 `--client-id`。已有状态必须显式加 `--resume`，不得删除状态后重新登录。
 流程先用 nio HTTPS discovery 展示并确认 homeserver origin，再隐藏输入密码；
-创建专用 engine device，并逐一接收另一客户端发起的 direct-start emoji SAS。
-范围包含 room 内所有未删除的 joined member devices，包括本人其他设备，只排除精确的发送端自身。
+创建专用 engine device，串行向 room 内每个待核验的精确 `(user_id, device_id)` 发送 native Start，
+发起 direct-start emoji SAS。接收端响应/接受，双方比较全部七个 emoji，一致后双方明确确认。
+范围包含所有未删除的 joined member devices，包括本人其他设备，只排除精确的发送端自身；
+仅 fresh 核对仍具备完整授权的设备可跳过 SAS。
+授信依赖 native commitment/MAC 完成与明确人工比对，signed keys 或发送成功均不能替代。
 只有 native SAS 完成且最终 fresh signed coverage 通过后才发布 `ready`，不是登录或输入确认即成功，
-也不是 provider 健康或持续在线证明。脚本不自动 join/create、切换加密、test-send 或启动 Runtime。
+也不是 provider 健康或持续在线证明。自动发起不等于自动验证或授信。
+脚本不自动 join/create、切换加密、test-send 或启动 Runtime，也不创建/打开 inbox。
 须使用已核验的 `matrix-nio 0.26.0` 本地 fixed build `f8de51f`，版本号本身不足以确认修复；
-modern request/ready/done 不支持，真实 Element/account/provider 互通未验证。
+legacy direct-start 在当前 Matrix 协议中已弃用，modern request/ready/done 不支持，
+真实 Element/account/provider 互通未验证。
 恢复阶段、私有文件与同一 crypto store 的保留要求见[完整操作说明](docs/matrix-e2ee-runbook.md#3-取得专用设备并-provision)。
 
 原有 environment-only `run -c PATH` 与下面的人工双指纹运维模式仍可独立使用，

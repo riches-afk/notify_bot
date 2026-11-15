@@ -320,9 +320,17 @@ SIGTERM exits without forced cleanup. These small checks are not provider or loa
 ## Matrix Onboarding PTY Acceptance
 
 This separate runner drives `scripts/matrix_onboard.py` through real PTYs against verified
-loopback TLS and synthetic accounts. Native SDK peers initiate direct-start emoji SAS;
-the runner checks hidden passwords, retained login, interrupted and repeated-ready resume,
-own-account sibling coverage, no onboarding room send and no inbox creation.
+loopback TLS and synthetic accounts. Real native SDK responders receive the bot's native
+Start for direct-start emoji SAS rather than initiating it. The bot sends Start serially to
+each pending exact `(user_id, device_id)` in the room; responders accept/respond, and both
+sides compare all seven emoji and explicitly affirm a match. Trust requires native
+commitment/MAC completion and that comparison, not signed device keys or a successful
+outbound send. Freshly confirmed dual-pin/SDK authorization allows a device to skip SAS;
+final fresh coverage is still required. The runner checks hidden passwords, retained login,
+interrupted and repeated-ready `--resume` with the same durable identity/store, own-account
+sibling coverage, exclusion of only the exact sender, no onboarding room send and no inbox
+creation. Onboarding doesn't register accounts, join/create rooms, change encryption,
+test-send or start Runtime.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m tests.manual.matrix_onboard_acceptance
@@ -334,7 +342,10 @@ send while the sender identity, credentials and crypto database inode remain unc
 The safe JSON report under `runtime/` contains counts, booleans and a body digest, not secrets
 or terminal recordings. Temporary state and TLS files also stay under unique `runtime/` roots.
 
-This is not live Element/provider, full legacy-only negotiation, cross-platform or load
-acceptance. The supplied SDK rejects modern request/ready/done verification; the fixture
-does not add a protocol workaround. The original manual fingerprint-trust runner above is
-a separate scenario and cannot stand in for onboarding completion.
+Legacy direct-start is deprecated in the current Matrix protocol. This runner requires the
+user-supplied `matrix-nio 0.26.0` local fixed build `f8de51f`; its version number alone doesn't
+prove those fixes are present. Modern request/ready/done verification remains unsupported;
+the fixture doesn't add a protocol workaround or automatic verification. This is not live
+Element/account/provider, full legacy-only negotiation, cross-platform or load acceptance.
+The original manual fingerprint-trust runner above is a separate scenario and cannot stand
+in for onboarding completion.
