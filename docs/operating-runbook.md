@@ -11,7 +11,7 @@ Phase 8 主执行者 source/wheel/manual/full-load QA **PASS**；reviewed candid
 [operations facade](../src/relay_engine/application/operations.py)，不从设计示意推断 flags。
 本文不提供 Docker、metrics HTTP server、真实 provider 联调或部署承诺。
 
-新增 Polymarket 小时榜单与强制 Matrix E2EE 的当前契约见
+新增 Polymarket 可配置间隔的榜单观察与强制 Matrix E2EE 的当前契约见
 [专用运行手册](matrix-e2ee-runbook.md)及[设计决策](decisions/polymarket-matrix-e2ee.md)。
 上述 Phase 8 记录不覆盖此功能；组件、合成 loopback 与工件验证须绑定本次实际执行记录，
 真实 provider、UI 互通与人工设备授权另行验收。
@@ -93,8 +93,11 @@ don't edit the example or disable TLS to manufacture a successful startup.
 都按工作目录解析，inbox 与 crypto 分开存放；crypto 目录只能放其专用状态文件。
 factory、preflight 与 DLQ requeue 不打开 crypto；缺失状态在首次发送时拒绝继续，不自动建 keys。
 Matrix maintenance 前停止/drain Runtime，锁忙时不覆盖或删除 `owner.lock`。
-每次启动后首轮 Polymarket 轮询等完整一小时，不立即 test-send 或补采；已有 pending deliveries
-可以先续跑。checkpoint baseline 代表 durable intake，不是 Matrix 收取确认。
+Polymarket 的 `interval_seconds` 可配置为正整数，示例显式使用 `3600` 秒；省略时仍为通用默认值 `60` 秒。
+每次启动后首轮轮询等待完整的配置 interval，不立即 fetch/test-send 或补采；已有 pending deliveries
+可以先续跑。checkpoint baseline 代表 durable intake，不是 Matrix 收取确认，也不保证每个 interval 都有通知。
+`external_id` 默认且推荐；显式 `content_window` 要求正整数窗口，其同桶抑制、策略切换和其他保留检查见
+[配置校验指南](configuration-validation.md)。配置通过不证明符合上游速率限制。
 
 ## 3. 所有权、初始化与前台运行
 
@@ -201,7 +204,11 @@ Apprise `NotifyBase.notify` returns Boolean: remote `False` is normally `unknown
 not evidence of HTTP `429`, permission `4xx`, Retry-After or a remote message ID.
 Generic Clients can report trusted rate-limit/permanent categories; don't infer those from SDK Boolean.
 Generic `ws_json` has no replay/checkpoint. Reconnects continue with final jittered delay
-capped at `60s`; `gap_risk` means possible loss, not measured loss or guaranteed recovery.
+bounded by `options.reconnect_max_seconds`, a positive integer with default `60` and no
+artificial 60-second ceiling; the backoff algorithm is unchanged. Source-level
+`interval_seconds` and `timeout_seconds` aren't streaming controls; use WS options
+`connect_timeout_seconds`, `heartbeat_seconds` and `reconnect_max_seconds` instead.
+`gap_risk` means possible loss, not measured loss or guaranteed recovery.
 
 ## 6. DLQ 检查与受控重投
 

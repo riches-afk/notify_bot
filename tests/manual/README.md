@@ -268,8 +268,12 @@ Client and Nio SDK, durable inbox/crypto stores, and an independent native recei
 It's a legacy/manual fingerprint-trust scenario outside frozen TOFU rooms. Its explicit
 trust/requeue flow doesn't authorize adding members/devices to a TOFU baseline or
 retrusting changed baseline keys.
-Only the trusted test Source entry point selects loopback Gamma and a one-second
-interval; production `polymarket_top10` remains fixed at 3600 seconds.
+The trusted test Source entry point selects loopback Gamma and a one-second interval.
+Production `polymarket_top10` also accepts a configured positive integer interval;
+the example explicitly uses `3600`, while an omitted Source interval still defaults to `60`.
+The first poll waits the full configured interval, without an immediate fetch/test-send
+or history backfill. This runner's A-B-A assertions use the default `external_id` dedup;
+they don't establish delivery of identical digests under opt-in weak `content_window` dedup.
 
 ```bash
 PYTHONPATH=src:. python3 -m tests.manual.polymarket_matrix_acceptance --relay-path src --deadline-seconds 90
