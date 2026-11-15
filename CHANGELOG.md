@@ -22,6 +22,13 @@
   legacy manual stores. Explicit migration is atomic, preserves the existing identity and
   device trust, and is never performed by ordinary state openers; partial or unknown schemas
   remain rejected without repair or key regeneration.
+- Canonical strict, frozen to-device Request/Ready/Done content models provide the Matrix
+  onboarding wire-permission foundation. These three event types reuse the existing task-owned,
+  exact-peer/device and separate verification/HTTP transaction checks; malformed/extra fields,
+  wildcard or additional recipients and noncanonical endpoints remain denied. Request/Ready
+  preserve nonempty advertised method names, including QR or unknown names, without implementing
+  negotiation or QR. Loopback TLS regressions cover admission and denial; the active driver stays
+  legacy direct-start, with no modern handshake activation or live-provider compatibility claim.
 - Matrix onboarding transport permits native direct-start SAS Start messages only inside the
   existing task-owned, exact-user/device and SAS/HTTP transaction scope. Strict payload parsing
   rejects malformed Starts; wildcard or extra recipients, room sends, group-key traffic and
