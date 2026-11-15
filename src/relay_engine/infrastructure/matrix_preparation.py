@@ -17,6 +17,7 @@ from relay_engine.infrastructure.matrix_query import (
     require_own_identity,
     require_response,
 )
+from relay_engine.infrastructure.matrix_room_tofu import RoomTofuBaseline, require_room_tofu
 from relay_engine.infrastructure.matrix_state import MatrixState
 from relay_engine.infrastructure.matrix_transport import GuardedMatrixClient
 
@@ -64,6 +65,7 @@ async def prepare_matrix_room(
     if not recipients:
         raise MatrixSessionError("permanent")
     store = state.attach_store()
+    require_room_tofu(store, RoomTofuBaseline(room_id, users, recipients))
     for device in recipients:
         pin = store.read_pin(device.user_id, device.device_id)
         if pin is None or pin.revoked or (pin.ed25519, pin.curve25519) != (

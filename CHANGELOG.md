@@ -38,6 +38,13 @@
   SAS and comparing all seven emoji. They retain the deprecated legacy protocol boundary,
   unsupported modern request/ready/done and unverified live Element/provider interoperability.
 
+#### Fixed
+
+- Matrix sends compare fresh signed room membership, recipient identities and both keys
+  against any frozen TOFU baseline before applying the device-query response or sharing
+  group keys. Already-pinned additions, observed removals and manually re-pinned replacement
+  keys fail permanently; rooms without a TOFU baseline retain independent manual trust.
+
 ### 2026-11-14
 
 #### Added
