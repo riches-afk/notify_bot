@@ -22,6 +22,14 @@
   legacy manual stores. Explicit migration is atomic, preserves the existing identity and
   device trust, and is never performed by ordinary state openers; partial or unknown schemas
   remain rejected without repair or key regeneration.
+- Real-native Matrix onboarding loopback TLS regressions prove serial whole-room coverage
+  with the bot as SAS responder, including same-account siblings and colliding device IDs,
+  while excluding the exact sender, deleted devices and departed members. They also cover
+  signed-key replacement during Ready, interrupted Ready with stale-control rejection and
+  fresh-flow repeat, and retained native dual-pin/SDK trust after canceled or missing Done.
+  Fresh resume skips unchanged authorized peers but rejects replacement keys without rebinding
+  trust. Engine identity/store retention and passive onboarding boundaries are checked;
+  production behavior is unchanged and live-client/provider interoperability is not established.
 - Matrix onboarding now performs the modern exact-device to-device Request/Ready/native
   seven-emoji SAS/Done handshake, with a fresh flow ID, timestamped Request, separate scoped
   HTTP transaction IDs and bounded Ready/Done waits. Native SAS can take either role;
