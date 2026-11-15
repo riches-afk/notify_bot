@@ -12,7 +12,7 @@
 ## 当前能力
 
 - HTTPS JSON 轮询与 WSS JSON 流采集，支持配置字段映射并保持 TLS 校验。
-- 每小时观察 Polymarket 按 `volume24hr` 排序的 parent events，榜单有序 IDs 变化时生成完整摘要。
+- 按配置的正整数 `interval_seconds` 观察 Polymarket 按 `volume24hr` 排序的 parent events，榜单有序 IDs 变化时生成完整摘要。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
 - 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任，默认 onboarding 使用全 room 一次性 TOFU，另保留独立人工双指纹模式；
@@ -61,6 +61,8 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 `config check` 校验 YAML、配置结构、引用和所需环境变量名称，不读取凭证值、
 不写 SQLite，也不发起网络请求；可能导入受信任的插件代码。
 检查成功不代表凭证有效或目标可达。
+默认值和示例值不等于允许值范围；可配置选择与必须保留的有效性、能力和安全边界见
+[配置校验指南](docs/configuration-validation.md)。
 
 新增的 [Polymarket → Matrix profile](configs/polymarket-matrix.example.yaml) 独立于上述示例。
 现有 MXID 的交互式 onboarding、六个 Matrix 环境名称的只读检查及原有手工运维流程见
@@ -157,7 +159,10 @@ v2 的 `verifying`/`ready` 缺失 baseline 时必须失败，不能借恢复重�
 | `matrix untrust` | 离线撤销一个本地 pin，不撤回已经分享的历史 keys。 |
 
 这些命令不发送 room data 或 group keys。运行前先完成设备准备；每次启动后的首轮来源轮询
-等待一小时，没有立即 test-send，已有 pending deliveries 则可能立即续跑。
+等待完整的 `interval_seconds`，没有立即 fetch/test-send 或历史补采，已有 pending deliveries 则可能立即续跑。
+示例显式使用 `3600` 秒；省略该字段时仍采用通用 `SourceConfig` 默认值 `60` 秒。
+`external_id` 是默认且推荐的去重模式；也可显式选择带正整数 `window_seconds` 的 `content_window`，
+其同桶抑制与策略切换边界见[配置校验指南](docs/configuration-validation.md#polymarket-observation-and-dedup)。
 
 ## 使用边界
 
@@ -174,11 +179,12 @@ v2 的 `verifying`/`ready` 缺失 baseline 时必须失败，不能借恢复重�
 ## 文档入口
 
 - [运行手册](docs/operating-runbook.md)：配置准备、监控、DLQ、备份恢复与启停。
+- [配置校验指南](docs/configuration-validation.md)：用户选择、默认值与保留的有效性、能力和安全检查。
 - [日志指南](docs/logging.md)：输出位置、级别、DEBUG 隐私边界与排错步骤。
 - [全局 SOCKS5 代理](docs/network-proxy.md)：可选认证、统一传输、Apprise 限制与拒绝绕过的边界。
 - [配置示例](configs/relay.example.yaml)与[环境变量名称示例](.env.example)：了解配置形态与凭证引用。
 - [Polymarket → Matrix 示例](configs/polymarket-matrix.example.yaml)、[专用运行手册](docs/matrix-e2ee-runbook.md)
-  与[设计决策](docs/decisions/polymarket-matrix-e2ee.md)：小时榜单、强制 E2EE、信任和恢复限制。
+  与[设计决策](docs/decisions/polymarket-matrix-e2ee.md)：可配置间隔的榜单观察、强制 E2EE、信任和恢复限制。
 - [AGENTS.md](AGENTS.md)：贡献开发、架构边界与验证要求。
 - [设计决策与 API 示例](docs/decisions/)：各子系统的详细契约和接口用法。
 - [变更记录](CHANGELOG.md#unreleased)：按日期查看后续更新。
