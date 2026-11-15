@@ -35,7 +35,8 @@ class KeyVerificationKey(KeyVerificationEvent): ...
 class KeyVerificationMac(KeyVerificationEvent):
     mac: dict[str, str]
     keys: str
-class KeyVerificationCancel(KeyVerificationEvent): ...
+class KeyVerificationCancel(KeyVerificationEvent):
+    code: str
 
 class Sas:
     own_user: str
@@ -44,6 +45,7 @@ class Sas:
     other_olm_device: OlmDevice
     transaction_id: str
     sas_accepted: bool
+    cancel_code: str
     short_auth_string: list[str]
     verified_devices: list[str]
     established_sas: EstablishedSas | None
@@ -100,6 +102,7 @@ class SasClient(AsyncClient):
     ) -> ToDeviceResponse | ErrorResponse: ...
     def _handle_decrypt_to_device(self, to_device_event: ToDeviceEvent) -> ToDeviceEvent | None: ...
     async def _handle_sync(self, response: SyncResponse) -> None: ...
+    async def _on_expired_verifications(self, event: ToDeviceEvent) -> None: ...
     def add_to_device_callback(
         self, callback: Callable[[ToDeviceEvent], None],
         filter: type[ToDeviceEvent] | tuple[type[ToDeviceEvent], ...],

@@ -84,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
     from relay_engine.domain.matrix_errors import MatrixSessionError
     from relay_engine.domain.matrix_onboarding import MatrixOnboardingError
+    from relay_engine.domain.matrix_onboarding_verification import MatrixVerificationError
     from relay_engine.infrastructure.matrix_onboarding_console import MatrixOnboardingConsole
     from relay_engine.infrastructure.matrix_onboarding_terminal import MatrixOnboardingTerminalError
 
@@ -106,6 +107,10 @@ def main(argv: list[str] | None = None) -> int:
                "Existing credentials require --resume. Uncertain login cannot be retried silently; "
                "legacy v1 conversion requires --resume --migrate-tofu. "
               "preserve the retained session and crypto store.", file=sys.stderr)
+        return 1
+    except MatrixVerificationError as error:
+        print(f"{error}. No ready result. Preserve credentials/store and use --resume.",
+              file=sys.stderr)
         return 1
     except MatrixSessionError as error:
         print(f"Matrix [{error.category}]: check connectivity, authorization and unchanged device "

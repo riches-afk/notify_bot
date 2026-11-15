@@ -7,8 +7,10 @@ from relay_engine.contracts.matrix_onboarding_verification import MatrixVerifica
 from relay_engine.domain.matrix_errors import MatrixSessionError
 from relay_engine.domain.matrix_onboarding_verification import (
     MatrixEmojiChallenge,
+    MatrixVerificationCancelCode,
     MatrixVerificationDevice,
     MatrixVerificationError,
+    MatrixVerificationPhase,
 )
 from relay_engine.infrastructure.matrix_api import SyncResponse, ToDeviceResponse
 from relay_engine.infrastructure.matrix_device_models import VerifiedMatrixDevice
@@ -21,6 +23,7 @@ from relay_engine.infrastructure.matrix_sas_api import (
     KeyVerificationCancel,
     KeyVerificationEvent,
     KeyVerificationKey,
+    KeyVerificationMac,
     ToDeviceEvent,
     ToDeviceMessage,
 )
@@ -33,14 +36,56 @@ class MatrixSasDriver:
         self.events: asyncio.Queue[KeyVerificationEvent] = asyncio.Queue(maxsize=32)
         self.sending = asyncio.Lock()
         self.initiated = asyncio.Event()
+        self.phase: MatrixVerificationPhase = "preparation"
+        self.cancellation: MatrixVerificationError | None = None
         client.add_to_device_callback(self._event, KeyVerificationEvent)
 
     def _event(self, event: ToDeviceEvent) -> None:
         if not isinstance(event, KeyVerificationEvent):
             raise MatrixSessionError("permanent")
         if isinstance(event, KeyVerificationCancel):
-            raise MatrixVerificationError("peer_canceled")
+            local = self.client.expired_verification is event
+            if self.cancellation is None:
+                self.cancellation = MatrixVerificationError(
+                    "timeout" if local else "peer_canceled", self.phase,
+                    "local" if local else "peer",
+                    MatrixVerificationCancelCode.from_native(event.code),
+                )
+            return
+        failure = self._native_failure()
+        if failure is not None:
+            match event:
+                case KeyVerificationAccept():
+                    failure.phase = "accept"
+                case KeyVerificationKey():
+                    failure.phase = "key"
+                case KeyVerificationMac():
+                    failure.phase = "mac"
+                case KeyVerificationEvent():
+                    failure.phase = self.phase
+                case unreachable:
+                    assert_never(unreachable)
+            if self.cancellation is None:
+                self.cancellation = failure
+            return
         self.events.put_nowait(event)
+        if isinstance(event, KeyVerificationAccept):
+            self.phase = "key"
+
+    def _native_failure(self) -> MatrixVerificationError | None:
+        transaction = self.client.transaction_id
+        if transaction is None:
+            return None
+        sas = self.client.key_verifications.get(transaction)
+        if sas is None:
+            return MatrixVerificationError("session_missing", self.phase, "local")
+        if sas.canceled:
+            code = MatrixVerificationCancelCode.from_native(sas.cancel_code)
+            return MatrixVerificationError(
+                "timeout" if code == MatrixVerificationCancelCode.TIMEOUT else "protocol_canceled",
+                self.phase, "local", code,
+            )
+        return None
 
     def _scope(self) -> MatrixSasScope:
         peer, transaction = self.client.intended, self.client.transaction_id
@@ -50,10 +95,13 @@ class MatrixSasDriver:
 
     async def _send(self, message: ToDeviceMessage) -> None:
         async with self.sending:
-            scope = self._scope()
-            with self.client.policy.sas(scope):
-                require_response(await self.client.to_device(message, tx_id=scope.request_id),
-                                 ToDeviceResponse)
+            await self._send_message(message)
+
+    async def _send_message(self, message: ToDeviceMessage) -> None:
+        scope = self._scope()
+        with self.client.policy.sas(scope):
+            require_response(await self.client.to_device(message, tx_id=scope.request_id),
+                             ToDeviceResponse)
 
     async def _confirm(self, prompt: SasPrompt) -> None:
         async with self.sending:
@@ -75,20 +123,21 @@ class MatrixSasDriver:
         while True:
             async with self.sending:
                 require_response(await self.client.sync(timeout=1000), SyncResponse)
-            olm = self.client.olm
-            assert olm is not None
-            for message in tuple(olm.outgoing_to_device_messages):
-                await self._send(message)
-            transaction = self.client.transaction_id
-            if transaction is not None:
-                sas = self.client.key_verifications.get(transaction)
-                if sas is None or sas.canceled or sas.timed_out:
-                    raise MatrixVerificationError("peer_canceled")
+                olm = self.client.olm
+                assert olm is not None
+                for message in tuple(olm.outgoing_to_device_messages):
+                    await self._send_message(message)
+                failure = self.cancellation
+                if failure is None:
+                    failure = self._native_failure()
+                if failure is not None:
+                    raise failure
 
     async def _interact(
         self, device: MatrixVerificationDevice, prompts: MatrixVerificationPrompts,
     ) -> None:
         await prompts.prepare_device(device)
+        self.phase = "start"
         async with self.sending:
             peer = self.client.intended
             assert peer is not None
@@ -98,6 +147,7 @@ class MatrixSasDriver:
                 raise MatrixSessionError("permanent")
             self.client.transaction_id = transaction
         await self._send(start)
+        self.phase = "accept"
         self.initiated.set()
         accepted = await self.events.get()
         if not isinstance(accepted, KeyVerificationAccept):
@@ -109,18 +159,24 @@ class MatrixSasDriver:
             prompt = await self.client.sas_prompt(transaction)
         if prompt.peer != self.client.intended or len(prompt.emoji) != 7:
             raise MatrixSessionError("permanent")
+        self.phase = "human_confirmation"
         decision = await prompts.compare_emoji(MatrixEmojiChallenge(
             device, prompt.transaction_id, prompt.emoji,
         ))
         match decision:
             case "confirm":
+                self.phase = "mac"
                 await self._confirm(prompt)
             case "reject":
                 await self._cancel(reject=True)
-                raise MatrixVerificationError("rejected")
+                raise MatrixVerificationError(
+                    "rejected", self.phase, "local", MatrixVerificationCancelCode.MISMATCHED_SAS,
+                )
             case "cancel" | None:
                 await self._cancel(reject=False)
-                raise MatrixVerificationError("canceled")
+                raise MatrixVerificationError(
+                    "canceled", self.phase, "local", MatrixVerificationCancelCode.USER,
+                )
             case unreachable:
                 assert_never(unreachable)
         sas = self.client.key_verifications[transaction]
@@ -139,6 +195,8 @@ class MatrixSasDriver:
         self.client.transaction_id = None
         self.events = asyncio.Queue(maxsize=32)
         self.initiated = asyncio.Event()
+        self.phase = "preparation"
+        self.cancellation = None
         failure: BaseException | None = None
 
         def finished(task: asyncio.Task[None]) -> None:
@@ -163,6 +221,10 @@ class MatrixSasDriver:
             if pump.done():
                 pump.result()
             interaction.result()
+        except MatrixVerificationError as error:
+            if error.phase is None:
+                error.phase = self.phase
+            raise
         finally:
             primary = sys.exception()
             interaction.cancel()

@@ -14,6 +14,14 @@ from relay_engine.infrastructure.matrix_sas_client import OnboardingSasClient
 class MatrixVerificationClient(OnboardingSasClient, MatrixOnboardingClient):
     intended: VerifiedMatrixDevice | None = None
     transaction_id: str | None = None
+    expired_verification: ToDeviceEvent | None = None
+
+    async def _on_expired_verifications(self, event: ToDeviceEvent) -> None:
+        self.expired_verification = event
+        try:
+            await super()._on_expired_verifications(event)
+        finally:
+            self.expired_verification = None
 
     async def _handle_sync(self, response: SyncResponse) -> None:
         if self.intended is None:
@@ -25,7 +33,10 @@ class MatrixVerificationClient(OnboardingSasClient, MatrixOnboardingClient):
         if to_device_event.source.get("type") in (
             "m.key.verification.request", "m.key.verification.ready", "m.key.verification.done",
         ):
-            raise MatrixVerificationError("unsupported")
+            raise MatrixVerificationError(
+                "unsupported", phase="preparation" if self.transaction_id is None else None,
+                origin="peer",
+            )
         if isinstance(to_device_event, KeyVerificationEvent):
             peer = self.intended
             if peer is None:

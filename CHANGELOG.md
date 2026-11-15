@@ -73,6 +73,12 @@
   against any frozen TOFU baseline before applying the device-query response or sharing
   group keys. Already-pinned additions, observed removals and manually re-pinned replacement
   keys fail permanently; rooms without a TOFU baseline retain independent manual trust.
+- Matrix onboarding verification diagnostics distinguish native local timeout, actual peer
+  cancellation, local protocol cancellation and missing native state, including same-account
+  devices. Safe CLI diagnostics report the verification phase, origin and only allowlisted
+  cancellation codes, never peer reason text or arbitrary codes. Native cancellation messages
+  drain before failure is reported; existing trust/proof and retained-session behavior remain
+  unchanged. Unsupported request/ready/done guidance now appears only for unsupported events.
 
 ### 2026-11-14
 

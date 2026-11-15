@@ -96,8 +96,13 @@ class MatrixOnboardingVerificationLifecycleTests(MatrixOnboardingVerificationFix
                 ):
                     await self.verify()
 
-                self.assertEqual(raised.exception.reason, "peer_canceled")
+                self.assertEqual(raised.exception.reason, "timeout")
+                self.assertEqual(raised.exception.phase, "accept")
+                self.assertEqual(raised.exception.origin, "local")
+                self.assertEqual(raised.exception.cancel_code, "m.timeout")
                 self.assertEqual(self.start_recipients()[before_starts:], list(self.peers))
+                self.assertEqual(self.server.verification_records[-1].event_type,
+                                 "m.key.verification.cancel")
                 self.assertEqual(self.prompts.challenges, [])
                 for user, device in self.peers:
                     self.assert_trusted(user, device, False)
