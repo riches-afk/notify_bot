@@ -120,7 +120,7 @@ Delivery/acquisition preflight precedes SQLite. Acquisition entry persists the o
 - WSS keeps TLS verification, Ping/Pong and bounded subscription/close. Allow only bounded
   same-origin redirects; reject cross-origin/downgrade handoff before forwarding credentials.
 - Only `WebSocketSupervisor` reconnects indefinitely. Use per-establishment timeout, not a
-  stream-lifetime deadline; final jittered backoff is at most 60 seconds, reset by durable progress.
+  stream-lifetime deadline; final jittered backoff is bounded by the configured cap (default 60 seconds), reset by durable progress.
 - Generic `ws_json` has no replay/checkpoint. Custom replay needs an explicit typed policy
   and real upstream protocol; never fabricate IDs/cursors. `gap_risk` means possible loss, not recovery.
 - Backlog includes pending events and pending/retry/sending deliveries, including future retries.
