@@ -1,8 +1,8 @@
 # Polymarket 与 Matrix E2EE 运行手册
 
 此手册面向有 homeserver 授权的操作人员。独立的
-[profile](../configs/polymarket-matrix.example.yaml) 每小时观察一次 Polymarket 榜单，
-仅在有序 event IDs 变化时，把完整文本摘要投递到强制 E2EE 的 Matrix room。
+[profile](../configs/polymarket-matrix.example.yaml) 按配置的正整数 `interval_seconds` 观察 Polymarket 榜单，
+仅在有序 event IDs 变化时生成完整文本摘要，经所选 inbox 去重策略后投递到强制 E2EE 的 Matrix room。
 它不是已准备好的 provider 配置，也没有启动即发的测试消息。
 旧 [Apprise 配置](../configs/relay.example.yaml) 的 Telegram、飞书行为保持不变，
 不因新增 Matrix client 而获得 E2EE。完整实现契约见
@@ -307,15 +307,21 @@ PYTHONPATH=src python3 -m relay_engine run -c OPERATOR_CONFIG
 无 baseline 的普通 manual room 保留原有每个 user 必须有设备的策略。
 不要通过反复 requeue、手工 retrust 或重新执行 onboarding 来接受变更后的 baseline。
 这些是分享/发送时的观察，不是即时成员监控，也不能消除观察与网络操作之间的 TOCTOU 窗口。
-客户端只发送文本；`timeout_seconds: 30`、`max_concurrency: 1`，且
+客户端只发送文本；`timeout_seconds` 默认 `30`，`max_concurrency` 必须为 `1`，且
 `workers.delivery_lease_seconds` 必须严格大于 `timeout_seconds + 5`，示例为 `120`。
 
-**每次启动后，首轮来源轮询等待完整一小时**，不是整点触发、立即测试发送或历史补采。
+**每次启动后，首轮来源轮询等待完整的 `interval_seconds`**，不是整点触发、立即 fetch/test-send 或历史补采。
+该间隔可配置为正整数，示例显式使用 `3600` 秒；省略时采用通用 `SourceConfig` 默认值 `60` 秒。
 已持久化的 pending deliveries 仍可先被 workers 处理，不能把等待首轮采集当成禁发窗口。
-来源只比较榜单有序 IDs；title、volume 等 metadata 单独变化不会发消息。
-成员或顺序变化发送整个摘要，空榜与不足十条的有效列表也支持。
-这里 Polymarket 的榜单 baseline 表示摘要已持久化入 inbox，**不表示 Matrix 已确认收取**；
+来源只比较榜单有序 IDs；列表不变或 title、volume 等 metadata 单独变化不会产生事件。
+成员或顺序变化生成整个摘要，空榜与不足十条的有效列表也支持。
+`dedup.mode` 默认且推荐为 `external_id`，其 revision 可保留 A-B-A 的再次出现；
+显式选择 `content_window` 时必须提供正整数 `dedup.window_seconds`。
+这是按接收时间固定桶的弱去重：同桶内 A-B-A 的第二次相同 A 摘要可能被抑制，但 checkpoint 仍推进；
+跨桶不保证去重，切换策略也不重算已有 stored rows 的 dedup keys。
+这里 Polymarket 的榜单 baseline 表示 intake 已成功提交，**不表示一定插入新事件或 Matrix 已确认收取**；
 它不是 TOFU room 信任 baseline。发送失败走既有 retry/DLQ，不要清榜单 baseline 或重建 inbox 来强制重发。
+不保证每个 interval 都有通知，也不证明所选间隔符合上游速率限制。配置边界见[校验指南](configuration-validation.md)。
 
 另开终端观察时可用：
 
