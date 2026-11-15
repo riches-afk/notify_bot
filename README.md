@@ -15,7 +15,7 @@
 - 每小时观察 Polymarket 按 `volume24hr` 排序的 parent events，榜单有序 IDs 变化时生成完整摘要。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
-- 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任，支持 emoji SAS onboarding 和独立人工双指纹模式；
+- 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任，默认 onboarding 使用全 room 一次性 TOFU，另保留独立人工双指纹模式；
   不会降级为 Apprise 或明文，也不改变旧 Telegram、飞书的非 E2EE 行为。
 - 全局 SOCKS5 默认关闭，仅显式设置 `network.proxy.enabled: true` 才启用；
   启用后，支持的网络传输统一使用代理与远端目标 DNS，失败不回退直连。
@@ -117,20 +117,31 @@ PYTHONPATH=src python3 -m relay_engine run -c PATH --matrix-credentials runtime/
 脚本可加 `--credentials FILE`、`--target-id ID`；默认凭证路径如上，client 从 target 推导，
 没有 `--client-id`。已有状态必须显式加 `--resume`，不得删除状态后重新登录。
 流程先用 nio HTTPS discovery 展示并确认 homeserver origin，再隐藏输入密码；
-创建专用 engine device，串行向 room 内每个待核验的精确 `(user_id, device_id)` 发送 native Start，
-发起 direct-start emoji SAS。接收端响应/接受，双方比较全部七个 emoji，一致后双方明确确认。
-范围包含所有未删除的 joined member devices，包括本人其他设备，只排除精确的发送端自身；
-仅 fresh 核对仍具备完整授权的设备可跳过 SAS。
-授信依赖 native commitment/MAC 完成与明确人工比对，signed keys 或发送成功均不能替代。
-只有 native SAS 完成且最终 fresh signed coverage 通过后才发布 `ready`，不是登录或输入确认即成功，
-也不是 provider 健康或持续在线证明。自动发起不等于自动验证或授信。
-脚本不自动 join/create、切换加密、test-send 或启动 Runtime，也不创建/打开 inbox。
-须使用已核验的 `matrix-nio 0.26.0` 本地 fixed build `f8de51f`，版本号本身不足以确认修复；
-legacy direct-start 在当前 Matrix 协议中已弃用，modern request/ready/done 不支持，
-真实 Element/account/provider 互通未验证。
+创建专用 engine device，保留 TLS、精确 `whoami`、原始 signed device keys 与加密 room 检查。
+首次完整观察会自动信任当时所有 joined members 的当前设备，包括发送者账号的其他设备，
+只排除精确的发送端自身 `(user_id, device_id)`；不发送或比对 emoji SAS，也不等待接收端确认。
+每个 room 一次性冻结 joined-user roster 及精确 user/device、Ed25519、Curve25519 双 key baseline，
+与设备 pins、SDK trust 原子提交前一直保持 `provisioning`；提交后进入 `verifying`，
+第二次 fresh 完整覆盖重验和 physical drain 完成后才发布 `ready`。
+恢复与每次 group-key sharing/send 前都须匹配既有 baseline；成员或设备增减、双 key 变化均失败，
+即使新成员的设备已在别处 pin 过也不能加入。Runtime 不自动扩充或替换 baseline；
+默认 Runtime 对 v2 凭证所绑定的连接、规范化 crypto path 和 room 强制要求 baseline；
+缺失、格式损坏或观察不匹配使该 delivery 以 `send_permanent` 进入 DLQ，
+不分享 group keys、不写 room，Runtime 继续运行。
+这些是发送时的观察，不是即时监控，也不承诺零 TOCTOU。
+**TOFU 只是本地首次使用信任，不是 SAS、cross-signing 或远端相互身份认证；
+首次认错成员/设备或遭到中间人攻击，可能把错误 keys 固定为可信 baseline。**
+新凭证使用 `schema_version: 2`，保留原连接字段；旧 v1 ready 文件仍可供 legacy/manual `run` 使用，
+普通 `--resume` 拒绝隐式转换。显式转换使用 `--resume --migrate-tofu`，
+保留同一身份、pickle key 和 crypto store，绝不重置 keys，baseline 只允许首次初始化一次。
+v2 的 `verifying`/`ready` 缺失 baseline 时必须失败，不能借恢复重新建 baseline。
+脚本不注册账号、自动 join/create、切换加密、test-send 或启动 Runtime，也不创建/打开 inbox。
+`matrix-nio 0.26.0` 的固定版本要求不变；TOFU 不依赖 `f8de51f` 的 SAS 互通修正。
+真实 Element/account/provider、其他 Python 版本与平台互通未验证。
 恢复阶段、私有文件与同一 crypto store 的保留要求见[完整操作说明](docs/matrix-e2ee-runbook.md#3-取得专用设备并-provision)。
 
 原有 environment-only `run -c PATH` 与下面的人工双指纹运维模式仍可独立使用，
+但不能扩充 TOFU room 的冻结 roster，也不能通过手工 retrust 使变更后的 baseline keys 合法。
 **人工 trust 不是 onboarding 的 fallback 或完成替代方式**。`--matrix-credentials` 仅用于 `run`；
 `config check` 仍只检查环境名称，不读取该文件，cold reads 也不依赖它。
 

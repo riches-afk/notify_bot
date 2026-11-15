@@ -33,6 +33,10 @@
 
 #### Changed
 
+- Matrix operator guides, API references and test instructions now document first-use TOFU,
+  explicit legacy conversion, required-room runtime binding and immutable recovery. PTY/handoff,
+  default Runtime/DLQ and legacy/manual acceptance scopes are separated, with first-contact,
+  TOCTOU and unverified live-provider limits retained.
 - Default Matrix onboarding now uses one-time full-room TOFU instead of emoji SAS. New v2
   credentials remain provisioning until the immutable roster and all device trust commit;
   fresh exact revalidation and physical drain precede ready. Explicit legacy conversion uses

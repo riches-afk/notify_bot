@@ -265,6 +265,9 @@ PHASE7_RELAY_PATH=wheel-imports PYTHONPATH=.:wheel-imports timeout --signal=TERM
 
 This separate, bounded synthetic runner uses the real CLI, the default `matrix_e2ee`
 Client and Nio SDK, durable inbox/crypto stores, and an independent native receiver.
+It's a legacy/manual fingerprint-trust scenario outside frozen TOFU rooms. Its explicit
+trust/requeue flow doesn't authorize adding members/devices to a TOFU baseline or
+retrusting changed baseline keys.
 Only the trusted test Source entry point selects loopback Gamma and a one-second
 interval; production `polymarket_top10` remains fixed at 3600 seconds.
 
@@ -319,33 +322,119 @@ SIGTERM exits without forced cleanup. These small checks are not provider or loa
 
 ## Matrix Onboarding PTY Acceptance
 
-This separate runner drives `scripts/matrix_onboard.py` through real PTYs against verified
-loopback TLS and synthetic accounts. Real native SDK responders receive the bot's native
-Start for direct-start emoji SAS rather than initiating it. The bot sends Start serially to
-each pending exact `(user_id, device_id)` in the room; responders accept/respond, and both
-sides compare all seven emoji and explicitly affirm a match. Trust requires native
-commitment/MAC completion and that comparison, not signed device keys or a successful
-outbound send. Freshly confirmed dual-pin/SDK authorization allows a device to skip SAS;
-final fresh coverage is still required. The runner checks hidden passwords, retained login,
-interrupted and repeated-ready `--resume` with the same durable identity/store, own-account
-sibling coverage, exclusion of only the exact sender, no onboarding room send and no inbox
-creation. Onboarding doesn't register accounts, join/create rooms, change encryption,
-test-send or start Runtime.
+The separate onboarding entry point drives `scripts/matrix_onboard.py` through real PTYs
+against verified loopback TLS and synthetic accounts. The implemented TOFU flow retains
+TLS verification, exact `whoami`, raw signed device-key validation and encrypted-room
+checks. Its first complete observation trusts all current joined-member devices, including
+sender-account siblings, and excludes only the exact sender `(user_id, device_id)`.
+There is no SAS verification traffic, emoji comparison or peer confirmation. Onboarding
+doesn't register accounts, join/create rooms, change encryption, test-send, create/open
+an inbox or start Runtime.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m tests.manual.matrix_onboard_acceptance
 ```
 
-After onboarding, a separate explicit action consumes the ready file through the run-only
-credential mapping and real engine Client factory. Native peers must decrypt its encrypted
-send while the sender identity, credentials and crypto database inode remain unchanged.
-The safe JSON report under `runtime/` contains counts, booleans and a body digest, not secrets
-or terminal recordings. Temporary state and TLS files also stay under unique `runtime/` roots.
+The runner checks hidden-password output, passive no-SAS onboarding and persisted baseline
+coverage. It interrupts before and after baseline commit, observes `provisioning` and
+`verifying` checkpoints respectively, then resumes the retained identity without another
+login or replacement crypto database. Repeated ready resume preserves the baseline.
+It also checks that ordinary v1 `--resume` is rejected without network or credential changes,
+then converts explicitly with `--resume --migrate-tofu` and retains the original connection.
 
-Legacy direct-start is deprecated in the current Matrix protocol. This runner requires the
-user-supplied `matrix-nio 0.26.0` local fixed build `f8de51f`; its version number alone doesn't
-prove those fixes are present. Modern request/ready/done verification remains unsupported;
-the fixture doesn't add a protocol workaround or automatic verification. This is not live
-Element/account/provider, full legacy-only negotiation, cross-platform or load acceptance.
-The original manual fingerprint-trust runner above is a separate scenario and cannot stand
-in for onboarding completion.
+After onboarding, the runner separately consumes the ready file through the mapping-only
+credentials API and real engine Client factory. Two native peers, including an own-account
+sibling, decrypt its encrypted send while sender identity, credentials and crypto database
+inode remain unchanged. This explicit handoff isn't an onboarding test-send. It doesn't
+exercise the default Runtime required-room binding, DLQ settlement or every denial and
+malformed-state case; those surfaces are separate below.
+
+## Matrix TOFU Default Runtime Acceptance
+
+The runtime runner launches the real default `run --matrix-credentials` CLI with v2
+credentials, a trusted loopback Gamma Source and the default Matrix Client. It doesn't
+inject a session factory or use the onboarding handoff's mapping-only seam.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m tests.manual.matrix_tofu_runtime_acceptance --relay-path src
+```
+
+Its missing-baseline case uses a provisioned sender and pinned receiver but no required
+room baseline. The delivery settles as `send_permanent` into an open DLQ record with zero
+group-key shares and zero room writes. The valid-baseline case includes a device-less
+joined member with an explicit empty device map and requires independent native decryption.
+A previously pinned outsider then joins; the next delivery enters the permanent DLQ without
+any additional group-key share or room write. Both daemons remain alive and continue
+acquisition after the DLQ, then exit `0` after one `SIGTERM`, without forced kill.
+Identity, crypto database inode, credentials, durable intake and child module origins are
+also checked. The separate 18-check legacy/manual runner above doesn't use a TOFU baseline.
+
+Both TOFU runners write safe JSON reports under `runtime/`, containing only counts,
+booleans and digests. Temporary state and TLS files also stay under unique `runtime/`
+roots; reports don't retain secrets or terminal recordings. These descriptions identify
+implemented assertions, not a new execution result. Any acceptance claim is tied to the
+actual report and selected source/artifact, not historical SAS or manual-trust results.
+
+## Matrix TOFU Focused Tests And Limits
+
+The focused suites cover additional contracts rather than attributing every case to one
+acceptance runner:
+
+- `tests/application/test_matrix_onboarding_tofu_resume.py` covers the commit/checkpoint
+  gap and refuses baseline relearning from v2 `verifying`/`ready` when the row is missing.
+- `tests/application/test_matrix_onboarding_tofu_roster.py` and
+  `tests/application/test_matrix_onboarding_tofu_keys.py` cover member/device additions,
+  removals, either key changing, committed resume and manual-retrust rejection.
+- `tests/application/test_matrix_onboarding_tofu_conversion.py`,
+  `tests/application/test_matrix_onboarding_tofu_denials.py` and
+  `tests/infrastructure/test_matrix_onboarding_tofu_state.py` cover guarded v1 conversion,
+  retained identity, uncertain login and existing revoked/ignored/blacklisted/deleted state.
+- `tests/infrastructure/test_matrix_room_schema.py`, `test_matrix_room_tofu.py`,
+  `test_matrix_room_reads.py` and `test_matrix_room_denials.py` in the same directory cover
+  explicit additive migration, immutable/canonical baselines, malformed rows and atomic
+  rollback of baseline, pins and SDK trust.
+- `tests/application/test_matrix_tofu_runtime_binding.py` and
+  `tests/application/test_matrix_tofu_runtime_roster.py` cover scoped default binding,
+  unchanged injected-factory kwargs, missing/malformed required baselines, explicit empty
+  device maps, partial queries, query failures, signature rejection and unchanged manual policy.
+- `tests/infrastructure/test_matrix_room_sends.py` covers frozen-room send refusal after
+  roster/device changes or explicit repinning of replacement keys, plus unchanged-room
+  decryption and independent manual-room retrust.
+
+Run these separately from the acceptance entry points:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m pytest -q \
+  tests/application/test_matrix_onboarding_tofu_*.py \
+  tests/infrastructure/test_matrix_onboarding_tofu_state.py
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m pytest -q \
+  tests/infrastructure/test_matrix_room_schema.py tests/infrastructure/test_matrix_room_tofu.py \
+  tests/infrastructure/test_matrix_room_reads.py tests/infrastructure/test_matrix_room_denials.py \
+  tests/infrastructure/test_matrix_room_sends.py
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m pytest -q \
+  tests/application/test_matrix_tofu_runtime_binding.py tests/application/test_matrix_tofu_runtime_roster.py
+```
+
+New private credentials use `schema_version: 2` with the retained connection fields.
+Legacy v1 ready files remain usable for manual `run`; plain v1 resume rejects implicit
+conversion. Existing crypto schema v1 keeps identity version `1` and SDK schema `2`;
+onboarding alone explicitly adds the exact room-baseline schema v2 under `owner.lock`.
+Baseline, pins and SDK trust commit atomically while the checkpoint is `provisioning`.
+`verifying` requires that committed baseline, and a second fresh exact coverage check plus
+physical drain precedes `ready`. Resume, restart, manual trust/retrust and requeue never
+expand or rebuild committed room trust. Cleanup preserves fatal-error priority through
+physical drain rather than masking a fatal fault with cancellation or an expected error.
+
+TOFU is local first-use trust, not SAS, cross-signing or remote mutual identity proof.
+Initial misidentification or a first-observation MITM can pin the wrong keys; signed keys
+don't remove that risk. Sharing/send-time observations aren't instant monitoring and don't
+promise zero TOCTOU. At-least-once sends can still duplicate after uncertain outcomes.
+Credentials aren't a crypto backup, and rolling back old crypto state under the same
+device remains unsafe; preserve private paths, stable locks and the current crypto store.
+
+The `matrix-nio 0.26.0` pin stays. TOFU doesn't require the SAS interoperability fixes in
+`f8de51f`; retained standalone SAS tests may still require that user-supplied fixed build,
+whose version number alone doesn't prove those fixes are present. Those tests aren't the
+TOFU path. No live Element/account/provider, other Python-version, cross-platform or load
+acceptance is claimed. The original manual fingerprint-trust runner above remains a
+separate scenario and can't stand in for onboarding completion.
