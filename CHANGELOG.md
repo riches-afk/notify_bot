@@ -10,6 +10,10 @@
 
 #### Added
 
+- Immutable per-room TOFU baselines store the complete joined-user roster and both keys for
+  every initial recipient, including sender-account sibling devices. Initialization commits
+  the baseline, SDK keys, dual pins and verification atomically; revoked or denied devices,
+  key conflicts, repeated initialization and malformed stored baselines fail closed.
 - Matrix crypto-state validation recognizes an exact additive room-TOFU schema alongside
   legacy manual stores. Explicit migration is atomic, preserves the existing identity and
   device trust, and is never performed by ordinary state openers; partial or unknown schemas
