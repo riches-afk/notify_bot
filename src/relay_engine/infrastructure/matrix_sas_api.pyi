@@ -44,6 +44,7 @@ class Sas:
     other_olm_device: OlmDevice
     transaction_id: str
     sas_accepted: bool
+    short_auth_string: list[str]
     verified_devices: list[str]
     established_sas: EstablishedSas | None
     creation_time: datetime

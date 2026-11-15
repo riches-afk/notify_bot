@@ -42,6 +42,26 @@ class OnboardingSasClient(GuardedMatrixClient, SasClient):
         issuer.check_binding()
         return observed.devices
 
+    async def initiate_sas(self, peer: VerifiedMatrixDevice) -> ToDeviceMessage:
+        """Capture a fresh peer-bound native SAS proof before returning its unsent Start."""
+        issuer = self._issuer()
+        device = self.device_store[peer.user_id].get(peer.device_id)
+        fresh = await self._refresh((peer.user_id,))
+        if (
+            peer not in fresh or device is None or device.deleted
+            or self.device_store[peer.user_id].get(peer.device_id) is not device
+            or VerifiedMatrixDevice(device.user_id, device.id, device.ed25519,
+                                    device.curve25519) != peer
+        ):
+            raise MatrixSessionError("permanent")
+        with matrix_logging_scope():
+            start = self.create_key_verification(device)
+        transaction = start.content["transaction_id"]
+        if not isinstance(transaction, str):
+            raise MatrixSessionError("permanent")
+        issuer.capture(transaction, fresh)
+        return start
+
     async def sas_prompt(self, transaction_id: str) -> SasPrompt:
         issuer = self._issuer()
         sas = self.key_verifications.get(transaction_id)

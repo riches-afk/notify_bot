@@ -89,7 +89,7 @@ class SasProofIssuer:
                 self.identity.user_id, self.identity.device_id, self.identity.ed25519,
             )
             or sas.timed_out or sas.canceled or _peer(sas.other_olm_device) != peer
-            or cached is None or _peer(cached) != peer
+            or cached is not sas.other_olm_device
         ):
             raise MatrixSessionError("permanent")
 
@@ -116,7 +116,8 @@ class SasProofIssuer:
     def prompt(self, transaction_id: str, fresh: tuple[VerifiedMatrixDevice, ...]) -> SasPrompt:
         transaction = self._transaction(transaction_id)
         if (transaction.peer not in fresh or transaction.affirmative
-            or transaction.sas.established_sas is None):
+            or transaction.sas.established_sas is None
+            or "emoji" not in transaction.sas.short_auth_string):
             raise MatrixSessionError("permanent")
         generation = 1 if transaction.prompt is None else transaction.prompt.generation + 1
         prompt = SasPrompt(transaction_id, generation, transaction.peer,

@@ -14,6 +14,10 @@
   existing task-owned, exact-user/device and SAS/HTTP transaction scope. Strict payload parsing
   rejects malformed Starts; wildcard or extra recipients, room sends, group-key traffic and
   unsupported modern request/ready/done remain denied.
+- Native SAS initiation captures a proof against the exact fresh signed peer and unchanged
+  cached device before returning an unsent Start. Trust still requires the displayed affirmative
+  decision and completed native MAC exchange; decimal-only negotiation and replaced native
+  device objects cannot authorize an emoji prompt or trust.
 
 ### 2026-11-14
 
