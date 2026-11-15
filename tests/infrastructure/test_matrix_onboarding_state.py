@@ -55,7 +55,7 @@ class MatrixOnboardingStateTests(MatrixOnboardingFixture):
         """Given invalid persisted JSON; When opening/writing; Then never replace its bytes."""
         invalid = (
             b'{"schema_version":1', b'{}', b'[]', b'null', b'\xff',
-            self.payload("ready", schema_version=2), self.payload("ready", schema_version=True),
+            self.payload("ready", schema_version=99), self.payload("ready", schema_version=True),
             self.payload("ready", phase="unknown"), self.payload("ready", access_token=None),
             self.payload("ready", room_id=None),
             self.payload("ready", room_id="#alias:example.org"),

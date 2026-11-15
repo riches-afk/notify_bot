@@ -33,7 +33,7 @@ class MatrixCredentialsValidationTests(MatrixCredentialsFixture):
 
     async def test_rejects_state_when_schema_or_identity_is_invalid(self) -> None:
         """Given malformed ready identity/schema; When run starts; Then reject typed file input."""
-        for field, value in (("schema_version", 2), ("device_id", ""), ("user_id", "not-an-mxid")):
+        for field, value in (("schema_version", 99), ("device_id", ""), ("user_id", "not-an-mxid")):
             with self.subTest(field=field):
                 self.raw_file(self.payload("ready", **{field: value}))
                 await self.reject()

@@ -169,12 +169,37 @@ class MatrixOnboardingFiles:
             return current
 
     def write(self, state: MatrixOnboardingState) -> None:
+        require_onboarding_transition(self.read(), state)
+        self._publish(state)
+
+    def migrate_to_tofu(self) -> MatrixAuthenticated | MatrixProvisioning:
+        previous = self.read()
+        if previous is None or previous.schema_version != 1:
+            raise MatrixOnboardingError("transition")
+        match previous:
+            case MatrixLoginPending():
+                raise MatrixOnboardingError("state")
+            case MatrixAuthenticated():
+                following: MatrixAuthenticated | MatrixProvisioning = (
+                    MatrixAuthenticated.model_validate({
+                        **previous.model_dump(), "schema_version": 2,
+                    })
+                )
+            case MatrixProvisioning() | MatrixVerifying() | MatrixReady():
+                following = MatrixProvisioning.model_validate({
+                    **previous.model_dump(), "schema_version": 2, "phase": "provisioning",
+                })
+            case unreachable:
+                assert_never(unreachable)
+        self._publish(following)
+        return following
+
+    def _publish(self, state: MatrixOnboardingState) -> None:
         with _filesystem_boundary():
-            previous = self.read()
+            self.read()
             raw = encode_onboarding_state(state)
             if state.crypto_store_path != str(self._crypto):
                 raise MatrixOnboardingError("binding")
-            require_onboarding_transition(previous, state)
             name = f".{self._path.name}.{uuid4().hex}.tmp"
             descriptor = os.open(
                 name, FILE_FLAGS | os.O_WRONLY | os.O_CREAT | os.O_EXCL,

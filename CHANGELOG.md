@@ -10,6 +10,10 @@
 
 #### Added
 
+- Retained Matrix credential schema v2 records room-TOFU intent without changing connection
+  fields. Guarded explicit conversion preserves the v1 identity and private store while
+  withdrawing readiness; ordinary checkpoint writes cannot change credential versions or
+  rewind committed progress. Legacy v1 ready files remain recognized.
 - Immutable per-room TOFU baselines store the complete joined-user roster and both keys for
   every initial recipient, including sender-account sibling devices. Initialization commits
   the baseline, SDK keys, dual pins and verification atomically; revoked or denied devices,

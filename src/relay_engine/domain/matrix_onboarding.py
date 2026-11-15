@@ -28,7 +28,7 @@ class _OnboardingBase(BaseModel):
         frozen=True, strict=True, extra="forbid", hide_input_in_errors=True,
     )
 
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     client_id: str = Field(repr=False, min_length=1)
     target_id: str = Field(repr=False, min_length=1)
     homeserver: str = Field(repr=False)
@@ -40,7 +40,7 @@ class _OnboardingBase(BaseModel):
     @field_validator("schema_version", mode="before")
     @classmethod
     def require_version(cls, value: JsonValue) -> JsonValue:
-        if type(value) is not int or value != 1:
+        if type(value) is not int or value not in (1, 2):
             raise ValueConstraintError("Unsupported Matrix onboarding schema")
         return value
 
@@ -137,7 +137,9 @@ def require_onboarding_transition(
         case MatrixAuthenticated():
             allowed = "provisioning"
         case MatrixProvisioning():
-            allowed = "verifying"
+            allowed = ("provisioning" if previous.schema_version == 2
+                       and previous.room_id is None and following.room_id is not None
+                       and following.phase == "provisioning" else "verifying")
         case MatrixVerifying():
             allowed = "ready"
         case MatrixReady():
@@ -148,6 +150,8 @@ def require_onboarding_transition(
         raise MatrixOnboardingError("transition")
     if previous is None:
         return
+    if previous.schema_version != following.schema_version:
+        raise MatrixOnboardingError("transition")
     for retained, proposed in (
         (previous.client_id, following.client_id), (previous.target_id, following.target_id),
         (previous.homeserver, following.homeserver), (previous.user_id, following.user_id),
