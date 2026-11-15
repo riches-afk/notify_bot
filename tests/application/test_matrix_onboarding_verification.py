@@ -34,6 +34,8 @@ class MatrixOnboardingVerificationTests(MatrixOnboardingVerificationFixture):
         await self.verify()
         self.prompts.challenges.clear()
         self.prompts.prepared.clear()
+        before = tuple(self.server.verification_records)
+        self.assertEqual(self.start_recipients(), list(self.peers))
 
         report = await self.verify()
 
@@ -41,4 +43,5 @@ class MatrixOnboardingVerificationTests(MatrixOnboardingVerificationFixture):
         self.assertTrue(report.devices[0].authorized)
         self.assertEqual(self.prompts.prepared, [])
         self.assertEqual(self.prompts.challenges, [])
+        self.assertEqual(tuple(self.server.verification_records), before)
         self.assert_passive()

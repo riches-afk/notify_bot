@@ -19,6 +19,14 @@
   decision and completed native MAC exchange; decimal-only negotiation and replaced native
   device objects cannot authorize an emoji prompt or trust.
 
+#### Changed
+
+- Matrix onboarding now initiates direct-start emoji SAS serially for every pending room-member
+  device, including the sender account's sibling devices and excluding only the exact sender.
+  Locally captured transactions are bound before sending or syncing; unsolicited peer Starts
+  cannot replace them. Freshly authorized devices are skipped, explicit resume retains the same
+  identity and completed trust, and ready still requires final fresh device coverage.
+
 ### 2026-11-14
 
 #### Added

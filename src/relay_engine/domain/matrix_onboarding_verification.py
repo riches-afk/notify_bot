@@ -33,7 +33,7 @@ class MatrixVerificationError(Exception):
 
     def __str__(self) -> str:
         if self.reason == "unsupported":
-            return ("Matrix verification requires peer-initiated direct-start emoji SAS; "
+            return ("Matrix verification requires bot-initiated direct-start emoji SAS; "
                     "request/ready/done verification is not supported by this SDK. "
                     "Use a client supporting direct-start SAS.")
         return f"Matrix verification failed: {self.reason}"

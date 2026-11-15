@@ -88,7 +88,7 @@ class OnboardScenario:
             retained = read_matrix_onboarding_state(self.credentials)
             sender = retained.user_id, retained.device_id
             assert all(record.event_type in {
-                "m.key.verification.accept", "m.key.verification.key",
+                "m.key.verification.start", "m.key.verification.key",
                 "m.key.verification.mac", "m.key.verification.cancel",
             } for record in self.server.verification_records if record.sender == sender)
 

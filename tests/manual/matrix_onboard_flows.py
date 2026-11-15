@@ -17,6 +17,7 @@ async def complete_native(
     fixture: OnboardScenario, peers: Sequence[NativeSasPeer], *, resume: bool = False,
 ) -> MatrixReady:
     tasks: list[asyncio.Task[None]] = []
+    before = len(fixture.server.verification_records)
     async with onboard_process(fixture.arguments(resume=resume), fixture.environment()) as child:
         try:
             if not resume:
@@ -30,6 +31,13 @@ async def complete_native(
             await asyncio.gather(*tasks)
             fixture.assert_private_output(child)
             fixture.assert_passive()
+            retained = read_matrix_credentials(fixture.credentials)
+            assert [record.recipient
+                    for record in list(fixture.server.verification_records)[before:]
+                    if record.sender == (retained.user_id, retained.device_id)
+                    and record.event_type == "m.key.verification.start"] == [
+                        (peer.identity.user_id, peer.identity.device_id) for peer in peers
+                    ]
         finally:
             for task in tasks:
                 task.cancel()
@@ -64,6 +72,12 @@ async def interrupted_resume(fixture: OnboardScenario) -> MatrixReady:
         second_pin = store.read_pin(second.identity.user_id, second.identity.device_id)
         assert first_pin is not None and not first_pin.revoked
         assert second_pin is None
+    assert [record.recipient for record in fixture.server.verification_records
+            if record.sender == (retained.user_id, retained.device_id)
+            and record.event_type == "m.key.verification.start"] == [
+                (first.identity.user_id, first.identity.device_id),
+                (second.identity.user_id, second.identity.device_id),
+            ]
     ready = await complete_native(fixture, (second,), resume=True)
     assert ready.model_dump(exclude={"phase"}) == retained.model_dump(exclude={"phase"})
     assert fixture.server.login_count == 1

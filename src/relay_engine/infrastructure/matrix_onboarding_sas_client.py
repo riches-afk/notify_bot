@@ -30,14 +30,11 @@ class MatrixVerificationClient(OnboardingSasClient, MatrixOnboardingClient):
             peer = self.intended
             if peer is None:
                 return None
-            if to_device_event.sender != peer.user_id:
-                raise MatrixSessionError("permanent")
-            if isinstance(to_device_event, KeyVerificationStart):
-                if (self.transaction_id is not None
-                        or to_device_event.from_device != peer.device_id
-                        or to_device_event.transaction_id in self.key_verifications):
-                    raise MatrixSessionError("permanent")
-                self.transaction_id = to_device_event.transaction_id
-            elif to_device_event.transaction_id != self.transaction_id:
+            if (
+                self.transaction_id is None
+                or to_device_event.sender != peer.user_id
+                or isinstance(to_device_event, KeyVerificationStart)
+                or to_device_event.transaction_id != self.transaction_id
+            ):
                 raise MatrixSessionError("permanent")
         return super()._handle_decrypt_to_device(to_device_event)

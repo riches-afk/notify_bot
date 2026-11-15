@@ -36,6 +36,10 @@ class MatrixOnboardDepartedResumeCliTests(IsolatedAsyncioTestCase):
                 try:
                     async with asyncio.timeout(5):
                         await departed.confirmed.wait()
+                    sas = next(reversed(departed.peer.client.key_verifications.values()))
+                    assert isinstance(sas, Sas)
+                    mac = sas.get_mac()
+                    assert isinstance(mac, ToDeviceMessage)
                     child.interrupt(signal.SIGTERM)
                     self.assertEqual(await child.finish(), 1)
                     fixture.assert_private_output(child)
@@ -50,14 +54,11 @@ class MatrixOnboardDepartedResumeCliTests(IsolatedAsyncioTestCase):
                     departed.identity.user_id, departed.identity.device_id,
                 ))
             store_inode = (fixture.crypto / "crypto.db").stat().st_ino
-            sas = next(reversed(departed.peer.client.key_verifications.values()))
-            assert isinstance(sas, Sas)
-            mac = sas.get_mac()
-            assert isinstance(mac, ToDeviceMessage)
             self.assertIsInstance(await departed.peer.client.to_device(mac), ToDeviceResponse)
             fixture.server.hidden_devices.add((departed.identity.user_id,
                                                departed.identity.device_id))
             fixture.server.members[departed.identity.user_id] = "leave"
+            before = len(fixture.server.verification_records)
 
             async with onboard_process(
                 fixture.arguments(resume=True), fixture.environment(),
@@ -73,6 +74,13 @@ class MatrixOnboardDepartedResumeCliTests(IsolatedAsyncioTestCase):
                 fixture.assert_private_output(resumed)
                 self.assertNotIn(departed.identity.user_id, resumed.output)
                 self.assertTrue(sibling.completed.is_set())
+                self.assertEqual(
+                    [record.recipient
+                     for record in list(fixture.server.verification_records)[before:]
+                     if record.sender == (retained.user_id, retained.device_id)
+                     and record.event_type == "m.key.verification.start"],
+                    [(sibling.identity.user_id, sibling.identity.device_id)],
+                )
 
             ready = read_matrix_credentials(fixture.credentials)
             self.assertTrue(ready.model_dump(exclude={"phase"})
@@ -97,6 +105,27 @@ class MatrixOnboardDepartedResumeCliTests(IsolatedAsyncioTestCase):
 
 
 class MatrixOnboardPreselectionSyncTests(SasExchangeFixture):
+    async def test_rejects_unsolicited_events_when_exact_peer_is_selected(self) -> None:
+        """Given an exact peer; When unsolicited SAS arrives; Then bind or trust nothing."""
+        start = self.remote.start_verification()
+        await self.exchange()
+        client = MatrixVerificationClient(self.client.settings, self.client.policy)
+        self.addAsyncCleanup(client.close)
+        client.intended = self.prompt.peer
+
+        for message, transaction in (
+            (start, None), (start, self.transaction),
+            (self.remote_mac(), None), (self.remote_mac(), "unrelated"),
+        ):
+            with self.subTest(event=message.type, seeded=transaction is not None):
+                client.transaction_id = transaction
+
+                with self.assertRaises(MatrixSessionError):
+                    client._handle_decrypt_to_device(self.event(message))
+
+                self.assertEqual(client.transaction_id, transaction)
+                self.assert_untrusted()
+
     async def test_skips_refresh_when_native_start_or_mac_precedes_peer_selection(self) -> None:
         """Given queued native events; When no peer is selected; Then skip key fetches and trust."""
         start = self.remote.start_verification()

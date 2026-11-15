@@ -1,3 +1,5 @@
+import asyncio
+
 from relay_engine.domain.matrix_errors import MatrixSessionError
 from tests.application.matrix_onboarding_verification_fixture import (
     MatrixOnboardingVerificationFixture,
@@ -9,10 +11,25 @@ class MatrixOnboardingVerificationCoverageTests(MatrixOnboardingVerificationFixt
     async def test_covers_account_peers_when_only_exact_sender_is_excluded(self) -> None:
         """Given own and foreign peers; When verifying room coverage; Then include own peers."""
         await self.add_peer("sender", "SECOND")
-
-        report = await self.verify()
-
+        await self.add_peer("another", "PEER")
         expected = set(self.peers)
+        self.prompts.release.clear()
+        task = self.start_verification()
+
+        try:
+            async with asyncio.timeout(10):
+                await self.prompts.displayed.wait()
+                starts = self.start_recipients()
+                self.assertEqual(len(starts), 1)
+                self.assertIn(starts[0], expected)
+                self.prompts.release.set()
+                report = await task
+        finally:
+            self.prompts.release.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        self.assertCountEqual(self.start_recipients(), expected)
         self.assertEqual({(device.user_id, device.device_id)
                           for device in report.devices}, expected)
         self.assertEqual({(device.user_id, device.device_id)
@@ -30,6 +47,7 @@ class MatrixOnboardingVerificationCoverageTests(MatrixOnboardingVerificationFixt
 
         self.assertEqual(len(report.devices), 3)
         self.assertEqual(len(self.prompts.challenges), 3)
+        self.assertCountEqual(self.start_recipients(), self.peers)
         self.assertEqual({(device.user_id, device.device_id) for device in report.devices},
                          set(self.peers))
         self.assert_passive()
@@ -46,6 +64,7 @@ class MatrixOnboardingVerificationCoverageTests(MatrixOnboardingVerificationFixt
         self.assertEqual(len(report.devices), 2)
         self.assertEqual(len(self.prompts.challenges), 2)
         self.assertTrue(all(device.authorized for device in report.devices))
+        self.assertCountEqual(self.start_recipients(), self.peers)
 
     async def test_excludes_deleted_device_when_final_coverage_removes_it(self) -> None:
         """Given signed peers; When an unverified peer disappears; Then exclude deletion."""
@@ -61,6 +80,7 @@ class MatrixOnboardingVerificationCoverageTests(MatrixOnboardingVerificationFixt
         self.assertEqual(len(report.devices), 1)
         self.assertNotIn(deleted, {(device.user_id, device.device_id) for device in report.devices})
         self.assertEqual(len(self.prompts.challenges), 1)
+        self.assertEqual(self.start_recipients(), [(next(iter(self.peers))[0], "PEER")])
         self.assert_trusted(*deleted, expected=False)
 
     async def test_fails_closed_when_active_signed_keys_change_on_repeat(self) -> None:

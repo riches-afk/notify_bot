@@ -16,7 +16,7 @@ class MatrixOnboardingConsole(MatrixOnboardingTerminal):
     async def prepare_device(self, device: MatrixVerificationDevice) -> None:
         self._write(
             f"Peer: {ascii(device.user_id)} device {ascii(device.device_id)}\n"
-            "From that device, initiate direct-start emoji SAS with the dedicated sender.\n"
+            "Accept the dedicated sender's direct-start emoji SAS on that exact device.\n"
             "This SDK does not support request/ready/done verification.\n",
         )
 

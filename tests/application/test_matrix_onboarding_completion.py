@@ -74,6 +74,13 @@ class MatrixOnboardingCompletionTests(MatrixOnboardingCompletionFixture):
         original = await self.complete()
         self.completion_prompts.prepared.clear()
         self.completion_prompts.calls.clear()
+        before = tuple(self.server.verification_records)
+        self.assertEqual(
+            [record.recipient for record in before
+             if record.sender == (original.user_id, original.device_id)
+             and record.event_type == "m.key.verification.start"],
+            list(self.peers),
+        )
 
         repeated = await self.complete(resume=True)
 
@@ -81,4 +88,5 @@ class MatrixOnboardingCompletionTests(MatrixOnboardingCompletionFixture):
         self.assertEqual(self.server.login_count, 1)
         self.assertEqual(self.completion_prompts.prepared, [])
         self.assertEqual(self.completion_prompts.calls, [])
+        self.assertEqual(tuple(self.server.verification_records), before)
         self.assert_passive()

@@ -102,7 +102,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except MatrixVerificationError as error:
         print(f"Verification [{error.reason}]: no ready result. "
-              "Compare all seven emoji using peer-initiated direct-start SAS, then --resume. "
+              "Accept the sender's direct-start SAS on the peer device, compare all seven emoji, "
+              "then use --resume for retained credentials. "
               "Request/ready/done is unsupported by this SDK.", file=sys.stderr)
         return 1
     except MatrixSessionError as error:

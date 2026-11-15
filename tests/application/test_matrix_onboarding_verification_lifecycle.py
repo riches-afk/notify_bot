@@ -1,6 +1,15 @@
 import asyncio
+from datetime import timedelta
+from unittest.mock import patch
 
 from relay_engine.domain.matrix_errors import MatrixSessionError
+from relay_engine.domain.matrix_onboarding_verification import (
+    MatrixVerificationDevice,
+    MatrixVerificationError,
+)
+from relay_engine.infrastructure.matrix_device_models import VerifiedMatrixDevice
+from relay_engine.infrastructure.matrix_sas_api import ToDeviceMessage
+from relay_engine.infrastructure.matrix_sas_client import OnboardingSasClient
 from tests.application.matrix_onboarding_verification_fixture import (
     MatrixOnboardingVerificationFixture,
 )
@@ -47,11 +56,52 @@ class MatrixOnboardingVerificationLifecycleTests(MatrixOnboardingVerificationFix
         self.prompts.release.set()
         self.prompts.after_compare = None
         self.prompts.prepared.clear()
+        before_starts = len(self.start_recipients())
         report = await self.verify()
         self.assertEqual(len(report.devices), 2)
         self.assertEqual([device.device_id for device in self.prompts.prepared], ["SECOND"])
         self.assertTrue(all(device.authorized for device in report.devices))
+        self.assertEqual(self.start_recipients()[before_starts:],
+                         [(self.server.account("receiver").user_id, "SECOND")])
         self.assert_passive()
+
+    async def test_keeps_untrusted_when_native_age_or_inactivity_expires(self) -> None:
+        """Given a silent peer; When native SAS age or inactivity expires; Then no trust commits."""
+        initiate = OnboardingSasClient.initiate_sas
+
+        async def prepare(device: MatrixVerificationDevice) -> None:
+            self.prompts.prepared.append(device)
+
+        for inactivity in (False, True):
+            with self.subTest(inactivity=inactivity):
+                async def expire(
+                    client: OnboardingSasClient, peer: VerifiedMatrixDevice,
+                    *, inactivity: bool = inactivity,
+                ) -> ToDeviceMessage:
+                    start = await initiate(client, peer)
+                    transaction = start.content["transaction_id"]
+                    assert isinstance(transaction, str)
+                    sas = client.key_verifications[transaction]
+                    if inactivity:
+                        sas._last_event_time -= timedelta(minutes=2)
+                    else:
+                        sas.creation_time -= timedelta(minutes=6)
+                    return start
+
+                before_starts = len(self.start_recipients())
+                with (
+                    patch.object(self.prompts, "prepare_device", prepare),
+                    patch.object(OnboardingSasClient, "initiate_sas", expire),
+                    self.assertRaises(MatrixVerificationError) as raised,
+                ):
+                    await self.verify()
+
+                self.assertEqual(raised.exception.reason, "peer_canceled")
+                self.assertEqual(self.start_recipients()[before_starts:], list(self.peers))
+                self.assertEqual(self.prompts.challenges, [])
+                for user, device in self.peers:
+                    self.assert_trusted(user, device, False)
+                self.assert_passive()
 
     async def test_rejects_start_when_another_device_of_intended_account_initiates(self) -> None:
         """Given an intended peer; When its sibling initiates instead; Then authorize neither."""

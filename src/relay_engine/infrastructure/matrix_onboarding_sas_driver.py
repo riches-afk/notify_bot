@@ -17,10 +17,10 @@ from relay_engine.infrastructure.matrix_onboarding_policy import MatrixSasScope
 from relay_engine.infrastructure.matrix_onboarding_sas_client import MatrixVerificationClient
 from relay_engine.infrastructure.matrix_query import require_response
 from relay_engine.infrastructure.matrix_sas_api import (
+    KeyVerificationAccept,
     KeyVerificationCancel,
     KeyVerificationEvent,
     KeyVerificationKey,
-    KeyVerificationStart,
     ToDeviceEvent,
     ToDeviceMessage,
 )
@@ -32,6 +32,7 @@ class MatrixSasDriver:
         self.client = client
         self.events: asyncio.Queue[KeyVerificationEvent] = asyncio.Queue(maxsize=32)
         self.sending = asyncio.Lock()
+        self.initiated = asyncio.Event()
         client.add_to_device_callback(self._event, KeyVerificationEvent)
 
     def _event(self, event: ToDeviceEvent) -> None:
@@ -54,14 +55,6 @@ class MatrixSasDriver:
                 require_response(await self.client.to_device(message, tx_id=scope.request_id),
                                  ToDeviceResponse)
 
-    async def _accept(self) -> None:
-        async with self.sending:
-            scope = self._scope()
-            with self.client.policy.sas(scope):
-                require_response(await self.client.accept_key_verification(
-                    scope.transaction_id, tx_id=scope.request_id,
-                ), ToDeviceResponse)
-
     async def _confirm(self, prompt: SasPrompt) -> None:
         async with self.sending:
             scope = self._scope()
@@ -78,6 +71,7 @@ class MatrixSasDriver:
                 ), ToDeviceResponse)
 
     async def _pump(self) -> None:
+        await self.initiated.wait()
         while True:
             async with self.sending:
                 require_response(await self.client.sync(timeout=1000), SyncResponse)
@@ -95,15 +89,24 @@ class MatrixSasDriver:
         self, device: MatrixVerificationDevice, prompts: MatrixVerificationPrompts,
     ) -> None:
         await prompts.prepare_device(device)
-        start = await self.events.get()
-        if not isinstance(start, KeyVerificationStart):
+        async with self.sending:
+            peer = self.client.intended
+            assert peer is not None
+            start = await self.client.initiate_sas(peer)
+            transaction = start.content["transaction_id"]
+            if not isinstance(transaction, str):
+                raise MatrixSessionError("permanent")
+            self.client.transaction_id = transaction
+        await self._send(start)
+        self.initiated.set()
+        accepted = await self.events.get()
+        if not isinstance(accepted, KeyVerificationAccept):
             raise MatrixSessionError("permanent")
-        await self._accept()
         key = await self.events.get()
         if not isinstance(key, KeyVerificationKey):
             raise MatrixSessionError("permanent")
         async with self.sending:
-            prompt = await self.client.sas_prompt(start.transaction_id)
+            prompt = await self.client.sas_prompt(transaction)
         if prompt.peer != self.client.intended or len(prompt.emoji) != 7:
             raise MatrixSessionError("permanent")
         decision = await prompts.compare_emoji(MatrixEmojiChallenge(
@@ -120,7 +123,7 @@ class MatrixSasDriver:
                 raise MatrixVerificationError("canceled")
             case unreachable:
                 assert_never(unreachable)
-        sas = self.client.key_verifications[start.transaction_id]
+        sas = self.client.key_verifications[transaction]
         while not sas.verified:
             await self.events.get()
         if (sas.canceled or not sas.sas_accepted
@@ -135,6 +138,7 @@ class MatrixSasDriver:
         )
         self.client.transaction_id = None
         self.events = asyncio.Queue(maxsize=32)
+        self.initiated = asyncio.Event()
         failure: BaseException | None = None
 
         def finished(task: asyncio.Task[None]) -> None:
