@@ -6,6 +6,15 @@
 
 ## Unreleased
 
+### 2026-11-15
+
+#### Added
+
+- Matrix onboarding transport permits native direct-start SAS Start messages only inside the
+  existing task-owned, exact-user/device and SAS/HTTP transaction scope. Strict payload parsing
+  rejects malformed Starts; wildcard or extra recipients, room sends, group-key traffic and
+  unsupported modern request/ready/done remain denied.
+
 ### 2026-11-14
 
 #### Added

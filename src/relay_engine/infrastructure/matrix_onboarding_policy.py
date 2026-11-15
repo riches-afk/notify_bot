@@ -23,6 +23,19 @@ class _SasContent(BaseModel):
     transaction_id: str = Field(min_length=1, repr=False)
 
 
+class _SasStart(_SasContent):
+    method: Literal["m.sas.v1"]
+    from_device: str = Field(min_length=1, repr=False)
+    key_agreement_protocols: list[Literal["curve25519-hkdf-sha256", "curve25519"]] = Field(
+        min_length=1,
+    )
+    hashes: list[Literal["sha256"]] = Field(min_length=1)
+    message_authentication_codes: list[Literal["hkdf-hmac-sha256.v2", "hkdf-hmac-sha256"]] = Field(
+        min_length=1,
+    )
+    short_authentication_string: list[Literal["emoji", "decimal"]] = Field(min_length=1)
+
+
 class _SasAccept(_SasContent):
     method: Literal["m.sas.v1"]
     key_agreement_protocol: Literal["curve25519-hkdf-sha256", "curve25519"]
@@ -53,6 +66,7 @@ class _SasEnvelope(BaseModel):
 
 
 _SAS_CONTENT: Final[dict[str, type[_SasContent]]] = {
+    "m.key.verification.start": _SasStart,
     "m.key.verification.accept": _SasAccept, "m.key.verification.key": _SasKey,
     "m.key.verification.mac": _SasMac, "m.key.verification.cancel": _SasCancel,
 }
