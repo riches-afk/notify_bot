@@ -20,7 +20,8 @@ async def complete_tofu(
     fixture: OnboardScenario, *, resume: bool = False, migrate_tofu: bool = False,
 ) -> MatrixReady:
     async with onboard_process(
-        fixture.arguments(resume=resume, migrate_tofu=migrate_tofu), fixture.environment(),
+        fixture.arguments(resume=resume, migrate_tofu=migrate_tofu, trust_mode="tofu"),
+        fixture.environment(),
     ) as child:
         if not resume:
             await fixture.login(child)
@@ -63,7 +64,9 @@ async def interrupted_resume(
         return await original(request, identity, kind)
 
     with patch.object(fixture.server, "_dispatch", dispatch):
-        async with onboard_process(fixture.arguments(), fixture.environment()) as child:
+        async with onboard_process(
+            fixture.arguments(trust_mode="tofu"), fixture.environment(),
+        ) as child:
             try:
                 await fixture.login(child)
                 async with asyncio.timeout(5):
@@ -108,7 +111,9 @@ async def legacy_conversion(fixture: OnboardScenario) -> MatrixReady:
         return await original(request, identity, kind)
 
     with patch.object(fixture.server, "_dispatch", dispatch):
-        async with onboard_process(fixture.arguments(), fixture.environment()) as child:
+        async with onboard_process(
+            fixture.arguments(trust_mode="tofu"), fixture.environment(),
+        ) as child:
             try:
                 await fixture.login(child)
                 async with asyncio.timeout(5):
@@ -126,7 +131,9 @@ async def legacy_conversion(fixture: OnboardScenario) -> MatrixReady:
     fixture.credentials.write_text(legacy.model_dump_json())
     before = fixture.credentials.read_bytes()
     count = fixture.server.request_count
-    async with onboard_process(fixture.arguments(resume=True), fixture.environment()) as child:
+    async with onboard_process(
+        fixture.arguments(resume=True, trust_mode="tofu"), fixture.environment(),
+    ) as child:
         assert await child.finish() == 1
         fixture.assert_private_output(child)
     assert fixture.credentials.read_bytes() == before

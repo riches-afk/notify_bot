@@ -12,18 +12,17 @@ from unittest.mock import patch
 
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.domain.matrix_options import MatrixOptions
+from relay_engine.infrastructure.matrix_onboarding_control import MatrixVerificationRequest
 from relay_engine.infrastructure.matrix_onboarding_sas_driver import MatrixSasDriver
 from relay_engine.infrastructure.matrix_operator_provision import provision_matrix_identity
 from relay_engine.infrastructure.matrix_operator_resources import MatrixOperatorSettings
 from relay_engine.infrastructure.matrix_sas_api import (
-    KeyVerificationCancel,
-    KeyVerificationKey,
     KeyVerificationMac,
-    KeyVerificationStart,
     ToDeviceEvent,
 )
 from relay_engine.infrastructure.matrix_sas_client import OnboardingSasClient
 from relay_engine.infrastructure.matrix_state import open_matrix_state
+from tests.application.matrix_onboarding_peer_fixture import modern_remote
 from tests.manual.matrix_onboarding_nio import matrix_peer
 from tests.manual.matrix_onboarding_server import matrix_onboarding_server
 
@@ -105,6 +104,20 @@ class MatrixOnboardingVerificationFixture(IsolatedAsyncioTestCase):
         self.peer_mac_release = asyncio.Event()
         self.peer_mac_release.set()
         self.local_mac_received = asyncio.Event()
+        self.request_received = asyncio.Event()
+        self.requests: list[MatrixVerificationRequest] = []
+        self.ready_release = asyncio.Event()
+        self.ready_release.set()
+        self.done_release = asyncio.Event()
+        self.done_release.set()
+        self.peer_verified = asyncio.Event()
+        self.peer_done_received = asyncio.Event()
+        self.ready_methods = ["m.sas.v1"]
+        self.peer_starts = False
+        self.simultaneous = False
+        self.start_duplicates = 1
+        self.peer_start_sent = asyncio.Event()
+        self.local_start_sent = asyncio.Event()
         self.confirmation_order: list[bool] = []
         native_event = MatrixSasDriver._event
         native_confirm = OnboardingSasClient.confirm_key_verification
@@ -159,42 +172,7 @@ class MatrixOnboardingVerificationFixture(IsolatedAsyncioTestCase):
                     await peer.client.cancel_key_verification(transaction)
 
     async def remote(self, peer: MatrixPeer, local_first: bool) -> None:
-        self.emoji_ready.clear()
-        self.peer_confirmed.clear()
-        self.local_mac_received.clear()
-        response = await peer.refresh()
-        if self.prompts.initiator is not None:
-            device = peer.client.device_store[self.sender.user_id][self.sender.device_id]
-            await peer.client.start_key_verification(device)
-            return
-        transaction: str | None = None
-        confirmed = False
-        while True:
-            await peer.client.send_to_device_messages()
-            for event in response.to_device_events:
-                if isinstance(event, KeyVerificationCancel):
-                    return
-                if isinstance(event, KeyVerificationStart):
-                    self.assertEqual((event.sender, event.from_device),
-                                     (self.sender.user_id, self.sender.device_id))
-                    self.assertIsNone(transaction)
-                    transaction = event.transaction_id
-                    await peer.client.accept_key_verification(transaction)
-                if isinstance(event, KeyVerificationKey):
-                    self.emoji_ready.set()
-                if not confirmed and (
-                    (isinstance(event, KeyVerificationKey) and not local_first)
-                    or (isinstance(event, KeyVerificationMac) and local_first)
-                ):
-                    self.peer_mac_pending.set()
-                    await self.peer_mac_release.wait()
-                    assert transaction is not None
-                    await peer.client.confirm_short_auth_string(transaction)
-                    confirmed = True
-                    self.peer_confirmed.set()
-            if transaction is not None and peer.client.key_verifications[transaction].verified:
-                return
-            response = await peer.full_sync()
+        await modern_remote(self, peer, local_first)
 
     async def verify(self) -> MatrixVerificationReport:
         from relay_engine.application.matrix_onboarding_verification import (
@@ -214,10 +192,10 @@ class MatrixOnboardingVerificationFixture(IsolatedAsyncioTestCase):
             cached = store.load_device_keys()[user].get(device)
             self.assertEqual(cached is not None and store.is_device_verified(cached), expected)
 
-    def start_recipients(self) -> list[tuple[str, str]]:
+    def request_recipients(self) -> list[tuple[str, str]]:
         local = self.sender.user_id, self.sender.device_id
         return [record.recipient for record in self.server.verification_records
-                if record.sender == local and record.event_type == "m.key.verification.start"]
+                if record.sender == local and record.event_type == "m.key.verification.request"]
 
     def assert_passive(self) -> None:
         self.runtime.assert_not_called()
@@ -231,6 +209,7 @@ class MatrixOnboardingVerificationFixture(IsolatedAsyncioTestCase):
         } for record in self.server.records))
         outgoing = [record for record in self.server.verification_records if record.sender == local]
         self.assertTrue(all(record.event_type in {
+            "m.key.verification.request", "m.key.verification.done", "m.key.verification.accept",
             "m.key.verification.start", "m.key.verification.key",
             "m.key.verification.mac", "m.key.verification.cancel",
         } for record in outgoing))

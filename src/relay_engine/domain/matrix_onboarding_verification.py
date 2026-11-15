@@ -6,7 +6,8 @@ from relay_engine.domain.matrix_operations import MatrixDeviceReport
 
 type MatrixSasDecision = Literal["confirm", "reject", "cancel"]
 type MatrixVerificationPhase = Literal[
-    "preparation", "start", "accept", "key", "human_confirmation", "mac",
+    "preparation", "request", "ready", "start", "accept", "key", "human_confirmation", "mac",
+    "done",
 ]
 type MatrixVerificationReason = Literal[
     "rejected", "canceled", "peer_canceled", "coverage_changed", "unsupported",
@@ -67,6 +68,6 @@ class MatrixVerificationError(Exception):
         diagnostic = (f"Verification [{self.reason}] phase={self.phase or 'unknown'} "
                       f"origin={self.origin or 'unknown'} cancel_code={self.cancel_code or 'none'}")
         if self.reason == "unsupported":
-            return (diagnostic + ": request/ready/done verification is not supported by this SDK. "
-                    "Only bot-initiated direct-start emoji SAS is supported.")
+            return (diagnostic + "\nOnly to-device m.sas.v1 with seven emoji is supported. "
+                    "QR and room verification are not supported.")
         return diagnostic

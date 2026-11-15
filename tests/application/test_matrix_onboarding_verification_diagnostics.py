@@ -4,7 +4,6 @@ from typing import Literal
 from unittest.mock import patch
 
 from relay_engine.domain.matrix_onboarding_verification import (
-    MatrixVerificationDevice,
     MatrixVerificationError,
 )
 from relay_engine.infrastructure.matrix_device_models import VerifiedMatrixDevice
@@ -106,8 +105,9 @@ class MatrixOnboardingVerificationDiagnosticTests(MatrixOnboardingVerificationFi
 
         async def expire(
             client: OnboardingSasClient, peer: VerifiedMatrixDevice,
+            *, transaction_id: str | None = None,
         ) -> ToDeviceMessage:
-            start = await initiate(client, peer)
+            start = await initiate(client, peer, transaction_id=transaction_id)
             transaction = start.content["transaction_id"]
             assert isinstance(transaction, str)
             client.key_verifications[transaction].creation_time -= timedelta(minutes=6)
@@ -162,17 +162,13 @@ class MatrixOnboardingVerificationDiagnosticTests(MatrixOnboardingVerificationFi
         """Given native Start; When state disappears without Cancel; Then blame no peer."""
         handle = MatrixVerificationClient._handle_sync
 
-        async def prepare(device: MatrixVerificationDevice) -> None:
-            self.prompts.prepared.append(device)
-
         async def discard(client: MatrixVerificationClient, response: SyncResponse) -> None:
             await handle(client, response)
             transaction = client.transaction_id
-            if transaction is not None:
+            if transaction is not None and client.flow is not None and client.flow.selected:
                 client.key_verifications.pop(transaction, None)
 
         with (
-            patch.object(self.prompts, "prepare_device", prepare),
             patch.object(MatrixVerificationClient, "_handle_sync", discard),
             self.assertRaises(MatrixVerificationError) as raised,
         ):
@@ -184,3 +180,33 @@ class MatrixOnboardingVerificationDiagnosticTests(MatrixOnboardingVerificationFi
         self.assertIsNone(raised.exception.cancel_code)
         self.assert_trusted(*next(iter(self.peers)), expected=False)
         self.assert_passive()
+
+    async def test_drains_timeout_cancel_when_a_native_key_is_already_queued(self) -> None:
+        """Given queued native Key; When expiry queues Cancel; Then drain Cancel before failure."""
+        handle = MatrixVerificationClient._handle_sync
+        expired = False
+
+        async def expire(client: MatrixVerificationClient, response: SyncResponse) -> None:
+            nonlocal expired
+            await handle(client, response)
+            olm, transaction = client.olm, client.transaction_id
+            if (not expired and olm is not None and transaction is not None
+                    and any(message.type == "m.key.verification.key"
+                            for message in olm.outgoing_to_device_messages)):
+                expired = True
+                client.key_verifications[transaction].creation_time -= timedelta(minutes=6)
+                await handle(client, SyncResponse.from_dict({
+                    "next_batch": "expiry-after-queued-key", "rooms": {},
+                }))
+
+        with (
+            patch.object(MatrixVerificationClient, "_handle_sync", expire),
+            self.assertRaises(MatrixVerificationError) as raised,
+        ):
+            await self.verify()
+
+        self.assertTrue(expired)
+        self.assertEqual((raised.exception.reason, raised.exception.origin), ("timeout", "local"))
+        self.assertEqual(self.server.verification_records[-1].event_type,
+                         "m.key.verification.cancel")
+        self.assert_trusted(*next(iter(self.peers)), expected=False)

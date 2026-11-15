@@ -57,7 +57,7 @@ class MatrixOnboardCliFailureTests(IsolatedAsyncioTestCase):
                         self.assertIn("peer_canceled]", diagnostic)
                         self.assertIn("phase=human_confirmation", diagnostic)
                         self.assertIn("origin=peer", diagnostic)
-                        self.assertIn(f"cancel_code={expected}", diagnostic)
+                        self.assertIn(f"cancel_code={expected}", diagnostic.split())
                         for private in ("PRIVATE_CANCEL_CODE", "PRIVATE_CANCEL_REASON", transaction,
                                         retained.user_id, retained.device_id):
                             self.assertNotIn(private, diagnostic)

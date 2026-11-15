@@ -17,8 +17,8 @@ class MatrixOnboardingConsole(MatrixOnboardingTerminal):
     async def prepare_device(self, device: MatrixVerificationDevice) -> None:
         self._write(
             f"Peer: {ascii(device.user_id)} device {ascii(device.device_id)}\n"
-            "Accept the dedicated sender's direct-start emoji SAS on that exact device.\n"
-            "This SDK does not support request/ready/done verification.\n",
+            "Accept the dedicated sender's verification request on that exact device.\n"
+            "Only to-device seven-emoji SAS is supported; QR is not supported.\n",
         )
 
     async def compare_emoji(self, challenge: MatrixEmojiChallenge) -> MatrixSasDecision | None:
@@ -29,7 +29,7 @@ class MatrixOnboardingConsole(MatrixOnboardingTerminal):
         )
         answer = await self.read_line("All seven match? [y/yes, n/no, cancel]: ")
         if answer.strip().casefold() in {"y", "yes"}:
-            self._write("Confirmed locally; waiting for peer MAC and fresh device coverage.\n")
+            self._write("Confirmed locally; waiting for peer MAC, Done and fresh coverage.\n")
             return "confirm"
         if answer.strip().casefold() in {"n", "no"}:
             return "reject"

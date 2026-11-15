@@ -22,6 +22,18 @@
   legacy manual stores. Explicit migration is atomic, preserves the existing identity and
   device trust, and is never performed by ordinary state openers; partial or unknown schemas
   remain rejected without repair or key regeneration.
+- Matrix onboarding now performs the modern exact-device to-device Request/Ready/native
+  seven-emoji SAS/Done handshake, with a fresh flow ID, timestamped Request, separate scoped
+  HTTP transaction IDs and bounded Ready/Done waits. Native SAS can take either role;
+  simultaneous Starts use case-sensitive user/device ordering and only a pristine captured
+  initiator can retire into a freshly proved responder. No legacy or QR fallback is added.
+  Trust still requires explicit emoji affirmation, native commitment/MAC success and fresh
+  signed device coverage. Missing Done does not revoke legitimately persisted dual pins;
+  same-identity resume rechecks them. Room/key-sharing, exact-peer and physical-drain
+  boundaries are unchanged. Real-native loopback TLS/PTY regressions cover the flow;
+  live Element X/account/provider interoperability remains unverified.
+  Protocol helpers defer typing-only annotation references, and malformed Done diagnostics
+  retain the completion phase without revoking already proven native trust.
 - Canonical strict, frozen to-device Request/Ready/Done content models provide the Matrix
   onboarding wire-permission foundation. These three event types reuse the existing task-owned,
   exact-peer/device and separate verification/HTTP transaction checks; malformed/extra fields,

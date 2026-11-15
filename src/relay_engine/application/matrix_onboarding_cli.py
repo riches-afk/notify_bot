@@ -109,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
               "preserve the retained session and crypto store.", file=sys.stderr)
         return 1
     except MatrixVerificationError as error:
-        print(f"{error}. No ready result. Preserve credentials/store and use --resume.",
+        print(f"{error}\nNo ready result. Preserve credentials/store and use --resume.",
               file=sys.stderr)
         return 1
     except MatrixSessionError as error:

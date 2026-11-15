@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
 
+from relay_engine.infrastructure.matrix_sas_api import Sas, ToDeviceEvent, ToDeviceMessage
 from tests.manual.matrix_nio import AsyncClient as BaseClient
 from tests.manual.matrix_nio import AsyncClientConfig as BaseConfig
 from tests.manual.matrix_nio import ErrorResponse
@@ -38,18 +39,6 @@ if TYPE_CHECKING:
         type: str
         source: dict[str, JsonValue]
 
-    class ToDeviceMessage:
-        type: str
-
-        def __init__(
-            self, type: str, recipient: str, recipient_device: str, content: dict[str, JsonValue],
-        ) -> None: ...
-
-    class Sas:
-        verified: bool
-
-        def get_emoji(self) -> list[tuple[str, str]]: ...
-
     class ToDeviceResponse: ...
 
     class AsyncClientConfig(BaseConfig):
@@ -60,7 +49,11 @@ if TYPE_CHECKING:
 
     class AsyncClient(BaseClient):
         homeserver: str
+        user_id: str
+        device_id: str
         key_verifications: dict[str, Sas]
+
+        def _handle_decrypt_to_device(self, event: ToDeviceEvent) -> ToDeviceEvent | None: ...
 
         @property
         def users_for_key_query(self) -> set[str]: ...
@@ -100,7 +93,6 @@ else:
         KeyVerificationStart,
         LoginInfoResponse,
         LoginResponse,
-        ToDeviceMessage,
         ToDeviceResponse,
         UnknownToDeviceEvent,
     )

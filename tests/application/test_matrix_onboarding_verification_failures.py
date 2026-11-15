@@ -129,8 +129,8 @@ class MatrixOnboardingVerificationFailureTests(MatrixOnboardingVerificationFixtu
         self.assert_trusted(device.user_id, device.device_id)
         self.assert_passive()
 
-    async def test_fails_actionably_when_peer_sends_modern_request_ready_or_done(self) -> None:
-        """Given unsupported native unknown events; When received; Then fail instead of hanging."""
+    async def test_discards_stale_controls_when_no_peer_flow_is_selected(self) -> None:
+        """Given stale controls; When fresh coverage selects a peer; Then only its new flow runs."""
         for suffix in ("request", "ready", "done"):
             with self.subTest(event=suffix):
                 user_id, device_id = next(iter(self.peers))
@@ -140,11 +140,8 @@ class MatrixOnboardingVerificationFailureTests(MatrixOnboardingVerificationFixtu
                     {"transaction_id": "unsupported", "from_device": device_id},
                 ))
 
-                with self.assertRaises(MatrixVerificationError) as raised:
-                    await self.verify()
+                report = await self.verify()
 
-                self.assertEqual(raised.exception.reason, "unsupported")
-                self.assertEqual(raised.exception.phase, "preparation")
-                self.assertEqual(raised.exception.origin, "peer")
-                self.assertIsNone(raised.exception.cancel_code)
-                self.assert_trusted(user_id, device_id, False)
+                self.assertTrue(report.devices[0].authorized)
+                self.assert_trusted(user_id, device_id)
+                self.assertEqual(len(self.prompts.challenges), 1)

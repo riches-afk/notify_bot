@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 from relay_engine.domain.matrix_errors import MatrixSessionError
 from relay_engine.domain.matrix_onboarding_verification import (
-    MatrixVerificationDevice,
     MatrixVerificationError,
 )
 from relay_engine.infrastructure.matrix_device_models import VerifiedMatrixDevice
@@ -56,12 +55,12 @@ class MatrixOnboardingVerificationLifecycleTests(MatrixOnboardingVerificationFix
         self.prompts.release.set()
         self.prompts.after_compare = None
         self.prompts.prepared.clear()
-        before_starts = len(self.start_recipients())
+        before_requests = len(self.request_recipients())
         report = await self.verify()
         self.assertEqual(len(report.devices), 2)
         self.assertEqual([device.device_id for device in self.prompts.prepared], ["SECOND"])
         self.assertTrue(all(device.authorized for device in report.devices))
-        self.assertEqual(self.start_recipients()[before_starts:],
+        self.assertEqual(self.request_recipients()[before_requests:],
                          [(self.server.account("receiver").user_id, "SECOND")])
         self.assert_passive()
 
@@ -69,16 +68,13 @@ class MatrixOnboardingVerificationLifecycleTests(MatrixOnboardingVerificationFix
         """Given a silent peer; When native SAS age or inactivity expires; Then no trust commits."""
         initiate = OnboardingSasClient.initiate_sas
 
-        async def prepare(device: MatrixVerificationDevice) -> None:
-            self.prompts.prepared.append(device)
-
         for inactivity in (False, True):
             with self.subTest(inactivity=inactivity):
                 async def expire(
                     client: OnboardingSasClient, peer: VerifiedMatrixDevice,
-                    *, inactivity: bool = inactivity,
+                    *, transaction_id: str | None = None, inactivity: bool = inactivity,
                 ) -> ToDeviceMessage:
-                    start = await initiate(client, peer)
+                    start = await initiate(client, peer, transaction_id=transaction_id)
                     transaction = start.content["transaction_id"]
                     assert isinstance(transaction, str)
                     sas = client.key_verifications[transaction]
@@ -88,9 +84,8 @@ class MatrixOnboardingVerificationLifecycleTests(MatrixOnboardingVerificationFix
                         sas.creation_time -= timedelta(minutes=6)
                     return start
 
-                before_starts = len(self.start_recipients())
+                before_requests = len(self.request_recipients())
                 with (
-                    patch.object(self.prompts, "prepare_device", prepare),
                     patch.object(OnboardingSasClient, "initiate_sas", expire),
                     self.assertRaises(MatrixVerificationError) as raised,
                 ):
@@ -100,7 +95,7 @@ class MatrixOnboardingVerificationLifecycleTests(MatrixOnboardingVerificationFix
                 self.assertEqual(raised.exception.phase, "accept")
                 self.assertEqual(raised.exception.origin, "local")
                 self.assertEqual(raised.exception.cancel_code, "m.timeout")
-                self.assertEqual(self.start_recipients()[before_starts:], list(self.peers))
+                self.assertEqual(self.request_recipients()[before_requests:], list(self.peers))
                 self.assertEqual(self.server.verification_records[-1].event_type,
                                  "m.key.verification.cancel")
                 self.assertEqual(self.prompts.challenges, [])
