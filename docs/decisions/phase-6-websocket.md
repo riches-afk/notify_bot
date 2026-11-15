@@ -110,6 +110,10 @@ Source 与 Supervisor 分开持有职责，避免 SDK 隐式重连绕过持久�
   is durable progress too. Batch/checkpoint persistence is atomic; no fabricated external
   ID or receipt-time cursor is substituted for an upstream replay protocol.
 
+Generic `ws_json` doesn't use Source-level `interval_seconds` or `timeout_seconds` to pace
+or time-limit streaming. Its `options.connect_timeout_seconds`, `options.heartbeat_seconds`
+and `options.reconnect_max_seconds` control establishment, Ping/Pong and reconnect backoff.
+
 `ExternalIdDedup` 保留 NFC/trim、大小写和 `source_id` 命名空间；重复上游事件不等于恢复了
 断线区间。`ContentWindowDedup` 仍是弱去重，同桶可能合并真实相同事件，跨桶重放可能重复。
 取消已排队的 `COMMIT` 也可能已经成功；恢复须读取 durable checkpoint 并遵守显式 replay
@@ -138,7 +142,7 @@ redirect tests，不能只依赖版本范围推定同样的安全边界。
 | `max_decoded_response_bytes` | `33_554_432`; caller-reducible HTTP decoded-body cap |
 | Serialized event / batch caps | `262_144` bytes per event / `100` events |
 | Backlog soft / hard | `10_000` / `50_000`, hard at least soft |
-| Reconnect | One-second base; final jittered delay capped by configured `1..60` seconds |
+| Reconnect | One-second base; positive integer `reconnect_max_seconds`, default `60`; final jittered delay bounded by that cap |
 
 Storage applies `min(settings.max_event_bytes, parsed.config.engine.max_event_bytes)` and
 `min(settings.max_batch_events, parsed.config.engine.max_batch_events)` to every Source,
@@ -158,7 +162,9 @@ Sources 和 fan-out 仍可能越过阈值。
 Expected `SourceError` retries indefinitely; normal stream end also reconnects.
 The backoff base starts at 1 second, doubles with saturation, and uses
 `delay = min(configured_cap, base * jitter())`, with default jitter in `[0.8, 1.2]`.
-The final delay never exceeds the configured cap or 60 seconds. Reset after every successful
+`reconnect_max_seconds` accepts positive integers without an artificial 60-second ceiling;
+the default remains `60`. The backoff algorithm is unchanged: the final jittered delay
+never exceeds the user's configured cap. Reset after every successful
 durable commit, including all-duplicate progress, not merely after a successful handshake.
 `StorageError` and unexpected trusted-plugin/reporter defects propagate as fatal errors.
 A frame-rejection callback's own `SourceError` is promoted narrowly to a safe
