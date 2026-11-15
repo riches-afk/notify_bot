@@ -55,18 +55,19 @@ class StreamingValueTests(TestCase):
             self.assertIs(binding.policy, stream_policy)
             self.assertEqual((binding.source_id, binding.config_hash), ("feed", "a" * 64))
 
-    def test_accepts_reconnect_cap_when_at_supported_endpoints(self) -> None:
-        """Given endpoint reconnect caps; When composing; Then preserve both endpoints."""
-        for cap in (1, 60):
-            policy = StreamPolicy(reconnect_max_seconds=cap)
+    def test_accepts_reconnect_cap_when_a_positive_integer_is_selected(self) -> None:
+        """Given positive reconnect caps; When composing; Then preserve the selected cap."""
+        for cap in (1, 60, 61, 120, 180):
+            with self.subTest(cap=cap):
+                policy = StreamPolicy(reconnect_max_seconds=cap)
 
-            self.assertEqual(policy.reconnect_max_seconds, cap)
+                self.assertEqual(policy.reconnect_max_seconds, cap)
 
-    def test_rejects_reconnect_cap_when_outside_supported_integer_bounds(self) -> None:
+    def test_rejects_reconnect_cap_when_not_a_positive_integer(self) -> None:
         """Given invalid reconnect caps; When composing; Then reject before any streaming."""
         policy = StreamPolicy()
 
-        for cap in (0, -1, True, 1.5, 61):
+        for cap in (0, -1, True, False, 1.0, 1.5, "60", None):
             with self.subTest(cap=cap):
                 self.assertRaises(ValueConstraintError, replace, policy, reconnect_max_seconds=cap)
 

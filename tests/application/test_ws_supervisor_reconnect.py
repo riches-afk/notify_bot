@@ -51,6 +51,26 @@ class WsSupervisorReconnectTests(WsSupervisorFixture):
         self.assertEqual(self.wait.delays[-4:], [60] * 4)
         self.assertLessEqual(max(self.wait.delays), 60)
 
+    async def test_honors_selected_cap_when_reconnect_delay_exceeds_sixty_seconds(self) -> None:
+        """Given a 180-second cap and positive jitter; When retrying; Then use the selected cap."""
+        self.source = StreamSource(*(StreamIterator(StopAsyncIteration()) for _ in range(12)))
+        binding = replace(self.binding, policy=StreamPolicy(reconnect_max_seconds=180))
+        supervisor = self.supervisor(binding=binding, jitter=lambda: 1.2)
+
+        def advance() -> bool:
+            if len(self.wait.delays) == 12:
+                supervisor.stop()
+            return True
+
+        self.wait.on_wait = advance
+
+        await asyncio.wait_for(supervisor.run(), 5)
+
+        expected = [1.2, 2.4, 4.8, 9.6, 19.2, 38.4, 76.8, 153.6] + [180] * 4
+        self.assertEqual(self.wait.delays, expected)
+        self.assertEqual([report.delay_seconds for report in self.reports.items
+                          if report.code == "reconnect_scheduled"], expected)
+
     async def test_resets_backoff_when_duplicate_batch_commits_successfully(self) -> None:
         """Given failures and a duplicate; When ingestion succeeds; Then reset delay."""
         await self.inbox.commit_batch(self.commit(batch()))

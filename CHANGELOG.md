@@ -59,6 +59,10 @@
   revision IDs, checkpoints and snapshots remain unchanged. Opt-in content-window dedup
   retains its weak receipt-time-bucket semantics, including possible same-bucket A-B-A
   suppression with checkpoint advancement; existing stored dedup keys are not rewritten.
+- WebSocket reconnect caps accept positive integers above 60 seconds across configuration,
+  execution settings and stream policy. The default remains 60 seconds and the existing
+  supervisor still bounds final jittered delay by the selected cap. Configuration guides
+  distinguish tunable choices from validity, unsupported-capability and safety checks.
 - Schema-v2 Matrix credentials retain a private, connection/store/room-scoped required
   baseline binding through the default Runtime and session factory. Missing or malformed
   trust cannot fall back to manual pins: attempts fail permanently into DLQ before sharing,

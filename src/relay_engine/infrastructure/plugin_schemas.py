@@ -79,7 +79,7 @@ class WebSocketOptions(StrictModel):
     content_kind: Kind
     connect_timeout_seconds: int = Field(default=10, gt=0)
     heartbeat_seconds: int = Field(default=25, gt=0)
-    reconnect_max_seconds: int = Field(default=60, gt=0, le=60)
+    reconnect_max_seconds: int = Field(default=60, gt=0)
     resume_supported: Literal[False] = False
 
     @field_validator("url")

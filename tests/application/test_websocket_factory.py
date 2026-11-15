@@ -9,16 +9,60 @@ from relay_engine.application.websocket_factory import WsJsonFactory
 from relay_engine.contracts.plugins import PluginFactory, SourcePluginCapabilities
 from relay_engine.contracts.source import StreamingSource
 from relay_engine.contracts.streaming import StreamingPolicyProvider
+from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.models import JsonContent, TextContent
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.streaming import FrameRejectionReason, StreamPolicy
 from relay_engine.domain.websocket_execution import WebSocketExecutionSettings
+from relay_engine.infrastructure.config import parse_configuration
 from relay_engine.infrastructure.plugin_schemas import WebSocketOptions
+from relay_engine.infrastructure.registry import builtin_registry
 from tests.application.source_runtime_fixture import RecordingSecrets
 from tests.sources.ws_fixture import wss_server
+from tests.unit.config_fixture import ENVIRONMENT, MINIMAL
 
 
 class WebsocketFactoryTests(IsolatedAsyncioTestCase):
+    async def test_preserves_reconnect_cap_when_parsed_options_are_bound_by_factory(self) -> None:
+        """Given YAML caps or omission; When binding settings and source; Then retain the cap."""
+        text = MINIMAL.replace("plugin: http_json_poll", "plugin: ws_json").replace(
+            "https://", "wss://",
+        )
+        factory = WsJsonFactory(RecordingSecrets(), lambda reason: None)
+
+        for cap in (None, 1, 17, 60, 61, 120, 180):
+            with self.subTest(cap=cap):
+                configured = text if cap is None else text.replace(
+                    "content_kind: json",
+                    f"content_kind: json\n      reconnect_max_seconds: {cap}", 1,
+                )
+                parsed = parse_configuration(configured, builtin_registry(), ENVIRONMENT)
+                options = WebSocketOptions.model_validate(parsed.config.sources[0].options)
+                settings = factory.execution_settings(options)
+                source = factory.create(options)
+                try:
+                    expected = 60 if cap is None else cap
+                    self.assertEqual(settings.reconnect_max_seconds, expected)
+                    assert isinstance(source, StreamingPolicyProvider)
+                    self.assertEqual(source.streaming_policy.reconnect_max_seconds, expected)
+                finally:
+                    await source.aclose()
+
+    async def test_rejects_reconnect_cap_when_yaml_value_is_nonpositive_or_noninteger(self) -> None:
+        """Given invalid YAML caps; When parsing; Then reject the reconnect option."""
+        text = MINIMAL.replace("plugin: http_json_poll", "plugin: ws_json").replace(
+            "https://", "wss://",
+        )
+
+        for cap in ("0", "-1", "1.5", "invalid"):
+            configured = text.replace(
+                "content_kind: json", f"content_kind: json\n      reconnect_max_seconds: {cap}", 1,
+            )
+            with self.subTest(cap=cap), self.assertRaises(ConfigurationError) as failure:
+                parse_configuration(configured, builtin_registry(), ENVIRONMENT)
+
+            self.assertEqual(failure.exception.path, "sources.0.options.reconnect_max_seconds")
+
     async def test_keeps_construction_cold_when_executable_factory_is_used(self) -> None:
         """Given schema options; When constructing; Then stay cold and preserve wire bytes."""
         options = WebSocketOptions(

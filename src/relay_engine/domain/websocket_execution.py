@@ -42,6 +42,6 @@ class WebSocketExecutionSettings:
         ):
             if type(value) is not int or not 0 < value <= maximum:
                 raise ValueConstraintError(f"{name} must be a positive supported integer limit")
-        if type(self.reconnect_max_seconds) is not int or not 1 <= self.reconnect_max_seconds <= 60:
-            raise ValueConstraintError("reconnect_max_seconds must be an integer from 1 to 60")
+        if type(self.reconnect_max_seconds) is not int or self.reconnect_max_seconds <= 0:
+            raise ValueConstraintError("reconnect_max_seconds must be a positive integer")
         object.__setattr__(self, "subscription_json", deepcopy(self.subscription_json))

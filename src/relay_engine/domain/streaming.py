@@ -11,8 +11,8 @@ class StreamPolicy:
     reconnect_max_seconds: int = 60
 
     def __post_init__(self) -> None:
-        if type(self.reconnect_max_seconds) is not int or not 1 <= self.reconnect_max_seconds <= 60:
-            raise ValueConstraintError("reconnect_max_seconds must be an integer from 1 to 60")
+        if type(self.reconnect_max_seconds) is not int or self.reconnect_max_seconds <= 0:
+            raise ValueConstraintError("reconnect_max_seconds must be a positive integer")
 
 
 @dataclass(frozen=True, slots=True)

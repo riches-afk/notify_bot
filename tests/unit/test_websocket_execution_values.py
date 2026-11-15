@@ -63,11 +63,21 @@ class WebSocketExecutionValueTests(TestCase):
                 with self.subTest(field=field, limit=limit):
                     self.assertRaises(ValueConstraintError, replace, settings, **{field: limit})
 
-    def test_rejects_reconnect_cap_when_outside_supported_integer_bounds(self) -> None:
-        """Given invalid reconnect caps; When composing settings; Then reject unbounded retries."""
+    def test_accepts_reconnect_cap_when_a_positive_integer_is_selected(self) -> None:
+        """Given positive caps; When composing settings; Then preserve the selected cap."""
         settings = WebSocketExecutionSettings("wss://example.test", "body", "text")
 
-        for cap in (0, -1, True, 1.5, 61):
+        for cap in (1, 60, 61, 120, 180):
+            with self.subTest(cap=cap):
+                selected = replace(settings, reconnect_max_seconds=cap)
+
+                self.assertEqual(selected.reconnect_max_seconds, cap)
+
+    def test_rejects_reconnect_cap_when_not_a_positive_integer(self) -> None:
+        """Given invalid reconnect caps; When composing settings; Then reject each cap."""
+        settings = WebSocketExecutionSettings("wss://example.test", "body", "text")
+
+        for cap in (0, -1, True, False, 1.0, 1.5, "60", None):
             with self.subTest(cap=cap):
                 self.assertRaises(ValueConstraintError, replace, settings,
                                   reconnect_max_seconds=cap)
