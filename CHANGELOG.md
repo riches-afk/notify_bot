@@ -10,6 +10,10 @@
 
 #### Added
 
+- Matrix crypto-state validation recognizes an exact additive room-TOFU schema alongside
+  legacy manual stores. Explicit migration is atomic, preserves the existing identity and
+  device trust, and is never performed by ordinary state openers; partial or unknown schemas
+  remain rejected without repair or key regeneration.
 - Matrix onboarding transport permits native direct-start SAS Start messages only inside the
   existing task-owned, exact-user/device and SAS/HTTP transaction scope. Strict payload parsing
   rejects malformed Starts; wildcard or extra recipients, room sends, group-key traffic and

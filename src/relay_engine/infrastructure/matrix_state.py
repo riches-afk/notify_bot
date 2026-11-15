@@ -1,5 +1,3 @@
-import hashlib
-import json
 import sqlite3
 from contextlib import AbstractContextManager, closing
 from pathlib import Path
@@ -8,6 +6,7 @@ from types import TracebackType
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.domain.matrix_errors import MatrixSessionError
 from relay_engine.infrastructure.matrix_logging import matrix_logging_scope
+from relay_engine.infrastructure.matrix_room_schema import matrix_schema_version
 from relay_engine.infrastructure.matrix_state_files import (
     DATABASE_NAME,
     MatrixStateFiles,
@@ -15,7 +14,6 @@ from relay_engine.infrastructure.matrix_state_files import (
 )
 from relay_engine.infrastructure.matrix_store import (
     ADAPTER_SCHEMA,
-    SDK_SCHEMA_DIGEST,
     GuardedMatrixStore,
     LocalIdentity,
     StoreBinding,
@@ -48,15 +46,7 @@ def inspect_local_identity(connection: MatrixConnection, files: MatrixStateFiles
                 raise MatrixSessionError("permanent")
             if database.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise MatrixSessionError("permanent")
-            rows = database.execute(
-                "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name",
-            ).fetchall()
-            sdk_rows = [tuple(row) for row in rows if not row[1].startswith("relay_matrix_")]
-            encoded = json.dumps(sdk_rows, separators=(",", ":")).encode()
-            digest = hashlib.sha256(encoded).hexdigest()
-            adapter_sql = {row[2] for row in rows if row[1].startswith("relay_matrix_")}
-            if digest != SDK_SCHEMA_DIGEST or adapter_sql != set(ADAPTER_SCHEMA):
-                raise MatrixSessionError("permanent")
+            matrix_schema_version(database)
             versions = [tuple(row) for row in database.execute(
                 "SELECT id,version FROM storeversion",
             )]
