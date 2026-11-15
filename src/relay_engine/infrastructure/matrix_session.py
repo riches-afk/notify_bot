@@ -29,11 +29,13 @@ class NioMatrixSession:
         self, options: MatrixOptions, connection: MatrixConnection, *,
         ssl_context: ssl.SSLContext | None = None,
         proxy: Socks5Proxy | None = None,
+        required_room: str | None = None,
     ) -> None:
         self._options = options
         self._connection = connection
         self._ssl_context = ssl_context
         self._proxy = proxy
+        self._required_room = required_room
         self._active: asyncio.Task[MatrixReceipt] | None = None
         self._closed = False
         self._closing: asyncio.Task[None] | None = None
@@ -92,7 +94,10 @@ class NioMatrixSession:
                 try:
                     async with deadline:
                         with policy.attempt():
-                            prepared = await prepare_matrix_room(client, state, self._connection)
+                            prepared = await prepare_matrix_room(
+                                client, state, self._connection,
+                                required=message.room_id == self._required_room,
+                            )
                             await share_matrix_room(client, prepared)
                             return await send_matrix_message(client, message, progress)
                 except TimeoutError:

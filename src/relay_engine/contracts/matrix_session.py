@@ -7,9 +7,12 @@ from relay_engine.domain.matrix_options import MatrixOptions
 class MatrixSession(Protocol):
     """Own one immutable connection and its existing crypto store for encrypted-only sends.
 
-    send_encrypted must fail closed unless room encryption and explicit manual
-    dual-fingerprint device trust are verified. No plaintext fallback, auto-trust,
-    store creation or internal retries. SAS is not required. Expected SDK failures
+    send_encrypted must fail closed unless room encryption and stored device trust
+    are verified. Trust comes from explicit manual dual-fingerprint verification or
+    initialization-only room TOFU. Existing TOFU rosters and device keys must match;
+    a required baseline must exist. Runtime must never initialize or expand trust.
+    No plaintext fallback, auto-trust, store creation or internal retries. SAS is
+    not required. Expected SDK failures
     become domain.matrix_errors.MatrixSessionError; bugs and cancellation propagate.
     Each await must physically drain owned SDK work before returning or raising.
     aclose must drain and release all session resources, including after failed sends.

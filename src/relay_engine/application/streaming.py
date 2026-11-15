@@ -23,6 +23,7 @@ from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.streaming import StreamReporter
 from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
 from relay_engine.domain.errors import ConfigurationError
+from relay_engine.domain.matrix_trust import RequiredMatrixRoom
 from relay_engine.domain.routing_retry import RoutingRetryPolicy
 from relay_engine.infrastructure.config import ParsedConfiguration, _snapshot, _validate_references
 from relay_engine.infrastructure.polling_scheduler import ApsPollingScheduler
@@ -40,6 +41,7 @@ async def open_streaming(
     clock: Callable[[], int] = now_ms, jitter: Callable[[], float] = _jitter,
     outcomes: OutcomeObserver | None = None,
     diagnostics: DiagnosticObserver | None = None,
+    required_matrix_room: RequiredMatrixRoom | None = None,
 ) -> AsyncIterator[PollingSession]:
     """Compose streaming; diagnostics is the optional built-in binding seam for worker observers."""
     config = parsed.config
@@ -55,9 +57,12 @@ async def open_streaming(
             max_decoded_response_bytes=max_decoded_response_bytes,
             max_message_bytes=max_message_bytes,
         ))
-        runtime = await resources.enter_async_context(open_client_runtime(
-            config, secrets=secrets, registry=registry,
-        ))
+        client_context = (open_client_runtime(config, secrets=secrets, registry=registry)
+                          if required_matrix_room is None else open_client_runtime(
+                              config, secrets=secrets, registry=registry,
+                              required_matrix_room=required_matrix_room,
+                          ))
+        runtime = await resources.enter_async_context(client_context)
         compiler = RoutingCompiler(runtime.registry)
         compiler.compile(parsed.snapshot)
         for target in config.targets:

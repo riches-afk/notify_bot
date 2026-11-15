@@ -12,6 +12,7 @@ from relay_engine.contracts.client import Client
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.domain.delivery import DispatchSettings, TargetDispatchLimit
 from relay_engine.domain.errors import SendError, ValueConstraintError
+from relay_engine.domain.matrix_trust import RequiredMatrixRoom
 from relay_engine.infrastructure.client_instantiation import instantiate_client
 from relay_engine.infrastructure.config_schema import ClientConfig, RelayConfig
 from relay_engine.infrastructure.delivery_config import validate_delivery_limits
@@ -34,6 +35,7 @@ class ClientRuntime:
 async def open_client_runtime(
     config: RelayConfig, *, secrets: SecretProvider, registry: Registry | None = None,
     client_ids: tuple[str, ...] | None = None, settings: DispatchSettings | None = None,
+    required_matrix_room: RequiredMatrixRoom | None = None,
 ) -> AsyncIterator[ClientRuntime]:
     """Own selected Clients after network preflight, without sending or destination preflight.
 
@@ -52,7 +54,11 @@ async def open_client_runtime(
         if registry is None:
             from relay_engine.application.client_registry import client_registry
 
-            registry = client_registry(secrets=secrets, runner=runner, proxy=proxy)
+            registry = (client_registry(secrets=secrets, runner=runner, proxy=proxy)
+                        if required_matrix_room is None else client_registry(
+                            secrets=secrets, runner=runner, proxy=proxy,
+                            required_matrix_room=required_matrix_room,
+                        ))
         clients: dict[str, Client] = {}
         for configured in selected:
             client = instantiate_client(registry, configured.plugin, deepcopy(configured.options))

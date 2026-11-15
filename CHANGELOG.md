@@ -50,6 +50,12 @@
 
 #### Fixed
 
+- Schema-v2 Matrix credentials retain a private, connection/store/room-scoped required
+  baseline binding through the default Runtime and session factory. Missing or malformed
+  trust cannot fall back to manual pins: attempts fail permanently into DLQ before sharing,
+  while Runtime continues. Configurations, environment names, snapshots and injected-factory
+  keywords are unchanged; legacy/manual rooms retain their policy. Complete empty device maps
+  are accepted only for frozen TOFU rosters, without relaxing failed or incomplete queries.
 - Matrix sends compare fresh signed room membership, recipient identities and both keys
   against any frozen TOFU baseline before applying the device-query response or sharing
   group keys. Already-pinned additions, observed removals and manually re-pinned replacement

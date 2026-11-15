@@ -18,6 +18,7 @@ from relay_engine.application.runtime_support import (
 from relay_engine.application.runtime_support import SessionFactory as SessionFactory
 from relay_engine.application.runtime_tasks import RuntimeTasks
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
+from relay_engine.domain.matrix_trust import RequiredMatrixRoom
 
 if TYPE_CHECKING:
     from relay_engine.application.runtime_services import RuntimeServices
@@ -77,14 +78,17 @@ class Runtime:
         if self._stop_requested:
             return
         environment: Mapping[str, str] = os.environ
+        required_room: RequiredMatrixRoom | None = None
         if self._matrix_credentials is None:
             parsed = check_configuration(self._config_path)
         else:
-            from relay_engine.application.matrix_credentials import matrix_credentials_environment
+            from relay_engine.application.matrix_credentials import matrix_credentials_context
 
-            environment = matrix_credentials_environment(
+            context = matrix_credentials_context(
                 self._config_path, self._matrix_credentials,
             )
+            environment = context.environment
+            required_room = context.required_room
             parsed = check_configuration(self._config_path, environment=environment)
         if self._stop_requested:
             return
@@ -115,8 +119,12 @@ class Runtime:
                     parsed, settings, publisher=publisher, tasks=self._tasks,
                     stopped=self._stopped, timing=self._settings,
                 )
-                factory = (self._factory if self._supplied_factory
-                           else bind_streaming_session(self._services.diagnostics))
+                factory = self._factory
+                if not self._supplied_factory:
+                    factory = (bind_streaming_session(self._services.diagnostics)
+                               if required_room is None else bind_streaming_session(
+                                   self._services.diagnostics, required_matrix_room=required_room,
+                               ))
                 await self._services.run(factory, secrets)
             completed = True
         finally:

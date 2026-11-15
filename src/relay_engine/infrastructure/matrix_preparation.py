@@ -17,7 +17,11 @@ from relay_engine.infrastructure.matrix_query import (
     require_own_identity,
     require_response,
 )
-from relay_engine.infrastructure.matrix_room_tofu import RoomTofuBaseline, require_room_tofu
+from relay_engine.infrastructure.matrix_room_tofu import (
+    RoomTofuBaseline,
+    read_room_tofu,
+    require_room_tofu,
+)
 from relay_engine.infrastructure.matrix_state import MatrixState
 from relay_engine.infrastructure.matrix_transport import GuardedMatrixClient
 
@@ -31,7 +35,13 @@ class PreparedMatrixRoom:
 
 async def prepare_matrix_room(
     client: GuardedMatrixClient, state: MatrixState, connection: MatrixConnection,
+    *, required: bool = False,
 ) -> PreparedMatrixRoom:
+    room_id = client.policy.room_id
+    store = state.attach_store()
+    baseline = read_room_tofu(store, room_id)
+    if required and baseline is None:
+        raise MatrixSessionError("permanent")
     await authenticate_connection(client, connection)
     olm = client.olm
     assert olm is not None
@@ -41,7 +51,6 @@ async def prepare_matrix_room(
     synced = require_response(await client.sync(timeout=0, full_state=True), SyncResponse)
     if client.should_upload_keys:
         require_response(await client.keys_upload(), KeysUploadResponse)
-    room_id = client.policy.room_id
     encryption = require_response(
         await client.room_get_state_event(room_id, "m.room.encryption"),
         RoomGetStateEventResponse,
@@ -56,7 +65,10 @@ async def prepare_matrix_room(
     users = tuple(sorted(member.user_id for member in joined.members))
     if connection.user_id not in users or set(users) != synced_users:
         raise MatrixSessionError("permanent")
-    observed = await observe_devices(client, users, synced.next_batch)
+    observed = (await observe_devices(client, users, synced.next_batch)
+                if baseline is None else await observe_devices(
+                    client, users, synced.next_batch, allow_empty_users=True,
+                ))
     if not require_own_identity(observed.devices, state.identity):
         raise MatrixSessionError("permanent")
     recipients = tuple(device for device in observed.devices if (
@@ -64,8 +76,7 @@ async def prepare_matrix_room(
     ) != (connection.user_id, connection.device_id))
     if not recipients:
         raise MatrixSessionError("permanent")
-    store = state.attach_store()
-    require_room_tofu(store, RoomTofuBaseline(room_id, users, recipients))
+    require_room_tofu(store, RoomTofuBaseline(room_id, users, recipients), required=required)
     for device in recipients:
         pin = store.read_pin(device.user_id, device.device_id)
         if pin is None or pin.revoked or (pin.ed25519, pin.curve25519) != (

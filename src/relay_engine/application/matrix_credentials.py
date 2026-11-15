@@ -1,17 +1,26 @@
 import os
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
+from typing import assert_never
 
 from relay_engine.application.matrix_onboarding_selection import select_matrix_onboarding_target
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.matrix_onboarding import MatrixOnboardingError
+from relay_engine.domain.matrix_trust import RequiredMatrixRoom
 from relay_engine.infrastructure.matrix_onboarding_files import read_matrix_credentials
 
 
-def matrix_credentials_environment(
+@dataclass(frozen=True, slots=True)
+class MatrixCredentialsContext:
+    environment: Mapping[str, str] = field(repr=False)
+    required_room: RequiredMatrixRoom | None = field(repr=False)
+
+
+def matrix_credentials_context(
     config_path: Path, credentials_path: Path,
-) -> Mapping[str, str]:
+) -> MatrixCredentialsContext:
     try:
         ready = read_matrix_credentials(credentials_path)
     except MatrixOnboardingError:
@@ -38,4 +47,17 @@ def matrix_credentials_environment(
                 "matrix_credentials", "conflicting credential environment names",
             )
         environment[name] = value
-    return MappingProxyType(environment)
+    match ready.schema_version:
+        case 1:
+            required = None
+        case 2:
+            required = RequiredMatrixRoom(connection, ready.crypto_store_path, ready.room_id)
+        case unreachable:
+            assert_never(unreachable)
+    return MatrixCredentialsContext(MappingProxyType(environment), required)
+
+
+def matrix_credentials_environment(
+    config_path: Path, credentials_path: Path,
+) -> Mapping[str, str]:
+    return matrix_credentials_context(config_path, credentials_path).environment

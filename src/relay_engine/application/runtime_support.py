@@ -13,6 +13,7 @@ from relay_engine.contracts.observability import OutcomeObserver
 from relay_engine.contracts.polling import PollingReporter
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.streaming import StreamReporter
+from relay_engine.domain.matrix_trust import RequiredMatrixRoom
 
 if TYPE_CHECKING:
     from relay_engine.application.polling_session import PollingSession
@@ -32,18 +33,30 @@ def streaming_session(
     settings: SqliteSettings, *, parsed: ParsedConfiguration,
     secrets: SecretProvider, reporter: PollingReporter, stream_reporter: StreamReporter,
     outcomes: OutcomeObserver, diagnostics: DiagnosticObserver | None = None,
+    required_matrix_room: RequiredMatrixRoom | None = None,
 ) -> AbstractAsyncContextManager[PollingSession]:
     from relay_engine.application.streaming import open_streaming
 
+    if required_matrix_room is not None:
+        return open_streaming(
+            settings, parsed=parsed, secrets=secrets, reporter=reporter,
+            stream_reporter=stream_reporter, outcomes=outcomes, diagnostics=diagnostics,
+            required_matrix_room=required_matrix_room,
+        )
     return open_streaming(
         settings, parsed=parsed, secrets=secrets, reporter=reporter,
         stream_reporter=stream_reporter, outcomes=outcomes, diagnostics=diagnostics,
     )
 
 
-def bind_streaming_session(diagnostics: DiagnosticObserver) -> SessionFactory:
+def bind_streaming_session(
+    diagnostics: DiagnosticObserver, *, required_matrix_room: RequiredMatrixRoom | None = None,
+) -> SessionFactory:
     """Bind built-in observations without adding keywords to the injected factory contract."""
-    return partial(streaming_session, diagnostics=diagnostics)
+    if required_matrix_room is None:
+        return partial(streaming_session, diagnostics=diagnostics)
+    return partial(streaming_session, diagnostics=diagnostics,
+                   required_matrix_room=required_matrix_room)
 
 
 def utc_ms() -> int:
