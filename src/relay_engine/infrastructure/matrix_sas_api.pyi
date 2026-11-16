@@ -1,5 +1,6 @@
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
+from enum import Enum
 
 from pydantic import JsonValue
 from vodozemac import EstablishedSas
@@ -35,7 +36,16 @@ class KeyVerificationKey(KeyVerificationEvent): ...
 class KeyVerificationMac(KeyVerificationEvent):
     mac: dict[str, str]
     keys: str
-class KeyVerificationCancel(KeyVerificationEvent): ...
+class KeyVerificationCancel(KeyVerificationEvent):
+    code: str
+
+class SasState(Enum):
+    created = 0
+    started = 1
+    accepted = 2
+    key_received = 3
+    mac_received = 4
+    canceled = 5
 
 class Sas:
     own_user: str
@@ -43,12 +53,20 @@ class Sas:
     own_fp_key: str
     other_olm_device: OlmDevice
     transaction_id: str
+    state: SasState
+    we_started_it: bool
+    commitment: str | None
+    chosen_mac_method: str
+    chosen_key_agreement: str | None
     sas_accepted: bool
+    cancel_code: str
     short_auth_string: list[str]
     verified_devices: list[str]
     established_sas: EstablishedSas | None
     creation_time: datetime
     _last_event_time: datetime
+    _max_age: timedelta
+    _max_event_timeout: timedelta
     def __init__(
         self, own_user: str, own_device: str, own_fp_key: str, other_olm_device: OlmDevice,
         transaction_id: str | None = ...,
@@ -100,6 +118,7 @@ class SasClient(AsyncClient):
     ) -> ToDeviceResponse | ErrorResponse: ...
     def _handle_decrypt_to_device(self, to_device_event: ToDeviceEvent) -> ToDeviceEvent | None: ...
     async def _handle_sync(self, response: SyncResponse) -> None: ...
+    async def _on_expired_verifications(self, event: ToDeviceEvent) -> None: ...
     def add_to_device_callback(
         self, callback: Callable[[ToDeviceEvent], None],
         filter: type[ToDeviceEvent] | tuple[type[ToDeviceEvent], ...],

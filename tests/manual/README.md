@@ -329,12 +329,34 @@ SIGTERM exits without forced cleanup. These small checks are not provider or loa
 
 ## Matrix Onboarding PTY Acceptance
 
+The CLI accepts `--trust-mode {sas,tofu}`, with SAS as the default for fresh state.
+
+Without an explicit mode, `--resume` follows the saved version: v1 SAS or v2 TOFU.
+Explicit mode conflicts are rejected before credential changes or network; they don't convert state.
+Only `--resume --migrate-tofu` explicitly converts v1 to v2; it conflicts with
+`--trust-mode sas`, a usage error with exit `2`, as is migration without resume.
+Repeating migration for v2 follows normal TOFU resume without resetting it to `provisioning`
+or rebuilding the baseline. There is no TOFU-to-SAS conversion or TOFU fallback after
+SAS failure. Version encodes mode, without schema 3 or a new field. Preserve the same
+identity, token, pickle key, store and legitimate pins. Pins are store-global. Any persisted
+TOFU row for any room blocks public SAS session entry before client authentication and
+blocks each coverage check before peer I/O, not just verification of that TOFU room.
+Legacy/no-row stores still allow legitimate manual local dual-key pins and SDK trust under
+the existing policy; v1 doesn't attest that every reused pin came from native SAS.
+TOFU authorization can't be reinterpreted as native proof, and choosing a flag isn't proof.
+Onboarding has no `--client-id`; the client follows the selected target.
+Keep operational config/state under `runtime/`, with relative paths
+resolved from the working directory, not the YAML directory.
+
+### TOFU PTY Runner
+
 The separate onboarding entry point drives `scripts/matrix_onboard.py` through real PTYs
-against verified loopback TLS and synthetic accounts. The implemented TOFU flow retains
+against verified loopback TLS and synthetic accounts, with fixtures explicitly selecting
+`--trust-mode tofu`. The TOFU flow retains
 TLS verification, exact `whoami`, raw signed device-key validation and encrypted-room
 checks. Its first complete observation trusts all current joined-member devices, including
 sender-account siblings, and excludes only the exact sender `(user_id, device_id)`.
-There is no SAS verification traffic, emoji comparison or peer confirmation. Onboarding
+There is no SAS Request/Start traffic, emoji comparison or peer confirmation. Onboarding
 doesn't register accounts, join/create rooms, change encryption, test-send, create/open
 an inbox or start Runtime.
 
@@ -346,8 +368,10 @@ The runner checks hidden-password output, passive no-SAS onboarding and persiste
 coverage. It interrupts before and after baseline commit, observes `provisioning` and
 `verifying` checkpoints respectively, then resumes the retained identity without another
 login or replacement crypto database. Repeated ready resume preserves the baseline.
-It also checks that ordinary v1 `--resume` is rejected without network or credential changes,
-then converts explicitly with `--resume --migrate-tofu` and retains the original connection.
+It also checks that v1 `--resume` with explicit `--trust-mode tofu` is rejected without
+network or credential changes, then converts explicitly with `--resume --migrate-tofu`
+and retains the original connection. Plain v1 resume without a mode follows SAS;
+it isn't an implicit TOFU conversion.
 
 After onboarding, the runner separately consumes the ready file through the mapping-only
 credentials API and real engine Client factory. Two native peers, including an own-account
@@ -355,6 +379,80 @@ sibling, decrypt its encrypted send while sender identity, credentials and crypt
 inode remain unchanged. This explicit handoff isn't an onboarding test-send. It doesn't
 exercise the default Runtime required-room binding, DLQ settlement or every denial and
 malformed-state case; those surfaces are separate below.
+
+### Modern SAS Components And PTY Helpers
+
+The existing [matrix_onboard_sas_flows.py](matrix_onboard_sas_flows.py) provides
+`complete_native()` and `interrupted_sas_resume()`, using explicit `--trust-mode sas`.
+They're PTY helpers, not a standalone acceptance runner. There is no new SAS runner
+command yet, and `python3 -m tests.manual.matrix_onboard_acceptance` exercises TOFU,
+not SAS. The helpers check completion, interrupted/repeated resume and retained identity/store.
+The [real CLI mode tests](../unit/test_matrix_onboard_cli_modes.py) drive these helpers and
+the actual script through PTYs for default omitted-mode SAS, explicit modes, inferred
+v1/v2 resume and conflicts before credential changes or network. Their cold checks cover
+invalid flags and migration combinations with usage exit `2`.
+[Application mode tests](../application/test_matrix_onboarding_modes.py) and
+[store assurance](../application/test_matrix_onboarding_mode_assurance.py) separately define
+selection, idempotent migration and store-global TOFU guard checks. These are test definitions,
+not a new passing result or overall branch acceptance.
+
+In SAS mode, the bot serially sends a timestamped to-device Request to each
+pending exact `(user_id, device_id)` and waits for matching Ready with `m.sas.v1` before
+native emoji SAS. Native SAS can use either role; simultaneous Starts retain the
+lexicographically smaller `(user_id, device_id)` party's Start without replacing a frozen
+exchange. Both sides compare all seven emoji and explicitly affirm a match. Trust requires
+native commitment/MAC completion, the exact fresh peer/key binding and that comparison,
+not signed device keys, a successful send or Done. Native completion and the subsequent
+Done exchange are separate stages. Fresh valid existing dual-pin/SDK authorization may
+be reused under the legacy/no-row policy above; it isn't newly attested native proof.
+Final fresh signed room-device coverage and physical drain are required before `ready`,
+not just login or a confirmation click.
+Both onboarding modes include own-account siblings and exclude only the exact sender.
+Neither sends room data/group keys, joins/creates rooms, changes encryption, test-sends,
+opens an inbox or starts Runtime.
+
+The local [exchange adapter](../../src/relay_engine/infrastructure/matrix_onboarding_exchange.py)
+and [flow binding](../../src/relay_engine/infrastructure/matrix_onboarding_flow.py) wrap
+Request/Ready/Done around the unchanged provisioned native SDK crypto. This doesn't mean
+upstream nio natively supports the modern verification framework. The
+[PTY peer fixture](matrix_onboard_peer.py) and
+[component peer fixture](../application/matrix_onboarding_peer_fixture.py) manually implement
+the control frames around real native cryptographic exchanges. They aren't Element X
+clients or evidence of real Element X UI interoperability.
+
+Existing [handshake](../application/test_matrix_onboarding_modern_handshake.py),
+[both-role/simultaneous Start](../application/test_matrix_onboarding_modern_roles.py),
+[binding](../application/test_matrix_onboarding_modern_binding.py),
+[control](../application/test_matrix_onboarding_modern_controls.py),
+[resume](../application/test_matrix_onboarding_modern_resume.py) and
+[coverage](../application/test_matrix_onboarding_modern_coverage.py) tests define the
+component boundaries. Their component results don't replace real-script mode tests or final acceptance.
+
+For SAS only, Ready and peer Done waits are currently 30 seconds each; native SAS timers
+remain SDK-controlled. Limits request cancellation and physical drain, not hard wall-clock
+bounds. Done alone cannot grant trust. Missing, malformed or late Done, or interruption
+after legitimate native trust, doesn't revoke persisted pins. Fresh `--resume` may reuse
+valid existing authorization; changed keys fail closed. Resume retains the same identity but
+doesn't persist or replay old handshake transaction IDs; peers still missing authorization
+get fresh flow nonces. Both modes withdraw `ready` to `verifying` before network revalidation
+and publish it again only after successful coverage and physical drain.
+
+Safe SAS `Verification` diagnostics report phase, local/peer origin and an allowlisted
+`cancel_code` or `none`. Local timeout isn't peer cancellation; `peer_canceled` requires an
+actual bound peer Cancel, while other Matrix/network failures may use safe `Matrix [category]`.
+See the [diagnostic tests](../application/test_matrix_onboarding_verification_diagnostics.py).
+TOFU doesn't execute SAS phases. Sender/ready console text describes trust and fresh
+validation for the retained/selected mode, without claiming every flow used SAS.
+`prepare_device()` and `compare_emoji()` prompts run only for pending SAS devices.
+A missing client prompt isn't proof of cancellation or fallback. Don't share raw SDK logs,
+credentials, full URLs or payloads.
+
+SAS has no legacy direct-start fallback or QR; neither mode implements in-room verification,
+cross-signing or key backup, and manual fingerprint trust isn't an onboarding fallback.
+SAS requires the user-provisioned `matrix-nio 0.26.0` fixed build at
+`f8de51fcc8432616d325a32e00fc0155d4d3c432`; the version alone doesn't prove those fixes
+are present. TOFU doesn't execute SAS or depend on those SAS fixes. Pinned dependency
+versions stay unchanged, with no install, clone or protocol workaround.
 
 ## Matrix TOFU Default Runtime Acceptance
 
@@ -422,12 +520,17 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m pytest -q \
   tests/application/test_matrix_tofu_runtime_binding.py tests/application/test_matrix_tofu_runtime_roster.py
 ```
 
-New private credentials use `schema_version: 2` with the retained connection fields.
-Legacy v1 ready files remain usable for manual `run`; plain v1 resume rejects implicit
-conversion. Existing crypto schema v1 keeps identity version `1` and SDK schema `2`;
+TOFU credentials use `schema_version: 2`; SAS uses v1 with the same retained connection
+fields. V1 ready files keep their SAS/manual `run` policy, without v2's `RequiredMatrixRoom`
+intent. Any baseline already present in the store is still enforced. V2 intent binds
+connection, normalized crypto path and exact room through default Runtime; mapping-only
+handoff isn't evidence of that binding, and injected factory kwargs stay unchanged.
+Plain resume follows the saved version without conversion. Existing crypto schema v1
+keeps identity version `1` and SDK schema `2`;
 onboarding alone explicitly adds the exact room-baseline schema v2 under `owner.lock`.
-Baseline, pins and SDK trust commit atomically while the checkpoint is `provisioning`.
-`verifying` requires that committed baseline, and a second fresh exact coverage check plus
+TOFU baseline, pins and SDK trust commit atomically while the checkpoint is `provisioning`.
+V2 `verifying`/`ready` require the committed baseline and refuse relearning if it's missing;
+a second fresh exact coverage check plus
 physical drain precedes `ready`. Resume, restart, manual trust/retrust and requeue never
 expand or rebuild committed room trust. Cleanup preserves fatal-error priority through
 physical drain rather than masking a fatal fault with cancellation or an expected error.
@@ -439,9 +542,14 @@ promise zero TOCTOU. At-least-once sends can still duplicate after uncertain out
 Credentials aren't a crypto backup, and rolling back old crypto state under the same
 device remains unsafe; preserve private paths, stable locks and the current crypto store.
 
-The `matrix-nio 0.26.0` pin stays. TOFU doesn't require the SAS interoperability fixes in
-`f8de51f`; retained standalone SAS tests may still require that user-supplied fixed build,
-whose version number alone doesn't prove those fixes are present. Those tests aren't the
-TOFU path. No live Element/account/provider, other Python-version, cross-platform or load
-acceptance is claimed. The original manual fingerprint-trust runner above remains a
-separate scenario and can't stand in for onboarding completion.
+Matrix's same-user
+to-device and cross-user preferred in-room recommendations are SHOULD, not MUST. The
+SAS component implements exact to-device/device-key SAS only, not in-room or cross-signing.
+Adding control frames doesn't prove every cross-account Element X case. Web trust or
+cross-signing isn't automatically inherited by the dedicated Python relay device/store.
+Live Element X `26.09.1`, real accounts/providers and other platforms haven't been exercised.
+Python `>=3.12` is declared; Python `3.12` isn't available in this environment, and actual
+interpreter/platform evidence is limited to Python `3.14.7/Linux`.
+The original manual fingerprint-trust runner above is a separate scenario and cannot stand
+in for onboarding completion. TOFU runners don't prove SAS completion either, and no
+load acceptance is claimed by these small scenarios.

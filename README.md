@@ -15,7 +15,7 @@
 - 按配置的正整数 `interval_seconds` 观察 Polymarket 按 `volume24hr` 排序的 parent events，榜单有序 IDs 变化时生成完整摘要。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
-- 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任，默认 onboarding 使用全 room 一次性 TOFU，另保留独立人工双指纹模式；
+- 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任；onboarding 新状态默认 SAS、显式选择全 room 一次性 TOFU，另保留独立人工双指纹模式；
   不会降级为 Apprise 或明文，也不改变旧 Telegram、飞书的非 E2EE 行为。
 - 全局 SOCKS5 默认关闭，仅显式设置 `network.proxy.enabled: true` 才启用；
   启用后，支持的网络传输统一使用代理与远端目标 DNS，失败不回退直连。
@@ -112,16 +112,34 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 
 ```bash
 PYTHONPATH=src python3 scripts/matrix_onboard.py --help
-PYTHONPATH=src python3 scripts/matrix_onboard.py -c PATH
+PYTHONPATH=src python3 scripts/matrix_onboard.py -c PATH --trust-mode sas
 PYTHONPATH=src python3 -m relay_engine run -c PATH --matrix-credentials runtime/matrix-onboard/credentials.json
 ```
 
 脚本可加 `--credentials FILE`、`--target-id ID`；默认凭证路径如上，client 从 target 推导，
 没有 `--client-id`。已有状态必须显式加 `--resume`，不得删除状态后重新登录。
+新状态省略 `--trust-mode` 时选择 SAS，显式 `--trust-mode tofu` 才选择首次全 room TOFU。
+恢复时省略该参数遵循已保存版本：v1 为 SAS，v2 为 TOFU；显式模式不符在修改凭证或访问网络前拒绝，不能自动转换。
+唯一显式 v1 到 v2 转换为 `--resume --migrate-tofu`，与 `--trust-mode sas` 同用是 exit `2` 的用法错误；不提供 TOFU 到 SAS 转换，
+SAS 失败也不会转成 TOFU。版本本身编码模式，不增加 schema 3 或模式字段。
 流程先用 nio HTTPS discovery 展示并确认 homeserver origin，再隐藏输入密码；
 创建专用 engine device，保留 TLS、精确 `whoami`、原始 signed device keys 与加密 room 检查。
-首次完整观察会自动信任当时所有 joined members 的当前设备，包括发送者账号的其他设备，
-只排除精确的发送端自身 `(user_id, device_id)`；不发送或比对 emoji SAS，也不等待接收端确认。
+
+**SAS 模式**串行向 room 内每个待核验的精确 `(user_id, device_id)` 发送带时间戳的
+to-device Request，等待同一 peer/transaction 的 Ready 包含 `m.sas.v1` 后进入 native emoji SAS。
+bot 可作 native initiator 或 responder，同时 Start 按 `(user_id, device_id)` 的字典序确定保留方；
+双方须比较全部七个 emoji，一致后双方明确确认。
+授信依赖 native commitment/MAC、精确 fresh peer binding 与明确人工比对，signed keys、发送成功或 Done 均不能替代。
+fresh 核对仍有效的既有双 key pins 与 SDK trust 可复用，包括 legacy/no-row store 中合法的人工本地 pins；
+v1 本身不证明这些 pins 来自 native SAS。pins 为 store-global，public SAS session 入口在 client authentication 前、
+每次 coverage 在 peer I/O 前，均拒绝同一 store 中任意 room 的已持久化 TOFU row，不能将 TOFU 授权重解释为 native proof。
+待核验流程还须交换 Done，最终 fresh signed room-device coverage 与 physical drain 完成后才发布 `ready`。
+仅 SAS 的 Ready 与 peer Done wait 当前各为 30 秒，native SAS timers 仍由 SDK 控制；取消后须等待 physical drain，
+不是硬 wall-clock 保证。合法 native trust 后的 Done 缺失、格式错误、迟到或中断不撤销已持久化 pins；
+`--resume` 保留同一身份并 fresh 重验，未授权设备使用新 flow nonce，不保存或重放旧 handshake transaction IDs。
+
+**TOFU 模式**的首次完整观察会自动信任当时所有 joined members 的当前设备，包括发送者账号的其他设备，
+只排除精确的发送端自身 `(user_id, device_id)`；不发送 Request/Start、不比对 emoji，也不等待接收端确认。
 每个 room 一次性冻结 joined-user roster 及精确 user/device、Ed25519、Curve25519 双 key baseline，
 与设备 pins、SDK trust 原子提交前一直保持 `provisioning`；提交后进入 `verifying`，
 第二次 fresh 完整覆盖重验和 physical drain 完成后才发布 `ready`。
@@ -133,13 +151,22 @@ PYTHONPATH=src python3 -m relay_engine run -c PATH --matrix-credentials runtime/
 这些是发送时的观察，不是即时监控，也不承诺零 TOCTOU。
 **TOFU 只是本地首次使用信任，不是 SAS、cross-signing 或远端相互身份认证；
 首次认错成员/设备或遭到中间人攻击，可能把错误 keys 固定为可信 baseline。**
-新凭证使用 `schema_version: 2`，保留原连接字段；旧 v1 ready 文件仍可供 legacy/manual `run` 使用，
-普通 `--resume` 拒绝隐式转换。显式转换使用 `--resume --migrate-tofu`，
-保留同一身份、pickle key 和 crypto store，绝不重置 keys，baseline 只允许首次初始化一次。
+SAS 凭证使用 `schema_version: 1`，TOFU 使用 `schema_version: 2`，保留原连接字段；
+v1 ready 文件仍保留既有 SAS/manual `run` 策略。显式转换保留同一身份、token、pickle key、crypto store 与合法 pins，
+绝不重置 keys，TOFU baseline 只允许首次初始化一次。
+已有 v2 重复给转换参数按普通 TOFU 恢复处理，不重新执行 v1 转换或重建 baseline。
 v2 的 `verifying`/`ready` 缺失 baseline 时必须失败，不能借恢复重新建 baseline。
-脚本不注册账号、自动 join/create、切换加密、test-send 或启动 Runtime，也不创建/打开 inbox。
-`matrix-nio 0.26.0` 的固定版本要求不变；TOFU 不依赖 `f8de51f` 的 SAS 互通修正。
-真实 Element/account/provider、其他 Python 版本与平台互通未验证。
+
+两种模式都覆盖本人其他设备，只排除精确的发送端自身；均不发送 room data/group keys，
+不注册账号、自动 join/create、切换加密、test-send 或启动 Runtime，也不创建/打开 inbox。
+`ready` 不是登录成功、provider 健康、送达或持续在线证明。
+SAS 须使用使用者提供的 `matrix-nio 0.26.0` 本地 fixed build `f8de51f`，版本号本身不足以确认修复；
+TOFU 不执行 SAS，不依赖这些 SAS 修正，固定依赖版本不变，不提供安装、clone 或协议 workaround。
+Request/Ready/Done 是本地 wrapper，使用未改动的该 fixed build native crypto，不表示 upstream nio 原生支持 modern framework。
+SAS 没有 legacy direct-start fallback 或 QR；两种模式都不做 in-room verification、cross-signing 或 key backup。
+Matrix 对 same-user to-device 与 cross-user 优先 in-room 的建议是 SHOULD，不是 MUST；当前只实现 exact to-device/device-key SAS。
+Web trust/cross-signing 不会自动传给专用 Python device/store；live Element X `26.09.1`、account/provider、
+Python `3.12` 及其他平台未验收，现有解释器证据仅限 `3.14.7/Linux`。
 恢复阶段、私有文件与同一 crypto store 的保留要求见[完整操作说明](docs/matrix-e2ee-runbook.md#3-取得专用设备并-provision)。
 
 原有 environment-only `run -c PATH` 与下面的人工双指纹运维模式仍可独立使用，

@@ -57,6 +57,33 @@
   legacy manual stores. Explicit migration is atomic, preserves the existing identity and
   device trust, and is never performed by ordinary state openers; partial or unknown schemas
   remain rejected without repair or key regeneration.
+- Real-native Matrix onboarding loopback TLS regressions prove serial whole-room coverage
+  with the bot as SAS responder, including same-account siblings and colliding device IDs,
+  while excluding the exact sender, deleted devices and departed members. They also cover
+  signed-key replacement during Ready, interrupted Ready with stale-control rejection and
+  fresh-flow repeat, and retained native dual-pin/SDK trust after canceled or missing Done.
+  Fresh resume skips unchanged authorized peers but rejects replacement keys without rebinding
+  trust. Engine identity/store retention and passive onboarding boundaries are checked;
+  production behavior is unchanged and live-client/provider interoperability is not established.
+- Matrix onboarding now performs the modern exact-device to-device Request/Ready/native
+  seven-emoji SAS/Done handshake, with a fresh flow ID, timestamped Request, separate scoped
+  HTTP transaction IDs and bounded Ready/Done waits. Native SAS can take either role;
+  simultaneous Starts use case-sensitive user/device ordering and only a pristine captured
+  initiator can retire into a freshly proved responder. No legacy or QR fallback is added.
+  Trust still requires explicit emoji affirmation, native commitment/MAC success and fresh
+  signed device coverage. Missing Done does not revoke legitimately persisted dual pins;
+  same-identity resume rechecks them. Room/key-sharing, exact-peer and physical-drain
+  boundaries are unchanged. Real-native loopback TLS/PTY regressions cover the flow;
+  live Element X/account/provider interoperability remains unverified.
+  Protocol helpers defer typing-only annotation references, and malformed Done diagnostics
+  retain the completion phase without revoking already proven native trust.
+- Canonical strict, frozen to-device Request/Ready/Done content models provide the Matrix
+  onboarding wire-permission foundation. These three event types reuse the existing task-owned,
+  exact-peer/device and separate verification/HTTP transaction checks; malformed/extra fields,
+  wildcard or additional recipients and noncanonical endpoints remain denied. Request/Ready
+  preserve nonempty advertised method names, including QR or unknown names, without implementing
+  negotiation or QR. Loopback TLS regressions cover admission and denial; the active driver stays
+  legacy direct-start, with no modern handshake activation or live-provider compatibility claim.
 - Matrix onboarding transport permits native direct-start SAS Start messages only inside the
   existing task-owned, exact-user/device and SAS/HTTP transaction scope. Strict payload parsing
   rejects malformed Starts; wildcard or extra recipients, room sends, group-key traffic and
@@ -65,6 +92,13 @@
   cached device before returning an unsent Start. Trust still requires the displayed affirmative
   decision and completed native MAC exchange; decimal-only negotiation and replaced native
   device objects cannot authorize an emoji prompt or trust.
+- Native SAS foundation optionally binds an explicit flow transaction ID at construction,
+  rejecting existing native or proof IDs without replacement. A guarded issuer primitive can
+  consume and retire only the sole live, pristine Start-only initiator for its exact peer,
+  leaving outgoing messages and stored trust untouched. A same-flow native responder requires
+  a distinct captured proof, fresh prompt, human affirmation and native MAC completion.
+  Role-transition authorization remains the caller's responsibility; the legacy driver is
+  unchanged and modern request/ready/done or live-client interoperability is not enabled.
 
 #### Changed
 
@@ -80,6 +114,17 @@
   positive recoveries remain `WARNING`. Repository outcome collection and telemetry counters
   are unchanged. Logging acceptance distinguishes diagnostics from repository DEBUG reports,
   retaining strict diagnostic validation and privacy scans.
+- Matrix onboarding documentation now reflects the implemented default-SAS/explicit-TOFU
+  selector, version-bound resume, explicit one-way migration, updated application signatures
+  and store-wide TOFU assurance guard. Operator and fixture guidance keeps both trust models,
+  required-room Runtime behavior and their independent evidence boundaries distinct.
+- Matrix onboarding exposes `--trust-mode {sas,tofu}`: fresh state defaults to native SAS
+  with existing credential schema v1; explicit TOFU uses v2. Mode-free resume follows the
+  retained version. Explicit mode conflicts fail before credential changes or network;
+  only `--resume --migrate-tofu` converts v1 to v2 while retaining the exact connection,
+  identity and crypto store. Redundant v2 migration revalidates its unchanged baseline.
+  SAS completion uses its existing native verification service, without TOFU's whole-session
+  HTTP deadline or automatic fallback. No persisted field or schema version is added.
 - Matrix operator guides, API references and test instructions now document first-use TOFU,
   explicit legacy conversion, required-room runtime binding and immutable recovery. PTY/handoff,
   default Runtime/DLQ and legacy/manual acceptance scopes are separated, with first-contact,
@@ -90,6 +135,11 @@
   `--resume --migrate-tofu`, never relogs in or resets keys, and cannot replace committed
   trust. Expected checkpoint failures cannot hide unexpected cleanup faults, including falsy
   fatal exceptions; standalone SAS components remain independent of the default flow.
+- Onboarding guides describe the modern to-device flow, native role arbitration, safe phase
+  diagnostics, separate 30-second Ready/Done waits and retained-trust resume semantics.
+  They distinguish test-only control adapters and native cryptographic evidence from
+  unverified live Element X/provider interoperability, and preserve operational path,
+  manual-trust and crypto-state recovery boundaries.
 - Matrix onboarding now initiates direct-start emoji SAS serially for every pending room-member
   device, including the sender account's sibling devices and excluding only the exact sender.
   Locally captured transactions are bound before sending or syncing; unsolicited peer Starts
@@ -120,6 +170,19 @@
   against any frozen TOFU baseline before applying the device-query response or sharing
   group keys. Already-pinned additions, observed removals and manually re-pinned replacement
   keys fail permanently; rooms without a TOFU baseline retain independent manual trust.
+- Matrix onboarding verification diagnostics distinguish native local timeout, actual peer
+  cancellation, local protocol cancellation and missing native state, including same-account
+  devices. Safe CLI diagnostics report the verification phase, origin and only allowlisted
+  cancellation codes, never peer reason text or arbitrary codes. Native cancellation messages
+  drain before failure is reported; existing trust/proof and retained-session behavior remain
+  unchanged. Unsupported request/ready/done guidance now appears only for unsupported events.
+
+#### Security
+
+- Public SAS sessions and coverage reject any persisted room-TOFU baseline in the crypto
+  store before peer observation or authorization, including another room's baseline and a
+  counterfeit v1 credential file. The read-only guard preserves pins and baselines, does not
+  migrate or create stores, and leaves legitimate v1/manual trust without TOFU rows usable.
 
 ### 2026-11-14
 

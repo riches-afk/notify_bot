@@ -126,6 +126,33 @@ type MatrixOnboardingState = (
 )
 
 
+type MatrixOnboardingTrustMode = Literal["sas", "tofu"]
+
+
+def select_onboarding_version(
+    previous: Literal[1, 2] | None, trust_mode: MatrixOnboardingTrustMode | None,
+    *, migrate_tofu: bool = False,
+) -> Literal[1, 2]:
+    match trust_mode:
+        case "sas":
+            if migrate_tofu:
+                raise MatrixOnboardingError("transition")
+            selected: Literal[1, 2] = 1
+        case "tofu":
+            selected = 2
+        case None:
+            selected = previous if previous is not None else 1
+        case unreachable:
+            assert_never(unreachable)
+    if migrate_tofu:
+        if previous is None:
+            raise MatrixOnboardingError("transition")
+        selected = 2
+    if previous is not None and selected != previous and not migrate_tofu:
+        raise MatrixOnboardingError("transition")
+    return selected
+
+
 def require_onboarding_transition(
     previous: MatrixOnboardingState | None, following: MatrixOnboardingState,
 ) -> None:

@@ -32,7 +32,9 @@ class MatrixOnboardingLoginTests(MatrixOnboardingLoginFixture):
                 original(state)
 
             with patch.object(files, "write", write):
-                result = await login_matrix_onboarding(self.binding, files, self.prompts)
+                result = await login_matrix_onboarding(
+                    self.binding, files, self.prompts, trust_mode="tofu",
+                )
         self.assertIsInstance(result, MatrixProvisioning)
         self.assertEqual(self.state(), result)
         self.assertEqual(phases, ["login_pending", "authenticated", "provisioning"])
@@ -54,7 +56,9 @@ class MatrixOnboardingLoginTests(MatrixOnboardingLoginFixture):
         fault = MatrixFault(hold=True)
         self.server.faults["upload"] = fault
         with open_matrix_onboarding(self.credentials, self.crypto) as files:
-            task = asyncio.create_task(login_matrix_onboarding(self.binding, files, self.prompts))
+            task = asyncio.create_task(login_matrix_onboarding(
+                self.binding, files, self.prompts, trust_mode="tofu",
+            ))
             try:
                 async with asyncio.timeout(3):
                     await fault.entered.wait()
@@ -75,7 +79,7 @@ class MatrixOnboardingLoginTests(MatrixOnboardingLoginFixture):
         self.server.discovery_origin = "http://127.0.0.1:9"
         with (open_matrix_onboarding(self.credentials, self.crypto) as files,
               self.assertRaises(MatrixSessionError)):
-            await login_matrix_onboarding(self.binding, files, self.prompts)
+            await login_matrix_onboarding(self.binding, files, self.prompts, trust_mode="tofu")
         self.assertEqual(self.prompts.calls, ["user_id"])
         self.assertEqual(self.server.login_attempt_count, 0)
         self.assertFalse(self.credentials.exists())
@@ -85,7 +89,7 @@ class MatrixOnboardingLoginTests(MatrixOnboardingLoginFixture):
         self.prompts.consent = False
         with (open_matrix_onboarding(self.credentials, self.crypto) as files,
               self.assertRaises(MatrixOnboardingError)):
-            await login_matrix_onboarding(self.binding, files, self.prompts)
+            await login_matrix_onboarding(self.binding, files, self.prompts, trust_mode="tofu")
         self.assertEqual(self.prompts.calls, ["user_id", "confirm"])
         self.assertEqual([record.kind for record in self.server.onboarding_records], ["discovery"])
         self.assertFalse(self.credentials.exists())
@@ -103,7 +107,7 @@ class MatrixOnboardingLoginTests(MatrixOnboardingLoginFixture):
         with (patch.object(self.server, "_login", mismatched),
               open_matrix_onboarding(self.credentials, self.crypto) as files,
               self.assertRaises(MatrixOnboardingError)):
-            await login_matrix_onboarding(self.binding, files, self.prompts)
+            await login_matrix_onboarding(self.binding, files, self.prompts, trust_mode="tofu")
         self.assertIsInstance(self.state(), MatrixLoginPending)
         self.assertFalse(self.crypto.exists())
         self.assertEqual(self.server.login_count, 1)

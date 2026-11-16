@@ -9,6 +9,7 @@ from nio import SyncResponse as SyncResponse
 from nio import ToDeviceEvent as ToDeviceEvent
 from nio import ToDeviceMessage as ToDeviceMessage
 from nio.crypto import Sas as Sas
+from nio.crypto.sas import SasState as SasState
 from nio.exceptions import LocalProtocolError as LocalProtocolError
 from peewee import IntegrityError
 

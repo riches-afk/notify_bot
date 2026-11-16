@@ -10,15 +10,14 @@ class MatrixOnboardingConsole(MatrixOnboardingTerminal):
     async def show_sender(self, user_id: str, device_id: str) -> None:
         self._write(
             f"Dedicated sender: {ascii(user_id)} device {ascii(device_id)}\n"
-            "Freezing the full room's first signed device observation using local TOFU.\n"
-            "TOFU is not remote identity proof. This is not ready yet.\n",
+            "Validating room-device trust for the retained onboarding mode. Not ready yet.\n",
         )
 
     async def prepare_device(self, device: MatrixVerificationDevice) -> None:
         self._write(
             f"Peer: {ascii(device.user_id)} device {ascii(device.device_id)}\n"
-            "Accept the dedicated sender's direct-start emoji SAS on that exact device.\n"
-            "This SDK does not support request/ready/done verification.\n",
+            "Accept the dedicated sender's verification request on that exact device.\n"
+            "Only to-device seven-emoji SAS is supported; QR is not supported.\n",
         )
 
     async def compare_emoji(self, challenge: MatrixEmojiChallenge) -> MatrixSasDecision | None:
@@ -29,7 +28,7 @@ class MatrixOnboardingConsole(MatrixOnboardingTerminal):
         )
         answer = await self.read_line("All seven match? [y/yes, n/no, cancel]: ")
         if answer.strip().casefold() in {"y", "yes"}:
-            self._write("Confirmed locally; waiting for peer MAC and fresh device coverage.\n")
+            self._write("Confirmed locally; waiting for peer MAC, Done and fresh coverage.\n")
             return "confirm"
         if answer.strip().casefold() in {"n", "no"}:
             return "reject"
@@ -37,6 +36,6 @@ class MatrixOnboardingConsole(MatrixOnboardingTerminal):
 
     def show_ready(self) -> None:
         self._write(
-            "Ready: credentials durably saved after full-room TOFU and fresh exact validation.\n"
+            "Ready: credentials durably saved after selected-mode trust and fresh validation.\n"
             "Onboarding sent no room message and did not start the engine.\n",
         )

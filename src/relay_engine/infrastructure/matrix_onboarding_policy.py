@@ -6,6 +6,14 @@ from urllib.parse import parse_qsl, quote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from relay_engine.infrastructure.matrix_onboarding_control import (
+    MatrixVerificationContent as _SasContent,
+)
+from relay_engine.infrastructure.matrix_onboarding_control import (
+    MatrixVerificationDone,
+    MatrixVerificationReady,
+    MatrixVerificationRequest,
+)
 from relay_engine.infrastructure.matrix_transport_policy import MatrixTransportPolicy
 
 
@@ -15,12 +23,6 @@ class MatrixSasScope:
     peer_device_id: str = field(repr=False)
     transaction_id: str = field(repr=False)
     request_id: str = field(repr=False)
-
-
-class _SasContent(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid", hide_input_in_errors=True)
-
-    transaction_id: str = Field(min_length=1, repr=False)
 
 
 class _SasStart(_SasContent):
@@ -66,6 +68,9 @@ class _SasEnvelope(BaseModel):
 
 
 _SAS_CONTENT: Final[dict[str, type[_SasContent]]] = {
+    "m.key.verification.request": MatrixVerificationRequest,
+    "m.key.verification.ready": MatrixVerificationReady,
+    "m.key.verification.done": MatrixVerificationDone,
     "m.key.verification.start": _SasStart,
     "m.key.verification.accept": _SasAccept, "m.key.verification.key": _SasKey,
     "m.key.verification.mac": _SasMac, "m.key.verification.cancel": _SasCancel,

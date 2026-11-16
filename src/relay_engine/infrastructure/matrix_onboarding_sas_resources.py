@@ -17,6 +17,7 @@ from relay_engine.infrastructure.matrix_onboarding_sas_driver import MatrixSasDr
 from relay_engine.infrastructure.matrix_operations import device_report
 from relay_engine.infrastructure.matrix_operator_observation import observe_matrix_candidates
 from relay_engine.infrastructure.matrix_operator_resources import MatrixOperatorSettings
+from relay_engine.infrastructure.matrix_room_tofu import require_sas_store
 from relay_engine.infrastructure.matrix_state import MatrixState, open_matrix_state
 from relay_engine.infrastructure.matrix_transport import MatrixTransportConfig
 
@@ -28,6 +29,7 @@ class MatrixSasSession:
     driver: MatrixSasDriver
 
     async def coverage(self) -> tuple[MatrixDeviceReport, ...]:
+        require_sas_store(self.state.attach_store())
         observed = await observe_matrix_candidates(self.client, self.state,
                                                    self.client.settings.connection)
         before = tuple(device_report(device, self.state, self.client)
@@ -54,6 +56,8 @@ async def onboarding_sas_session(
         state = open_matrix_state(settings.connection, Path(settings.options.crypto_store_path))
         resources = MatrixResources(state)
         try:
+            require_sas_store(state.attach_store())
+
             async def save_account() -> None:
                 client = resources.client
                 assert client is not None and client.olm is not None

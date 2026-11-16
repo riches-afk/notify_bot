@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import argparse
 import asyncio
 import signal
@@ -6,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from relay_engine.domain.matrix_onboarding import MatrixOnboardingTrustMode
     from relay_engine.infrastructure.matrix_onboarding_config import MatrixOnboardingTarget
     from relay_engine.infrastructure.matrix_onboarding_console import MatrixOnboardingConsole
 
@@ -16,6 +19,7 @@ class OnboardingArguments(argparse.Namespace):
     target_id: str | None
     resume: bool
     migrate_tofu: bool
+    trust_mode: MatrixOnboardingTrustMode | None
 
 
 def _formatter(prog: str) -> argparse.HelpFormatter:
@@ -38,11 +42,16 @@ def parse_arguments(argv: list[str] | None = None) -> OnboardingArguments:
     parser.add_argument("--target-id", metavar="ID")
     parser.add_argument("--resume", action="store_true",
                         help="Resume the retained identity; never log in again.")
+    parser.add_argument("--trust-mode", choices=("sas", "tofu"),
+                        help="Fresh state defaults to SAS; resume follows the stored version. "
+                             "TOFU is explicit local first-use trust, not SAS proof.")
     parser.add_argument("--migrate-tofu", action="store_true",
                         help="Convert legacy credentials to full-room TOFU with --resume.")
     arguments = parser.parse_args(argv, namespace=OnboardingArguments())
     if arguments.migrate_tofu and not arguments.resume:
         parser.error("--migrate-tofu requires --resume")
+    if arguments.migrate_tofu and arguments.trust_mode == "sas":
+        parser.error("--migrate-tofu conflicts with --trust-mode sas")
     return arguments
 
 
@@ -69,7 +78,7 @@ async def _run(
             loop.add_signal_handler(signum, interrupt)
         await complete_matrix_onboarding(
             binding, arguments.credentials, console, resume=arguments.resume,
-            migrate_tofu=arguments.migrate_tofu,
+            migrate_tofu=arguments.migrate_tofu, trust_mode=arguments.trust_mode,
         )
     finally:
         for signum, handler in previous.items():
@@ -84,6 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
     from relay_engine.domain.matrix_errors import MatrixSessionError
     from relay_engine.domain.matrix_onboarding import MatrixOnboardingError
+    from relay_engine.domain.matrix_onboarding_verification import MatrixVerificationError
     from relay_engine.infrastructure.matrix_onboarding_console import MatrixOnboardingConsole
     from relay_engine.infrastructure.matrix_onboarding_terminal import MatrixOnboardingTerminalError
 
@@ -106,6 +116,10 @@ def main(argv: list[str] | None = None) -> int:
                "Existing credentials require --resume. Uncertain login cannot be retried silently; "
                "legacy v1 conversion requires --resume --migrate-tofu. "
               "preserve the retained session and crypto store.", file=sys.stderr)
+        return 1
+    except MatrixVerificationError as error:
+        print(f"{error}\nNo ready result. Preserve credentials/store and use --resume.",
+              file=sys.stderr)
         return 1
     except MatrixSessionError as error:
         print(f"Matrix [{error.category}]: check connectivity, authorization and unchanged device "

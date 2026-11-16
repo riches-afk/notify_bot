@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Literal
 
 from relay_engine.domain.matrix_onboarding import MatrixReady
 from relay_engine.domain.matrix_onboarding_verification import (
@@ -31,10 +32,10 @@ class CompletionPrompts(LoginPrompts):
         await self.release.wait()
 
     async def prepare_device(self, device: MatrixVerificationDevice) -> None:
-        raise AssertionError("Default onboarding must not initiate SAS")
+        raise AssertionError("TOFU onboarding must not initiate SAS")
 
     async def compare_emoji(self, challenge: MatrixEmojiChallenge) -> MatrixSasDecision | None:
-        raise AssertionError("Default onboarding must not compare SAS")
+        raise AssertionError("TOFU onboarding must not compare SAS")
 
 
 class MatrixOnboardingCompletionFixture(MatrixOnboardingLoginFixture):
@@ -51,13 +52,16 @@ class MatrixOnboardingCompletionFixture(MatrixOnboardingLoginFixture):
         ))
         self.peers[(identity.user_id, device)] = NativeSasPeer(peer, identity)
 
-    async def complete(self, *, resume: bool = False, migrate_tofu: bool = False) -> MatrixReady:
+    async def complete(
+        self, *, resume: bool = False, migrate_tofu: bool = False,
+        trust_mode: Literal["sas", "tofu"] | None = "tofu",
+    ) -> MatrixReady:
         from relay_engine.application.matrix_onboarding import complete_matrix_onboarding
 
         async with asyncio.timeout(20):
             return await complete_matrix_onboarding(
                 self.binding, self.credentials, self.completion_prompts, resume=resume,
-                migrate_tofu=migrate_tofu,
+                migrate_tofu=migrate_tofu, trust_mode=trust_mode,
             )
 
     def assert_passive(self) -> None:

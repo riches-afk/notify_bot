@@ -7,9 +7,11 @@ from relay_engine.domain.matrix_onboarding import (
     MatrixAuthenticated,
     MatrixLoginPending,
     MatrixOnboardingError,
+    MatrixOnboardingTrustMode,
     MatrixProvisioning,
     MatrixReady,
     MatrixVerifying,
+    select_onboarding_version,
 )
 from relay_engine.infrastructure.matrix_onboarding_config import MatrixOnboardingTarget
 from relay_engine.infrastructure.matrix_onboarding_files import MatrixOnboardingFiles
@@ -30,10 +32,14 @@ from relay_engine.infrastructure.secrets import SecretResolver
 async def login_matrix_onboarding(
     binding: MatrixOnboardingTarget, files: MatrixOnboardingFiles, prompts: MatrixOnboardingPrompts,
     *, resume: bool = False, migrate_tofu: bool = False,
+    trust_mode: MatrixOnboardingTrustMode | None = None,
 ) -> MatrixProvisioning | MatrixVerifying:
     if migrate_tofu and not resume:
         raise MatrixOnboardingError("transition")
     state = files.read()
+    version = select_onboarding_version(
+        None if state is None else state.schema_version, trust_mode, migrate_tofu=migrate_tofu,
+    )
     crypto_path = onboarding_crypto_path(
         binding.options.crypto_store_path, fresh=state is None and not resume,
     )
@@ -47,10 +53,14 @@ async def login_matrix_onboarding(
             binding.client_id, binding.target_id, str(crypto_path),
         ):
             raise MatrixOnboardingError("binding")
-        if state.schema_version == 1:
-            if not migrate_tofu:
-                raise MatrixOnboardingError("transition")
-            state = files.migrate_to_tofu()
+        if migrate_tofu:
+            match state.schema_version:
+                case 1:
+                    state = files.migrate_to_tofu()
+                case 2:
+                    pass
+                case unsupported_version:
+                    assert_never(unsupported_version)
         match state:
             case MatrixLoginPending():
                 raise MatrixOnboardingError("state")
@@ -74,7 +84,7 @@ async def login_matrix_onboarding(
             await require_password_flow(client)
             password = await prompts.read_password()
             pending = MatrixLoginPending(
-                schema_version=2, client_id=binding.client_id, target_id=binding.target_id,
+                schema_version=version, client_id=binding.client_id, target_id=binding.target_id,
                 homeserver=origin, user_id=user_id, pickle_key=token_urlsafe(48),
                 room_id=None, crypto_store_path=str(crypto_path), device_id=None, access_token=None,
             )
@@ -115,4 +125,14 @@ async def login_matrix_onboarding(
             return state
         case unreachable:
             assert_never(unreachable)
-    return provisioning
+    match version:
+        case 1:
+            verifying = MatrixVerifying.model_validate({
+                **provisioning.model_dump(), "phase": "verifying",
+            })
+            files.write(verifying)
+            return verifying
+        case 2:
+            return provisioning
+        case unsupported_version:
+            assert_never(unsupported_version)

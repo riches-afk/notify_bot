@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Final, assert_never
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -72,6 +72,19 @@ def read_room_tofu(store: GuardedMatrixStore, room_id: str) -> RoomTofuBaseline 
     if _encode(baseline) != (row[1], row[2]):
         raise MatrixSessionError("permanent")
     return baseline
+
+
+def require_sas_store(store: GuardedMatrixStore) -> None:
+    database = store._connection()
+    match matrix_schema_version(database):
+        case 1:
+            return
+        case 2:
+            row = database.execute("SELECT 1 FROM relay_matrix_room_tofu LIMIT 1").fetchone()
+            if row is not None:
+                raise MatrixSessionError("permanent")
+        case unreachable:
+            assert_never(unreachable)
 
 
 @matrix_logging_scope()
