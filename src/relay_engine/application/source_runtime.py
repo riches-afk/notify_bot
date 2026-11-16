@@ -7,10 +7,14 @@ from typing import Protocol, assert_never, runtime_checkable
 
 from relay_engine.application.delivery_cleanup import drain
 from relay_engine.application.network_runtime import preflight_network
-from relay_engine.application.polymarket_factory import PolymarketTop10Factory
+from relay_engine.application.polymarket_factory import (
+    PolymarketTop10Factory,
+    report_parse_fallback,
+)
 from relay_engine.application.source_factory import HttpJsonPollFactory
 from relay_engine.application.source_registry import source_registry
 from relay_engine.contracts.plugins import PluginAdapter, SourcePluginCapabilities
+from relay_engine.contracts.polling import PollingReporter
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.source import PollingSource
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
@@ -47,6 +51,7 @@ class _Closeable(Protocol):
 async def open_source_runtime(
     parsed: ParsedConfiguration, *, secrets: SecretProvider, registry: Registry | None = None,
     max_decoded_response_bytes: int = 33_554_432,
+    reporter: PollingReporter | None = None,
 ) -> AsyncIterator[tuple[OwnedPollingSource, ...]]:
     proxy = preflight_network(parsed.config, secrets=secrets, registry=registry)
     if (type(max_decoded_response_bytes) is not int
@@ -87,7 +92,9 @@ async def open_source_runtime(
                 max_event_bytes=parsed.config.engine.max_event_bytes,
                 max_decoded_response_bytes=max_decoded_response_bytes,
                 proxy=proxy,
-            ))
+            ), on_parse_fallback=(None if reporter is None else partial(
+                report_parse_fallback, reporter, source.id,
+            )))
             try:
                 polymarket_options = PolymarketTop10Options.model_validate(deepcopy(source.options))
             except ValueError:

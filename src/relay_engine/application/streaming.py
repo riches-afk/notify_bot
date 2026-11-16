@@ -54,6 +54,7 @@ async def open_streaming(
     try:
         sources = await resources.enter_async_context(open_streaming_source_runtime(
             parsed, secrets=secrets, reporter=stream_reporter, registry=registry,
+            polling_reporter=reporter,
             max_decoded_response_bytes=max_decoded_response_bytes,
             max_message_bytes=max_message_bytes,
         ))

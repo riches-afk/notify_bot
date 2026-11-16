@@ -49,7 +49,7 @@ async def open_polling(
     completed = False
     try:
         sources = await resources.enter_async_context(open_source_runtime(
-            parsed, secrets=secrets, registry=registry,
+            parsed, secrets=secrets, registry=registry, reporter=reporter,
             max_decoded_response_bytes=max_decoded_response_bytes,
         ))
         runtime = await resources.enter_async_context(open_client_runtime(

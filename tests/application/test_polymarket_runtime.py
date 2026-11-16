@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
@@ -29,10 +30,13 @@ class PolymarketRuntimeTests(IsolatedAsyncioTestCase):
         with https_server() as server:
             received: list[PolymarketSettings] = []
 
-            def trusted_source(settings: PolymarketSettings) -> PolymarketTop10Source:
+            def trusted_source(
+                settings: PolymarketSettings, *,
+                on_parse_fallback: Callable[[int], None] | None = None,
+            ) -> PolymarketTop10Source:
                 received.append(settings)
                 return PolymarketTop10Source(
-                    settings, endpoint=server.url + "/events",
+                    settings, endpoint=server.url + "/events", on_parse_fallback=on_parse_fallback,
                     client_factory=lambda: httpx.AsyncClient(
                         verify=server.ssl_context, trust_env=False,
                     ),
@@ -60,10 +64,13 @@ class PolymarketRuntimeTests(IsolatedAsyncioTestCase):
             "engine": EngineConfig(max_event_bytes=250, max_batch_events=1),
         }), parsed.snapshot)
         with https_server() as server:
-            def trusted_source(settings: PolymarketSettings) -> PolymarketTop10Source:
+            def trusted_source(
+                settings: PolymarketSettings, *,
+                on_parse_fallback: Callable[[int], None] | None = None,
+            ) -> PolymarketTop10Source:
                 self.assertEqual(settings.max_event_bytes, 250)
                 return PolymarketTop10Source(
-                    settings, endpoint=server.url + "/events",
+                    settings, endpoint=server.url + "/events", on_parse_fallback=on_parse_fallback,
                     client_factory=lambda: httpx.AsyncClient(
                         verify=server.ssl_context, trust_env=False,
                     ),
@@ -138,9 +145,12 @@ class PolymarketRuntimeTests(IsolatedAsyncioTestCase):
         original = source_configuration([polymarket_config()])
         received: list[PolymarketSettings] = []
 
-        def configured_source(settings: PolymarketSettings) -> PolymarketTop10Source:
+        def configured_source(
+            settings: PolymarketSettings, *,
+            on_parse_fallback: Callable[[int], None] | None = None,
+        ) -> PolymarketTop10Source:
             received.append(settings)
-            return PolymarketTop10Source(settings)
+            return PolymarketTop10Source(settings, on_parse_fallback=on_parse_fallback)
 
         with patch("relay_engine.application.polymarket_factory.PolymarketTop10Source",
                    configured_source):
