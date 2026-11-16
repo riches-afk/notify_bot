@@ -83,6 +83,13 @@ class TelemetryJsonIntegrationTests(IsolatedAsyncioTestCase):
             "observation_records_dropped_total": 0,
         }})
         self.assertEqual(parsed(stream)[6]["delivery_id"], "delivery")
+        self.assertEqual([
+            record for record in parsed(stream)
+            if record.get("operation") == "recover_expired_claims"
+        ], [common("repository", "WARNING") | {
+            "operation": "recover_expired_claims", "affected": 3,
+            "offered": None, "duplicates": None,
+        }])
 
     async def test_publishes_drop_counts_when_source_and_event_inventories_are_large(self) -> None:
         """Given many IDs and overflowing records; When published; Then keep metrics bounded."""

@@ -68,6 +68,18 @@
 
 #### Changed
 
+- Operator logging guides and loopback acceptance instructions now document file-only sink
+  selection, idle-recovery DEBUG severity and diagnostic-specific fields and limits, while
+  preserving historical verification records.
+- Configured `engine.log_file` now selects file-only engine JSONL output for reports,
+  phases, metrics and diagnostics, overriding stderr and supplied streams without console
+  fallback on file failures. No-file stream behavior, safe opening, append, permissions,
+  failure counters and physical drain are preserved. Logging acceptance reads each run's
+  appended file slice and requires empty daemon stdout/stderr.
+- Zero-effect `recover_expired_claims` reports now use `DEBUG` instead of `INFO`, while
+  positive recoveries remain `WARNING`. Repository outcome collection and telemetry counters
+  are unchanged. Logging acceptance distinguishes diagnostics from repository DEBUG reports,
+  retaining strict diagnostic validation and privacy scans.
 - Matrix operator guides, API references and test instructions now document first-use TOFU,
   explicit legacy conversion, required-room runtime binding and immutable recovery. PTY/handoff,
   default Runtime/DLQ and legacy/manual acceptance scopes are separated, with first-contact,

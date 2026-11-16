@@ -82,6 +82,7 @@ class JsonLoggingFileLifecycleTests(IsolatedAsyncioTestCase):
 
                 self.assertTrue(probe.closed)
                 self.assertFalse(stream.closed)
+                self.assertEqual(stream.getvalue(), "")
                 self.assertEqual(len(probe.threads), 1)
                 self.assertEqual(probe.admitted, operation != "open")
 
@@ -104,9 +105,10 @@ class JsonLoggingFileLifecycleTests(IsolatedAsyncioTestCase):
         self.assertEqual(writer.failures, 1)
         self.assertTrue(file.closed)
         self.assertFalse(stream.closed)
+        self.assertEqual(stream.getvalue(), "")
 
-    async def test_counts_file_failure_when_stderr_can_still_receive_record(self) -> None:
-        """Given a broken file; When publishing; Then keep stderr usable and count file errors."""
+    async def test_counts_file_failure_when_console_fallback_is_forbidden(self) -> None:
+        """Given a broken file; When publishing; Then count file errors without console fallback."""
         class BrokenFile(StringIO):
             def write(self, value: str) -> int:
                 raise OSError("private-write-canary")
@@ -114,13 +116,15 @@ class JsonLoggingFileLifecycleTests(IsolatedAsyncioTestCase):
             def flush(self) -> None:
                 raise OSError("private-flush-canary")
 
-        stream, file = StringIO(), BrokenFile()
-        with patch("relay_engine.infrastructure.json_logging.open_log_file", return_value=file):
+        stream, stderr, file = StringIO(), StringIO(), BrokenFile()
+        with (patch("relay_engine.infrastructure.json_logging.open_log_file", return_value=file),
+              patch("sys.stderr", stderr)):
             async with open_json_logger("INFO", stream=stream, log_file="probe") as writer:
                 await writer.publish((), timestamp_ms=1, phase="running")
                 self.assertEqual(writer.failures, 2)
 
         self.assertEqual(writer.failures, 3)
-        self.assertEqual(len(stream.getvalue().splitlines()), 1)
+        self.assertEqual(stream.getvalue(), "")
+        self.assertEqual(stderr.getvalue(), "")
         self.assertTrue(file.closed)
         self.assertFalse(stream.closed)

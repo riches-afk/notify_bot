@@ -321,8 +321,10 @@ PYTHONPATH=src:. python3 -m tests.manual.logging_acceptance --relay-path src --o
 
 Use a new output directory in an existing parent. The optional artifacts contain only scanned
 JSONL logs and a safe summary, not fixture payloads or credentials. The runner checks DEBUG/INFO,
-file/stderr tee, append, permissions, phase correlation/timings, uncertain-send ACKs, cold reads,
-DLQ requeue and restart against durable state and independent receipts. It requires normal
+file-only engine JSON with empty daemon stderr, per-run append verification, permissions,
+phase correlation/timings, uncertain-send ACKs, cold reads, DLQ requeue and restart against
+durable state and independent receipts. Each run's newly appended JSONL segment is checked
+separately, and restart must preserve the exact previous bytes. It requires normal
 SIGTERM exits without forced cleanup. These small checks are not provider or load acceptance.
 
 ## Matrix Onboarding PTY Acceptance

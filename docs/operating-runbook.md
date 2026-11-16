@@ -154,32 +154,44 @@ Stale/invalid sidecars don't hide SQL gauges. Compare SQL `as_of_ms` separately 
 Backlog is pending events plus pending/retry/sending deliveries, including future retries.
 At the configured soft threshold acquisition pauses; hard pressure is reported;
 below soft it resumes while routing/delivery keep draining. This isn't a capacity reservation.
-Runtime emits `27` fixed process-observed aggregate counts every `60s` as INFO stderr JSON.
+Runtime emits `27` fixed process-observed aggregate counts every `60s` as INFO JSON to the selected sink.
 `engine.log_level` may suppress them; restart resets them. SQL gauges aren't all-time totals.
 诊断缓冲可丢日志而不丢持久化工作。没有 metrics HTTP port，也不伪造 unavailable latency/totals。
 
-Runtime always retains stderr JSON output. Optional `engine.log_file` (string or `null`,
-default `null`) adds a file receiving the **same JSON records at the same `engine.log_level`**;
-it does not replace stderr. Relative paths use the process working directory, not the YAML
-directory. Prepare an existing parent directory; Runtime does not create log directories.
+With `engine.log_file` omitted or `null` (the default), Runtime emits engine JSON to stderr.
+A configured file is the **only engine JSON output**, including reports, runtime phases,
+metrics and diagnostic records, filtered at `engine.log_level`. An explicitly supplied logger
+stream retains its behavior only without a file; with a file it is ignored, with no write,
+flush or close. Relative paths use the process working directory, not the YAML directory.
+Prepare an existing parent directory; Runtime does not create log directories.
 Files use UTF-8 JSONL in append mode, without truncation; new files have mode `0600`.
 Existing file permissions are retained. Blank/NUL paths, symlink/hardlink/nonregular endpoints,
 and the selected DB, WAL/SHM/journal or runtime owner directory are rejected.
 
 The file opens only during Runtime startup, after ownership acquisition and before pipeline
 admission. An open failure exits `1` with `invalid runtime configuration`, without exposing
-the path or OS error. `config check` validates the path's syntax only, not writability;
+the path or OS error. Startup/CLI errors before logger establishment may still use stderr.
+`config check` validates the path's syntax only, not writability;
 it and cold `status`, `health`, `queue` and DLQ reads never open or create the log file.
 Explicit acquisition/storage openers do not acquire a log sink. File open/write/flush/close
 run off the event loop and physically drain through repeated cancellation before owner release.
-Runtime counts known write/flush/close failures best-effort without recursively logging them.
+Runtime counts known write/flush/close failures best-effort without recursively logging them;
+a configured file's later failure never causes fallback to stderr or an injected stream.
 Only engine-opened files are closed; stderr and injected streams remain caller-owned.
 There is no built-in rotation or size cap: monitor disk usage, stop/drain before replacing
-the log, and restart to reopen it. Live path swaps are unsupported; root/SDK loggers are unchanged.
+the log, and restart to reopen it. Live path swaps are unsupported; external/root/SDK logger
+state and existing guards are unchanged.
 
-`DEBUG` adds allowlisted phase observations, not raw request/response dumps. It uses a separate
-1024-record buffer and reports `diagnostic_records_dropped_total`; each encoded record is at
-most 4096 bytes. See the [logging guide](logging.md) for configuration, stage/ACK semantics,
+Ordinary `repository` reports for `operation=recover_expired_claims` use DEBUG when `affected=0`,
+hidden at INFO; positive affected counts remain WARNING. Recovery scheduling and metric accounting
+are unchanged. These reports keep the regular observation buffer and batch-publication timestamp,
+without diagnostic `run_id` or `timestamp_ms` fields.
+
+At DEBUG, allowlisted diagnostic phase observations add detail, not raw request/response dumps.
+Diagnostic records retain observation time and `run_id`, use a separate 1024-record buffer and
+report `diagnostic_records_dropped_total`; each encoded diagnostic record is at most 4096 bytes,
+including its newline. These diagnostic-specific fields and bounds don't apply to every DEBUG log.
+See the [logging guide](logging.md) for configuration, stage/ACK semantics,
 timing, privacy limits and the troubleshooting workflow.
 
 ## 5. 排错顺序与隐私
