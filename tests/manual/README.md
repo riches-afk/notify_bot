@@ -285,8 +285,9 @@ not an installation request. Both daemon Source creation and `atexit` audit ever
 relay module against that selected root. The fixtures do not inherit a source
 `PYTHONPATH` into wheel-mode children.
 
-The 18 checks cover ten parent events rather than nuisance child markets, delayed
-first poll, metadata/stable-ID suppression, a failed Source without checkpoint
+The 19 checks cover ten parent events rather than nuisance child markets, title-only
+recovery from malformed optional details, delayed first poll, metadata/stable-ID
+suppression, a failed Source without checkpoint
 advance, restart suppression, membership/order change, A-B-A revisions, accepted
 but lost ACK and stable delivery transaction retry, fresh keyshare transactions,
 untrusted-device DLQ, explicit CLI fingerprint trust/requeue and old-DLQ no-op.
@@ -301,7 +302,7 @@ credential, URL and body canaries. Success JSON contains safe counts and hashes;
 failure JSON contains a fixed code, never raw credentials or payload tails.
 
 These are loopback-small checks, not 10k Matrix load, real Gamma/homeserver/Element
-interoperability, cross-platform or production acceptance. The nine focused tests
+interoperability, cross-platform or production acceptance. The focused tests
 also reject invalid artifact roots, expired deadlines, an untrusted certificate,
 an incomplete Gamma query and public-provider fixture endpoints:
 

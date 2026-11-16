@@ -132,6 +132,41 @@ Apprise 的 Boolean 失败也不能证明 HTTP 状态、Retry-After 或远端消
 仅使用可信插件；引擎白名单和现有 SDK 日志保护不是任意第三方日志或 traceback 的沙箱。
 提交工单时仍须人工核查，只提供时间、退出码、安全类别及必要的关联 ID。
 
+### Polymarket Optional-Detail Fallback
+
+`polymarket_top10` 的 optional slug、volume、category/status 或 market detail 解析失败时，
+只将受影响 parent 降为 rank/title-only，不保留 volume、link、说明或 child details；健康 parent
+仍可提供紧凑详情。`Unknown`、`Ambiguous`、primary unavailable 或详情预算不足同样只保留 rank/title，
+但正常的分类不确定、缺少报价与预算省略不是 parse ERROR。具体选择与预算见
+[Source Contract](decisions/polymarket-matrix-e2ee.md#verified-compact-selection)。
+
+Source 可接收 `on_parse_fallback` callback，只传一个 `int` ordinal，范围 `1..10`，表示该次
+API parent 顺序中的位置，不是上游 event/market ID。每个 parent 每次 fetch 最多报告一次，
+在 HTTP cleanup 完成后、ordered-ID unchanged 短路之前报告。因此即使这次不生成新事件或
+checkpoint，也能观察到 malformed optional data；这不触发重复投递。
+
+- 默认 polling/streaming application factory 将 callback 绑定到既有 `PollingReporter`，
+  发出 `PollingReport`，`code=parent_parse_fallback`，keyword-only `parent_ordinal` 为 `1..10`，
+  `reason=None`、`backlog=None`。既有 telemetry 再交给 owned JSON writer，不另建日志队列。
+- JSON 记录为 `ERROR`，固定 `error_code=optional_details_invalid`；除常规固定 envelope 与 code 外，
+  只带配置的 `source_id` 和 `parent_ordinal`，不携带上游身份或解析数据。与其他 owned JSON 一样，
+  它受 `engine.log_level` 过滤，并写 stderr 与已配置的 `engine.log_file`；`CRITICAL` 会过滤它。
+- 未提供 callback 时，Source 使用标准库 module logger 发出固定 ERROR，通常可在 stderr 看见，
+  也可由调用方 logger 捕获；它不调用 `basicConfig`，不重配 root 或 SDK logger，也不保证进入
+  engine JSON/file sink。提供 callback 后走 callback 路径，不再额外发这条直接日志。
+- supplied custom registry/factory 保留 Source 构造和输出所有权，可显式绑定 callback；
+  默认组合不会替换其 factory 或事后修改 Source，否则仍使用上述直接 module ERROR。
+
+该报告本身不增加 `source_fetch_errors_total` 或 `source_fetch_success_total`，也不更新
+last-success timestamp。正常 `poll_ok` 仍只在既有 commit 成功返回后发出，计数与更新时间的
+原有语义不变。报告进入既有有界、有损 observation buffer，沿用丢弃和已知 sink failure 计数，
+不是 durable audit，也不证明摘要已投递。
+
+这条路径即使在 DEBUG 也不记录 upstream IDs、title、body、payload、URL、`str(ValidationError)`、
+`errors()` 或 traceback。分类/渲染 domain 不写日志；`SourceBatch`、plugin SPI 和注入
+`SessionFactory` 契约不变。这里只恢复预期的 optional parse failure，不吞任意编程或 sink 故障；
+cancellation、storage error、unexpected fault 及 physical drain 保持既有契约。
+
 ## 4. 缓冲、写入和容量
 
 常规观察记录和 DEBUG 细节使用分开的有界缓冲，DEBUG 细节缓冲最多 `1024` 条，

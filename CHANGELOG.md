@@ -6,10 +6,45 @@
 
 ## Unreleased
 
+### 2026-11-16
+
+#### Changed
+
+- Polymarket now defaults to a bounded compact summary instead of the full child-market digest.
+  Pure typed classification selects only verified full-game NFL/NBA/CBB moneylines or verified
+  Republican nomination candidates, capped at three markets/six options per parent. All ranked
+  title bases are reserved before optional blocks; complete plaintext stays within 6000 UTF-8
+  bytes and the smaller caller/engine event cap, without byte cuts or partial blocks. Unknown,
+  ambiguous, unavailable-primary and over-budget parents retain only rank and title, with no
+  volume, link, note or child details; healthy siblings keep compact details.
+- The one-request fixed HTTPS query, API parent order, ordered-parent-ID signature, checkpoint v1,
+  revisions, external IDs and price-only suppression are unchanged. This is a Source default-policy
+  change, not a Matrix adapter change; no configuration change or database migration is required,
+  and historical snapshots and stored rows aren't rewritten.
+
+#### Fixed
+
+- Malformed optional Polymarket slug, volume, category/status or market details now recover as
+  title-only text for the affected parent instead of rejecting the whole page. Invalid core
+  IDs/titles/list structure, duplicate IDs, more than ten parents, invalid JSON and network errors
+  remain acquisition failures; title bases alone exceeding a limit still fail without truncation.
+- Optional parse fallbacks report at most once per parent/fetch after HTTP cleanup and before
+  unchanged-ID suppression. Native composition uses the existing polling telemetry and owned JSON
+  writer for ERROR `parent_parse_fallback` / `optional_details_invalid`, with configured source ID
+  and parent ordinal only; unbound/custom Sources retain a fixed module ERROR or explicit callback.
+  Normal unknown/ambiguous classification isn't a parse ERROR. Fallback reports don't count as
+  fetch failures/successes or update last success; normal post-commit `poll_ok` is unchanged.
+
 ### 2026-11-15
 
 #### Added
 
+- Polymarket digests group explicitly open child markets and their actual outcome labels under
+  parent-event rankings, with two-decimal market-implied percentages and unavailable-price markers.
+  Malformed present data rejects mapping without checkpoint advancement; existing size caps reject
+  rather than truncate. The query and request count, ordered-parent-ID change trigger, checkpoint v1
+  and external IDs remain unchanged. Price/child-only changes trigger no delivery or checkpoint
+  advancement, and existing snapshots and stored rows aren't rewritten.
 - Retained Matrix credential schema v2 records room-TOFU intent without changing connection
   fields. Guarded explicit conversion preserves the v1 identity and private store while
   withdrawing readiness; ordinary checkpoint writes cannot change credential versions or

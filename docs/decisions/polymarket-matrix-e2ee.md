@@ -51,17 +51,80 @@ offset=0
 轮询不保证每个 interval 都有通知，配置通过也不证明符合上游速率限制。
 
 有效 page 是最多十条、ID 唯一的列表，零条或不足十条都有效。`id` 为非空且无空白的字符串。
-`title`、`slug`、`volume24hr` 可缺失或为 null：
+Missing/null `title` renders `Event {id}`; a present blank or non-string title is invalid.
+An empty list renders the digest header and `No active events available.`.
+Malformed core IDs, titles, list structure, duplicate parent IDs or more than ten parents still
+reject acquisition with `mapping`; invalid JSON/UTF-8 remains `decode`. Network failures aren't
+converted to empty pages or partial digests. Failures don't advance the baseline, and an unknown
+checkpoint version is rejected before fetching.
 
-- Missing/null `title`: render `Event {id}`; a present blank title is invalid.
-- Missing/null `volume24hr`: omit the volume line; a present value must be finite and nonnegative.
-- Missing/null `slug`: omit the event link; a present slug must match `[A-Za-z0-9_-]+`.
-- Empty list: render the digest header and `No active events available.`.
+Compact selection is the default Source policy, replacing the full child-market digest without
+changing the Matrix adapter. The fixed query, one verified HTTPS request per poll and API parent
+order stay unchanged; classification adds no SDK requests, retries or pagination.
 
-可忽略上游多余字段，但不把格式错误、重复 IDs、超过十条、响应超限、event 超限或未知版本
-checkpoint 当成空榜。失败不推进 baseline。未知未来 checkpoint version 在 fetch 前拒绝。
-decoded response 最大 `33_554_432` bytes，摘要还受 caller/engine event 限额约束，
-默认上限 `262_144` bytes；这些限额不是 process-memory 保证。
+### Verified Compact Selection
+
+Classification is pure and typed: `Known`, `Unknown` or `Ambiguous`. Only verified `Known`
+parents with an available primary selection receive compact details. `Unknown`, `Ambiguous`,
+an unavailable primary, optional parse failure or detail-budget failure leaves **only that
+parent's rank and title**, with no volume, link, explanatory note or child details. Healthy
+parents keep their compact details; a failed parent never removes or reorders siblings.
+
+- Selected markets require explicit `active=true`, `closed=false`, `archived=false` and
+  `acceptingOrders=true`. Missing/null eligibility isn't evidence that a market is available.
+- Sports selection requires exact `sportsMarketType=moneyline` plus verified game identity and
+  full-game settlement scope. Initial support is limited to verified NFL, NBA and CBB templates;
+  unsupported templates remain title-only. Halves, quarters, spreads, totals and player/team props
+  aren't substitutes. Neither a winner-like title nor the highest quote establishes the primary
+  market; multiple plausible full-game winners are `Ambiguous` rather than an API-order choice.
+- Nomination selection requires verified `electionType=Republican Nomination`, the nomination
+  settlement category and consistent parent/child `negRisk=true` and `negRiskMarketID` group
+  evidence. Generic negative-risk metadata or title text alone isn't enough. Eligible candidates
+  use the actual `Yes` label's quote index, even when `No` comes first. Skip unavailable candidates,
+  sort descending by that quote and preserve API order for ties; display at most three candidates.
+  Don't display their `No` complements, normalize probabilities or invent an `Other` probability.
+- Generic BTC/threshold titles and ordinal `groupItemThreshold` fields don't prove a threshold
+  or a full settlement window. Without verified condition and complete-window evidence, keep
+  title-only text rather than claim generic threshold support or derive a price from an ordinal.
+- Non-null `outcomes` and `outcomePrices` must be JSON-encoded array strings, not raw arrays,
+  with actual nonblank labels and equal lengths, paired by index. Prices may be numeric strings
+  or numbers but must be finite within `0..1`; booleans aren't prices. Display selected quotes as
+  two-decimal market-implied percentages, not objective probabilities or a guarantee of live quotes.
+  Quotes needn't sum to one and aren't normalized. A missing/null quote is unavailable, never
+  zero or an invented 50%; an unavailable required primary makes the parent title-only.
+
+Each parent has at most three selected markets and six displayed options. Parent `slug` and
+`volume24hr` remain optional: missing/null values omit the corresponding line from an otherwise
+valid detail block; present slugs must match `[A-Za-z0-9_-]+` and volumes must be finite and
+nonnegative. Malformed optional slug, volume, category/status metadata or market details now
+make only the affected parent title-only, not the whole page invalid. This includes malformed
+labels/arrays, mismatched lengths and invalid prices. No partial detail block survives that failure.
+When a known summary omits markets, `Markets shown: selected/total` counts all original validated
+children in `total`, including ineligible markets. This line belongs to the optional block and both
+byte budgets; title-only fallbacks never include it.
+
+### Plaintext And Event Budgets
+
+Build the header and **all ranked title bases first**. The complete plaintext digest is at most
+`6000` UTF-8 bytes and must also fit the smaller caller/engine serialized `SourceEvent` limit
+(default engine ceiling `262_144` bytes). Add only complete optional blocks that fit both limits;
+if a block doesn't fit, that parent keeps only rank and title, without volume, link or a note.
+Later healthy parents can still receive details that fit. Never byte-cut text, truncate titles,
+emit partial blocks or drop parents to make room. If the title bases alone exceed either limit,
+acquisition still fails with `limit`. The decoded response ceiling remains `33_554_432` bytes;
+these limits aren't process-memory guarantees.
+
+Optional parse failures are reported at most once per affected parent per fetch, after HTTP
+cleanup and before the unchanged-ID short-circuit. Normal `Unknown`/`Ambiguous` classification
+isn't a parse ERROR. The Source's optional `on_parse_fallback(int ordinal)` callback is bound by
+the native application factory to the existing `PollingReporter`; without it, the Source uses
+a fixed standard module ERROR log. The telemetry/owned-JSON path records
+`code=parent_parse_fallback`, `error_code=optional_details_invalid`, configured `source_id` and
+1-based `parent_ordinal`, never upstream IDs, titles, bodies, payloads, URLs or validation details.
+See [logging semantics](../logging.md#polymarket-optional-detail-fallback) for ownership, filtering
+and accounting. Domain classification/rendering doesn't log; `SourceBatch`, plugin SPI and
+injected `SessionFactory` contracts are unchanged. Cancellation, storage failures and unexpected
+faults keep their existing propagation and physical-drain contracts.
 
 ### Signature And Durable Intake
 
@@ -75,7 +138,7 @@ revision: positive integer
 
 The transition is:
 
-1. Validate the existing checkpoint, fetch and validate the complete page.
+1. Validate the existing checkpoint, fetch and validate all core parents; parse/classify optional details independently and report parse fallbacks after HTTP cleanup.
 2. Compare the ordered-ID signature with `last_signature`.
 3. If unchanged, return an empty event batch without advancing the checkpoint.
 4. If changed, emit one whole text digest, increment `revision` (initially `1`), and return the new checkpoint.
@@ -91,6 +154,10 @@ The transition is:
 成功提交后 checkpoint 即成为新 baseline，不等 Matrix receipt；重启后相同榜单被抑制，
 原 pending deliveries 仍按 durable 状态续跑。失败发送沿用已有 bounded retry 与 DLQ，
 不把发送成功标志写回来源 checkpoint。
+
+Price-only or other child-market-only changes likewise trigger no new delivery or checkpoint
+advancement when ordered parent IDs are unchanged. Checkpoint v1 and the external-ID format above
+stay unchanged; existing snapshots and stored rows aren't rewritten.
 
 ## Configuration And Composition
 
@@ -314,6 +381,10 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
 
 - [Source behavior](../../tests/sources/test_polymarket_top10.py) 与
   [boundaries](../../tests/sources/test_polymarket_boundaries.py)：有序 IDs、A-B-A、metadata 抑制与错误拒绝。
+- [Summary selection](../../tests/sources/test_polymarket_summary_selection.py)、
+  [per-parent fallback](../../tests/sources/test_polymarket_summary_fallback.py) 与
+  [byte budgets](../../tests/sources/test_polymarket_summary_budget.py)：已验证模板的选择规则、rank/title-only 边界与完整 block 预算。
+- [Summary delivery](../../tests/application/test_polymarket_summary_delivery.py)：loopback HTTPS 经 durable intake、routing 和 fake Client 的 fallback/healthy sibling 契约，不是 live Matrix 验收。
 - [Durable checkpoint](../../tests/application/test_polymarket_checkpoint.py)：原子 intake 与持久 baseline。
 - [CLI provision](../../tests/application/test_matrix_operator_provision.py)：专用身份、upload 不确定恢复与离线 inspect。
 - [CLI device trust](../../tests/application/test_matrix_operator_devices.py) 与
@@ -334,6 +405,7 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
 - [Run-only credentials](../../tests/application/test_matrix_credentials_validation.py)：非 ready、绑定、ambient conflict 与 aliases 拒绝。
 
 这些链接标明当前组件自测范围，不是此文档执行了这些测试或最终验收的证明。
+既有加密 loopback 证据不证明本次 bounded summary 变更已完成 QA；本文不新增执行结果或 live Matrix 验收结论。
 保留的独立 [native SAS tests](../../tests/application/test_matrix_onboarding_verification.py) 与
 [coverage tests](../../tests/application/test_matrix_onboarding_verification_coverage.py) 不是默认 TOFU 路径。
 其 legacy direct-start 在当前 Matrix 协议中已弃用，既有证据仅限合成 loopback；
@@ -353,7 +425,8 @@ native modern `request/ready/done` 不支持并会明确报错，完整 legacy-o
   有效 baseline 包含 device-less joined member 的解密，以及随后已 pin outsider 加入被拒绝。
   两个 daemon 都在 DLQ 后继续运行，并在单次 `SIGTERM` 后正常 exit `0`。
 - [polymarket_matrix_acceptance](../../tests/manual/polymarket_matrix_acceptance.py) 是独立 legacy/manual 场景，
-  不使用 TOFU baseline；18 项限定检查覆盖榜单、重启、unknown ACK、人工 trust/requeue、独立解密、持久历史与子进程来源。
+  不使用 TOFU baseline；19 项限定检查覆盖榜单、optional-detail 标题兜底、重启、unknown ACK、
+  人工 trust/requeue、独立解密、持久历史与子进程来源。
 
 两个 TOFU runners 的临时状态、TLS 文件和安全 JSON 报告位于 `runtime/`，不保存秘密或终端录屏。
 其他 denial、key-change、malformed baseline 与 migration/rollback cases 属于上述 focused tests，
