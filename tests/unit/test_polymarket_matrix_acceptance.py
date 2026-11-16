@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from unittest import TestCase
 
+from tests.manual.polymarket_matrix_data import DETAIL_CANARY
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -34,7 +36,8 @@ class PolymarketMatrixAcceptanceTests(TestCase):
         self.assertEqual(report["counts"]["room_events"], 4)
         self.assertEqual(report["counts"]["dlq_requeued"], 1)
         self.assertTrue({
-            "first_delayed_tick", "ten_parent_digest", "metadata_suppressed",
+            "first_delayed_tick", "ten_parent_digest", "optional_detail_title_fallback",
+            "metadata_suppressed",
             "stable_ids_suppressed", "restart_suppressed", "ordered_membership_change",
             "a_b_a_revision", "source_failure_preserves_checkpoint", "historical_snapshot",
             "ack_loss_unknown_retry", "stable_room_fresh_share_transactions",
@@ -46,6 +49,7 @@ class PolymarketMatrixAcceptanceTests(TestCase):
         self.assertTrue(all(child["created"]["module_count"] > 0 for child in report["origins"]))
         self.assertNotIn("https://", result.stdout + result.stderr)
         self.assertNotIn("fixture:", result.stdout + result.stderr)
+        self.assertNotIn(DETAIL_CANARY, result.stdout + result.stderr)
         self.assertNotIn(str(ROOT), result.stdout + result.stderr)
         self.assertEqual(result.stderr, "")
 

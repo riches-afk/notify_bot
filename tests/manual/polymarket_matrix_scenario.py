@@ -1,12 +1,13 @@
 import asyncio
 from dataclasses import dataclass
 from hashlib import sha256
+from pathlib import Path
 
 from tests.manual.cli_process import PythonChild
 from tests.manual.matrix_nio import RoomMessageText
 from tests.manual.matrix_peer import MatrixPeer, matrix_peer
 from tests.manual.matrix_server import MatrixServer
-from tests.manual.phase7_control_io import log_records, rows, succeeded, wait_condition
+from tests.manual.phase7_control_io import JSON_RECORD, rows, succeeded, wait_condition
 from tests.manual.polymarket_matrix_checks import STRING, Intake, check_final, check_intake
 from tests.manual.polymarket_matrix_data import METADATA, A, B, C, Digest
 from tests.manual.polymarket_matrix_gamma import GammaFeed
@@ -20,6 +21,15 @@ class Providers:
     matrix: MatrixServer
     receiver: MatrixPeer
     trace: MatrixTrace
+
+
+def source_failure_reported(stderr_path: Path) -> bool:
+    """Select Runtime JSONL without parsing the custom Source's module-owned stderr as JSON."""
+    with stderr_path.open("rb") as stream:
+        return any(
+            JSON_RECORD.validate_json(line).get("code") == "poll_failed"
+            for line in stream if line.startswith(b"{") and line.endswith(b"\n")
+        )
 
 
 class Scenario:
@@ -54,13 +64,9 @@ class Scenario:
         self.checks.append("stable_ids_suppressed")
         gamma.publish("failure", B, status=503)
         await gamma.wait_phase("failure")
-        await wait_condition(child, lambda: any(
-            record.get("code") == "poll_failed" for record in log_records(child)
-        ))
+        await wait_condition(child, lambda: source_failure_reported(child.stderr_path))
         assert check_intake(self.fixture, (A,)) == before, "failed_source_advanced"
-        assert any(record.get("code") == "poll_failed" for record in log_records(child)), (
-            "known_source_failure"
-        )
+        assert source_failure_reported(child.stderr_path), "known_source_failure"
         self.checks.append("source_failure_preserves_checkpoint")
 
     async def first_run(self) -> Intake:
@@ -74,7 +80,9 @@ class Scenario:
             await wait_condition(child, lambda: succeeded(self.fixture.database, 1))
             before = check_intake(self.fixture, (A,))
             await self.decrypt(A)
-            self.checks.extend(("first_delayed_tick", "ten_parent_digest"))
+            assert A.parents[0].detail_failure, "optional_detail_fixture"
+            self.checks.extend(("first_delayed_tick", "ten_parent_digest",
+                                "optional_detail_title_fallback"))
             await self.unchanged(child, before)
             gamma.publish("before_restart", A)
             await gamma.wait_phase("before_restart")

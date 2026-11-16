@@ -35,7 +35,7 @@ class PolymarketProxyTests(IsolatedAsyncioTestCase):
                         PolymarketSettings(proxy=proxy_settings(proxy, auth)),
                         endpoint=server.url.replace("127.0.0.1", DOMAIN) + "/events",
                     )
-                    server.enqueue(response([event("parent-proxy")]))
+                    server.enqueue(response([event("parent-proxy", "parent-proxy")]))
                     try:
                         with patch("ssl.create_default_context", return_value=server.ssl_context):
                             batch = await source.fetch(None)

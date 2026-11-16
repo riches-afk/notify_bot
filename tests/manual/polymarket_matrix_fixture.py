@@ -22,7 +22,7 @@ from relay_engine.infrastructure.config_schema import (
 from relay_engine.infrastructure.routing_snapshot import routing_snapshot_payload
 from tests.manual.entry_point_fixture import SourceEntryPoint
 from tests.manual.matrix_server import MatrixServer
-from tests.manual.polymarket_matrix_data import BODY_CANARY, PICKLE_KEY
+from tests.manual.polymarket_matrix_data import BODY_CANARY, DETAIL_CANARY, PICKLE_KEY
 from tests.manual.polymarket_matrix_gamma import GammaFeed
 
 
@@ -101,5 +101,5 @@ def pipeline_fixture(
         snapshot = RoutingSnapshot(sha256(rules.encode()).hexdigest(), rules)
         yield PipelineFixture(root, path, database, snapshot, environment, (
             identity.access_token, PICKLE_KEY, server.url, gamma.endpoint, BODY_CANARY,
-            "fixture:", "plaintext_room",
+            DETAIL_CANARY, "fixture:", "plaintext_room",
         ))

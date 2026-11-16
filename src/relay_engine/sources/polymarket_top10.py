@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 from sys import exception
@@ -6,20 +7,22 @@ from typing import Final
 import httpx
 from pydantic import ValidationError
 
+from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.models import JsonValue, SourceBatch
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import (
     PolymarketCheckpoint,
-    PolymarketPage,
     PolymarketSettings,
     observation_batch,
 )
+from relay_engine.domain.polymarket_summary import prepare_page
 from relay_engine.sources.http_cleanup import drain, drain_primary
 from relay_engine.sources.http_logging import owned_http_scope
 from relay_engine.sources.http_proxy import SocksProxyTransport
 from relay_engine.sources.json_mapping import decode_page
 
 _ENDPOINT: Final = "https://gamma-api.polymarket.com/events"
+_LOGGER: Final = logging.getLogger(__name__)
 _QUERY: Final = (
     ("active", "true"), ("closed", "false"), ("archived", "false"),
     ("order", "volume24hr"), ("ascending", "false"), ("limit", "10"), ("offset", "0"),
@@ -30,6 +33,7 @@ class PolymarketTop10Source:
     def __init__(
         self, settings: PolymarketSettings, *, endpoint: str = _ENDPOINT,
         client_factory: Callable[[], httpx.AsyncClient] | None = None,
+        on_parse_fallback: Callable[[int], None] | None = None,
     ) -> None:
         if settings.proxy is not None and client_factory is not None:
             raise SourceError("request")
@@ -43,6 +47,7 @@ class PolymarketTop10Source:
         self._settings = settings
         self._endpoint = endpoint
         self._client_factory = client_factory
+        self._on_parse_fallback = on_parse_fallback
         self._client: httpx.AsyncClient | None = None
         self._closed = False
 
@@ -72,10 +77,9 @@ class PolymarketTop10Source:
                         raise SourceError("limit")
                     body.extend(chunk)
                 try:
-                    page = PolymarketPage.model_validate(decode_page(bytes(body)))
+                    prepared = prepare_page(decode_page(bytes(body)))
                 except ValidationError:
                     raise SourceError("mapping") from None
-                return observation_batch(page, baseline, self._settings.max_event_bytes)
             except (httpx.RequestError, httpx.InvalidURL, TimeoutError):
                 raise SourceError("request") from None
             finally:
@@ -86,6 +90,17 @@ class PolymarketTop10Source:
                     )
                 except httpx.RequestError:
                     raise SourceError("request") from None
+        for ordinal in prepared.parse_fallbacks:
+            if self._on_parse_fallback is None:
+                _LOGGER.error("optional_details_invalid parent_ordinal=%d", ordinal)
+            else:
+                try:
+                    self._on_parse_fallback(ordinal)
+                except SourceError:
+                    raise ValueConstraintError(
+                        "Polymarket parse fallback callback failed",
+                    ) from None
+        return observation_batch(prepared, baseline, self._settings.max_event_bytes)
 
     def _new_client(self) -> httpx.AsyncClient:
         if self._client_factory is not None:

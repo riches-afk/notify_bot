@@ -35,10 +35,7 @@ class PolymarketTop10Tests(IsolatedAsyncioTestCase):
         content = batch.events[0].content
         assert isinstance(content, TextContent)
         self.assertLess(content.text.index("First parent"), content.text.index("Second parent"))
-        self.assertIn("https://polymarket.com/event/event-2", content.text)
-        self.assertIn("https://polymarket.com/event/event-1", content.text)
-        self.assertIn("999", content.text)
-        self.assertIn("24h", content.text)
+        self.assertEqual(content.text.splitlines()[1:], ["1. First parent", "2. Second parent"])
         self.assertNotIn("Never flatten this", content.text)
 
     async def test_suppresses_metadata_when_ordered_ids_are_unchanged(self) -> None:

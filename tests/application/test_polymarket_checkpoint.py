@@ -84,7 +84,7 @@ class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
                         ):
                             inbox = storage.inbox
                             await inbox.persist_snapshot(parsed.snapshot)
-                            server.enqueue(response([event(identifier)]))
+                            server.enqueue(response([event(identifier, f"Parent {identifier}")]))
                             batch = await source.fetch(await inbox.get_checkpoint("top10"))
                             batches.append(batch)
                             identity = batch.events[0].external_id

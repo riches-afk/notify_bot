@@ -4,24 +4,25 @@ import json
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
+from pydantic import ValidationError
+
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.models import JsonValue
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
+from relay_engine.domain.polymarket_wire import PolymarketOptional
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.sources.http_fixture import HttpResponse, https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
+from tests.sources.polymarket_summary_fixture import digest_text
 
 
 class PolymarketBoundaryTests(IsolatedAsyncioTestCase):
-    async def test_rejects_page_when_ids_or_metadata_are_malformed(self) -> None:
-        """Given malformed upstream data; When fetched; Then fail safely without state."""
+    async def test_rejects_page_when_core_or_whole_json_is_malformed(self) -> None:
+        """Given malformed core or whole JSON; When fetched; Then fail safely without state."""
         invalid: list[JsonValue] = [
             {}, None, [1], [{}], [{"id": ""}], [{"id": "  "}], [{"id": 1}], [{"id": True}],
             [{"id": "1", "title": " "}], [{"id": "1", "title": 12}],
-            [{"id": "1", "slug": "../private"}], [{"id": "1", "slug": ""}],
-            [{"id": "1", "slug": []}], [{"id": "1", "volume24hr": "12"}],
-            [{"id": "1", "volume24hr": True}], [{"id": "1", "volume24hr": -1}],
             [event("1"), event("1")], [event(str(index)) for index in range(11)],
         ]
         bodies = [json.dumps(value).encode() for value in invalid]
@@ -44,6 +45,25 @@ class PolymarketBoundaryTests(IsolatedAsyncioTestCase):
             "version": 1, "last_signature": hashlib.sha256(b'["1"]').hexdigest(),
             "revision": 1,
         })
+
+    async def test_keeps_title_only_when_optional_slug_or_volume_is_malformed(self) -> None:
+        """Given bad metadata and valid core; When fetched; Then retain core and report ERROR."""
+        invalid: tuple[dict[str, JsonValue], ...] = (
+            {"slug": "../private"}, {"slug": ""}, {"slug": []},
+            {"volume24hr": "12"}, {"volume24hr": True}, {"volume24hr": -1},
+        )
+        with https_server() as server:
+            async with polymarket_source(server) as source:
+                for fields in invalid:
+                    with self.subTest(fields=fields):
+                        with self.assertRaises(ValidationError):
+                            PolymarketOptional.model_validate(fields)
+                        server.enqueue(response([{**event("1", "Safe core"), **fields}]))
+                        with self.assertLogs(level="ERROR") as captured:
+                            batch = await source.fetch(None)
+                        self.assertTrue(batch.has_checkpoint)
+                        self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Safe core"])
+                        self.assertNotIn("private", "\n".join(captured.output))
 
     async def test_rejects_checkpoint_when_shape_or_version_is_invalid(self) -> None:
         """Given corrupt or future durable state; When fetched; Then reject before any I/O."""

@@ -1,9 +1,11 @@
 import json
 from dataclasses import dataclass, field
+from decimal import Decimal
 from hashlib import sha256
 from math import isfinite
+from typing import assert_never
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator
+from pydantic import Field
 
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.domain.models import (
@@ -15,6 +17,14 @@ from relay_engine.domain.models import (
 )
 from relay_engine.domain.network import Socks5Proxy
 from relay_engine.domain.polling import SourceError
+from relay_engine.domain.polymarket_types import (
+    AmbiguousSummary,
+    KnownSummary,
+    ParentDetails,
+    ParseFailureSummary,
+    PreparedPage,
+    UnknownSummary,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,34 +45,6 @@ class PolymarketSettings:
                 )
 
 
-class PolymarketEvent(BaseModel):
-    model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
-
-    id: str = Field(min_length=1, pattern=r"^\S+$")
-    title: str | None = None
-    slug: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]+$")
-    volume_24hr: float | None = Field(default=None, alias="volume24hr", ge=0, allow_inf_nan=False)
-
-    @field_validator("title")
-    @classmethod
-    def require_available_title(cls, value: str | None) -> str | None:
-        if value is not None and not value.strip():
-            raise ValueConstraintError("Polymarket title must not be blank")
-        return value
-
-
-class PolymarketPage(RootModel[list[PolymarketEvent]]):
-    model_config = ConfigDict(frozen=True, strict=True)
-    root: list[PolymarketEvent] = Field(max_length=10)
-
-    @field_validator("root")
-    @classmethod
-    def require_unique_ids(cls, value: list[PolymarketEvent]) -> list[PolymarketEvent]:
-        if len({event.id for event in value}) != len(value):
-            raise ValueConstraintError("Polymarket event IDs must be unique")
-        return value
-
-
 class PolymarketCheckpoint(FrozenModel):
     version: int = Field(ge=1, le=1)
     last_signature: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -75,32 +57,62 @@ def validate_polymarket_policy(interval_seconds: int) -> None:
 
 
 def observation_batch(
-    page: PolymarketPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
+    page: PreparedPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
 ) -> SourceBatch:
-    ordered_ids = json.dumps([event.id for event in page.root], ensure_ascii=False,
+    ordered_ids = json.dumps([event.id for event in page.parents], ensure_ascii=False,
                              separators=(",", ":"))
     signature = sha256(ordered_ids.encode("utf-8")).hexdigest()
     if baseline is not None and baseline.last_signature == signature:
         return SourceBatch(events=())
     revision = 1 if baseline is None else baseline.revision + 1
-    lines = ["Polymarket Top 10 by 24h volume"]
-    if not page.root:
-        lines.append("No active events available.")
-    for rank, item in enumerate(page.root, 1):
-        lines.append(f"{rank}. {item.title or f'Event {item.id}'}")
-        if item.volume_24hr is not None:
-            lines.append(f"24h volume: {item.volume_24hr:,.2f}")
-        if item.slug is not None:
-            lines.append(f"https://polymarket.com/event/{item.slug}")
-    try:
-        event = SourceEvent(
-            external_id=f"polymarket-top10:v1:{revision}:{signature}",
-            content=TextContent(text="\n".join(lines)),
-        )
-    except ValidationError:
+    identity = f"polymarket-top10:v1:{revision}:{signature}"
+    header = "Polymarket Top 10 by 24h volume"
+    blocks = [f"{rank}. {item.title}" for rank, item in enumerate(page.parents, 1)]
+    if not page.parents:
+        blocks.append("No active events available.")
+    text = "\n".join([header, *blocks])
+    if len(text.encode("utf-8")) > 6000:
         raise SourceError("limit") from None
+    event = SourceEvent(external_id=identity, content=TextContent(text=text))
     if len(event.model_dump_json().encode("utf-8")) > max_event_bytes:
         raise SourceError("limit")
+    for position, item in enumerate(page.parents):
+        details = _optional_lines(item.details)
+        if not details:
+            continue
+        candidate = blocks.copy()
+        candidate[position] += "\n" + "\n".join(details)
+        text = "\n".join([header, *candidate])
+        if len(text.encode("utf-8")) > 6000:
+            continue
+        expanded = SourceEvent(external_id=identity, content=TextContent(text=text))
+        if len(expanded.model_dump_json().encode("utf-8")) <= max_event_bytes:
+            blocks, event = candidate, expanded
     return SourceBatch(events=(event,), has_checkpoint=True, checkpoint={
         "version": 1, "last_signature": signature, "revision": revision,
     })
+
+
+def format_probability(price: Decimal) -> str:
+    return f"{price * 100:.2f}%"
+
+
+def _optional_lines(details: ParentDetails) -> tuple[str, ...]:
+    match details:
+        case KnownSummary(markets=markets, volume_24hr=volume, slug=slug, total_markets=total):
+            lines = []
+            if volume is not None:
+                lines.append(f"24h volume: {volume:,.2f}")
+            if slug is not None:
+                lines.append(f"https://polymarket.com/event/{slug}")
+            if len(markets) < total:
+                lines.append(f"Markets shown: {len(markets)}/{total}")
+            for market in markets:
+                lines.append(f"{market.heading} (market-implied probabilities):")
+                lines.extend(f"  {quote.label}: {format_probability(quote.price)}"
+                             for quote in market.quotes)
+            return tuple(lines)
+        case UnknownSummary() | AmbiguousSummary() | ParseFailureSummary():
+            return ()
+        case unreachable:
+            assert_never(unreachable)
