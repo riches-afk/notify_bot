@@ -23,7 +23,7 @@ _OPERATIONS: Final[tuple[RepositoryOperation, ...]] = (
 _REPORT_CODES: Final = (
     "poll_ok", "poll_failed", "fetch_timeout", "backlog_soft", "backlog_hard",
     "backlog_resumed", "scheduler_failed", "stream_ok", "stream_failed", "stream_ended",
-    "frame_rejected", "reconnect_scheduled", "gap_risk",
+    "frame_rejected", "reconnect_scheduled", "gap_risk", "parent_parse_fallback",
 )
 _REASONS: Final = (
     "request", "response", "decode", "mapping", "checkpoint", "limit",
@@ -101,7 +101,8 @@ class InMemoryTelemetry:
                     self._sources[source_id] = SourceStatus(source_id, self._clock())
             case ("poll_failed" | "fetch_timeout" | "backlog_soft" | "backlog_hard"
                   | "backlog_resumed" | "scheduler_failed" | "stream_failed" | "stream_ended"
-                  | "frame_rejected" | "reconnect_scheduled" | "gap_risk"):
+                  | "frame_rejected" | "reconnect_scheduled" | "gap_risk"
+                  | "parent_parse_fallback"):
                 return
             case unreachable:
                 assert_never(unreachable)

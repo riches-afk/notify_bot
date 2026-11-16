@@ -198,8 +198,10 @@ class PollingContractTests(TestCase):
         self.assertEqual(get_type_hints(PollingReport), {
             "source_id": str | None,
             "code": Literal["poll_ok", "poll_failed", "fetch_timeout", "backlog_soft",
-                            "backlog_hard", "backlog_resumed", "scheduler_failed"],
+                            "backlog_hard", "backlog_resumed", "scheduler_failed",
+                            "parent_parse_fallback"],
             "reason": SourceErrorCode | None, "backlog": int | None,
+            "parent_ordinal": int | None,
         })
 
     def test_retains_lifecycle_shapes_when_scheduler_contract_is_inspected(self) -> None:

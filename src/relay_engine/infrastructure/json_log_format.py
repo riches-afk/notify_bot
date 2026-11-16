@@ -47,6 +47,7 @@ class _Fields(TypedDict):
     offered: NotRequired[int | None]
     duplicates: NotRequired[int | None]
     backlog: NotRequired[int]
+    parent_ordinal: NotRequired[int]
     delay_seconds: NotRequired[float]
     phase: NotRequired[RuntimePhase]
     counts: NotRequired[dict[str, int]]
@@ -84,6 +85,11 @@ def report_line(report: Report, timestamp: str) -> tuple[int, str]:
             if report.backlog is not None:
                 fields["backlog"] = report.backlog
             match report.code:
+                case "parent_parse_fallback":
+                    level = logging.ERROR
+                    fields["error_code"] = "optional_details_invalid"
+                    assert report.parent_ordinal is not None
+                    fields["parent_ordinal"] = report.parent_ordinal
                 case "poll_ok" | "backlog_resumed":
                     level = logging.INFO
                 case ("poll_failed" | "fetch_timeout" | "backlog_soft" | "backlog_hard"
