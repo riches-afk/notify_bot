@@ -203,6 +203,26 @@ Python `3.12` 及其他平台未验收，现有解释器证据仅限 `3.14.7/Lin
 - 凭证、授权值和完整目标 URL 不应写入 YAML 字面量或日志；只使用可信的已安装插件，
   插件不是沙箱。
 
+## 开发与测试
+
+从仓库根目录执行测试。项目及开发依赖由使用者预先准备，包括 `pytest`；
+并行执行还需 `pytest-xdist`。默认仍为串行，不自动启用并行：
+
+```bash
+python3 -m pytest
+```
+
+需要并行时，显式选择以下替代命令：
+
+```bash
+python3 -m pytest -n 2 --dist=loadfile
+```
+
+`-n 2` 启动两个独立 worker 进程；`--dist=loadfile` 将同一测试文件的用例分配到同一 worker。
+不同文件可并发执行，不保证跨文件顺序或全局资源独占。测试还会启动嵌套 CLI 进程与本地回环服务，
+需留出 CPU、内存和进程资源，因此不以 `-n auto` 作为起步标准；是否提速须实际测量。
+同一时间只运行一次 pytest 调用；路径隔离与其他验证要求见 [AGENTS.md](AGENTS.md#development-and-verification)。
+
 ## 文档入口
 
 - [运行手册](docs/operating-runbook.md)：配置准备、监控、DLQ、备份恢复与启停。
