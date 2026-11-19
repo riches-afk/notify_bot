@@ -232,11 +232,24 @@ With dependencies already available, run relevant focused checks and repository 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -t . -v
 python3 -m pytest
+# Optional parallel alternative; requires user-provisioned pytest-xdist.
+python3 -m pytest -n 2 --dist=loadfile
 python3 -m pytest tests/architecture
 python3 -m ruff check .
 python3 -m mypy
 python3 -m pip check
 ```
+
+Pytest stays serial by default. The opt-in parallel command needs user-provisioned development
+dependencies, including `pytest-xdist`. It uses two separate worker processes and groups each
+test file on one worker; it doesn't guarantee cross-file order or global resource exclusivity.
+Don't start with `-n auto`: nested CLI processes and loopback services add CPU, memory and
+process load. Measure runtime before claiming a speedup.
+
+Run only one pytest invocation at a time; xdist workers inside it are intentional.
+Use unique per-run `runtime/` paths for runtime state, evidence and explicitly selected
+temporary/cache directories, with per-worker isolation for independent writers;
+don't share fixed artifact filenames.
 
 Use temporary SQLite, loopback TLS and fake Clients; see `tests/manual/README.md`. Verify the actual surface.
 Report actual commands/results and missing tools; don't claim unrun QA or untested interpreter/platform/provider support.

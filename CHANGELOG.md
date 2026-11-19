@@ -10,6 +10,11 @@
 
 #### Changed
 
+- Development dependencies now include `pytest-xdist==3.8.0`. Testing guidance documents
+  opt-in `python3 -m pytest -n 2 --dist=loadfile` execution with file-grouped workers,
+  isolated runtime artifacts and bounded concurrency; plain pytest remains serial by default.
+  The Python 3.14/Linux lock adds the plugin and `execnet==2.1.2` with verified wheel hashes,
+  preserving all existing package records and runtime requirements.
 - Polymarket now defaults to a bounded compact summary instead of the full child-market digest.
   Pure typed classification selects only verified full-game NFL/NBA/CBB moneylines or verified
   Republican nomination candidates, capped at three markets/six options per parent. All ranked
