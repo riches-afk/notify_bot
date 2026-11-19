@@ -189,6 +189,17 @@ url = "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af
 sha256 = "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37"
 
 [[packages]]
+name = "execnet"
+version = "2.1.2"
+
+[[packages.wheels]]
+name = "execnet-2.1.2-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/ab/84/02fc1827e8cdded4aa65baef11296a9bbe595c474f0d6d758af082d849fd/execnet-2.1.2-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec"
+
+[[packages]]
 name = "frozenlist"
 version = "1.8.0"
 
@@ -495,6 +506,17 @@ url = "https://files.pythonhosted.org/packages/51/39/1f5d8c8877a0fa327db959c1934
 
 [packages.wheels.hashes]
 sha256 = "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588"
+
+[[packages]]
+name = "pytest-xdist"
+version = "3.8.0"
+
+[[packages.wheels]]
+name = "pytest_xdist-3.8.0-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/ca/31/d4e37e9e550c2b92a9cbc2e4d0b7420a27224968580b5a447f420847c975/pytest_xdist-3.8.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "202ca578cfeb7370784a8c33d6d05bc6e13b4f25b5053c30a152269fd10f0b88"
 
 [[packages]]
 name = "python-socks"
