@@ -6,6 +6,19 @@
 
 ## Unreleased
 
+### 2026-11-20
+
+#### Changed
+
+- Adapted the phase-one feature-analysis prompt to relay-engine's execution paths and
+  conditional subsystem mechanisms. It now requires working-tree provenance, concrete
+  factory and lifecycle tracing, invariant ownership and test-evidence boundaries,
+  while keeping analysis separate from solution design and implementation.
+- Adapted the phase-two feature-design prompt to relay-engine's layer, durable-state,
+  lifecycle and current subsystem contracts. It now requires confirmed phase-one evidence,
+  realistic option comparisons, risk-specific verification plans and explicit human decisions,
+  while keeping design authoring separate from implementation and execution approval.
+
 ### 2026-11-19
 
 #### Changed
