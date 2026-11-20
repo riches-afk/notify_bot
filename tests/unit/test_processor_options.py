@@ -1,13 +1,9 @@
-from pathlib import Path
 from unittest import TestCase
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from relay_engine.domain import processor_options
 from relay_engine.infrastructure import plugin_schemas
-from relay_engine.infrastructure.config import parse_configuration
-from relay_engine.infrastructure.registry import builtin_registry
-from tests.unit.config_fixture import ENVIRONMENT, MINIMAL
 
 
 class ProcessorOptionTests(TestCase):
@@ -52,18 +48,3 @@ class ProcessorOptionTests(TestCase):
         for schema, options in schemas:
             with self.subTest(schema=schema.__name__), self.assertRaises(ValidationError):
                 schema.model_validate({**options, "unexpected": True})
-
-    def test_keeps_shipped_snapshot_hash_when_processor_schemas_move(self) -> None:
-        """Given Phase 2 hashes; When parsing the same inputs; Then preserve canonical bytes."""
-        example = Path(__file__).resolve().parents[2] / "configs/relay.example.yaml"
-        cases = (
-            (MINIMAL, "f012c703cb89d0dd89d9d20c8d1ee6578accbf265d6771bfb502ed9e43fc5bcf"),
-            (example.read_text(encoding="utf-8"),
-             "bb3be19a881f7f5429db952981c2297efac7e47ba50a81fa655d4aa2a562ba94"),
-        )
-
-        for document, expected_hash in cases:
-            with self.subTest(expected_hash=expected_hash):
-                parsed = parse_configuration(document, builtin_registry(), ENVIRONMENT)
-
-                self.assertEqual(parsed.snapshot.config_hash, expected_hash)

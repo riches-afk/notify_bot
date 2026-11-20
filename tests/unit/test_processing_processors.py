@@ -80,7 +80,8 @@ class ProcessorTests(IsolatedAsyncioTestCase):
 
     async def test_prefixes_literally_when_prefix_contains_template_syntax(self) -> None:
         """Given a literal prefix; When processing; Then prepend it without interpolation."""
-        processor = TEXT_PREFIX_FACTORY.create(PrefixOptions(prefix="{source} $literal "))
+        factory: PluginFactory[PrefixOptions, Processor] = TEXT_PREFIX_FACTORY
+        processor = factory.create(PrefixOptions(prefix="{source} $literal "))
 
         result = await processor.process(inbound(TextContent(text="ready")))
 
@@ -161,15 +162,6 @@ class ProcessorTests(IsolatedAsyncioTestCase):
                     await processor.process(inbound(content))
 
                 self.assertEqual(raised.exception.code, "processor_input_kind")
-
-    async def test_creates_runnable_protocol_adapter_when_factory_is_typed(self) -> None:
-        """Given a protocol-typed factory; When creating; Then its adapter processes real input."""
-        factory: PluginFactory[PrefixOptions, Processor] = TEXT_PREFIX_FACTORY
-        processor = factory.create(PrefixOptions(prefix="prefix: "))
-
-        result = await processor.process(inbound(TextContent(text="body")))
-
-        self.assertEqual(result, TextContent(text="prefix: body"))
 
 
 class ProcessorSchemaTests(TestCase):
