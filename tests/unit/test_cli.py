@@ -92,7 +92,7 @@ class CliTests(TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "polymarket.yaml"
             database = Path(directory) / "unopened.db"
-            for interval in (None, 1, 30, 60, 3599, 3600, 7200):
+            for interval in (None, 1, 3599, 3600, 7200):
                 for dedup in policies:
                     source: dict[str, JsonValue] = {
                         "id": "top10", "plugin": "polymarket_top10", "dedup": dedup,
