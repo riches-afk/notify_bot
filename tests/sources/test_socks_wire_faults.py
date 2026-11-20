@@ -7,29 +7,19 @@ from tests.sources.http_proxy_test_support import checkpoint
 from tests.sources.socks_wire_faults import SocksWireFaults, WireCase
 
 
-def test_marks_closure_when_reader_receives_fin() -> None:
+@pytest.mark.parametrize("reset", (False, True), ids=("fin", "reset"))
+def test_marks_closure_when_reader_reports_fin_or_reset(reset: bool) -> None:
     async def scenario() -> None:
-        # Given a real reader whose peer has delivered terminal EOF.
+        # Given a real reader with a terminal FIN or connection reset.
         reader = asyncio.StreamReader()
-        reader.feed_eof()
+        if reset:
+            reader.set_exception(ConnectionResetError(errno.ECONNRESET, "Connection reset by peer"))
+        else:
+            reader.feed_eof()
         controls = SocksWireFaults(WireCase())
         # When observing the reader boundary.
         await controls._observe_closed(reader)
-        # Then FIN is evidence of physical peer closure.
-        assert controls.peer_closed.is_set()
-
-    asyncio.run(scenario(), debug=True)
-
-
-def test_marks_closure_when_reader_reports_connection_reset() -> None:
-    async def scenario() -> None:
-        # Given the exact terminal error delivered by Linux after a peer reset.
-        reader = asyncio.StreamReader()
-        reader.set_exception(ConnectionResetError(errno.ECONNRESET, "Connection reset by peer"))
-        controls = SocksWireFaults(WireCase())
-        # When observing the same public reader boundary as negotiation failures.
-        await controls._observe_closed(reader)
-        # Then RST proves physical closure just as FIN does.
+        # Then FIN and RST both prove physical peer closure.
         assert controls.peer_closed.is_set()
 
     asyncio.run(scenario(), debug=True)
