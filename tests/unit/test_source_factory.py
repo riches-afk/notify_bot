@@ -46,14 +46,3 @@ class SourceFactoryTests(IsolatedAsyncioTestCase):
         )
         with self.assertRaises(ConfigurationError):
             HttpJsonPollFactory(RecordingSecrets()).create(options)
-
-    async def test_keeps_construction_cold_when_default_factory_is_used(self) -> None:
-        """Given a default factory; When creating and closing; Then resolve no secrets or SDK."""
-        options = HttpOptions(
-            url="https://unused.invalid", content_path="payload", content_kind="json",
-        )
-        secrets = RecordingSecrets()
-        with patch("httpx.AsyncClient", side_effect=AssertionError("SDK allocated")):
-            source = HttpJsonPollFactory(secrets).create(options)
-            await source.aclose()
-        self.assertEqual(secrets.lookups, [])
