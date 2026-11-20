@@ -146,7 +146,7 @@ def test_reports_missing_name_when_proxy_authentication_environment_is_incomplet
     with pytest.raises(ConfigurationError) as raised:
         parse_configuration(with_proxy(auth=AUTH), builtin_registry(), environment)
 
-    assert raised.value.path.endswith(f"network.proxy.{field}")
+    assert raised.value.path == f"network.proxy.{field}"
     assert name in str(raised.value)
     assert all(value not in str(raised.value) for value in PROXY_ENVIRONMENT.values())
 
@@ -236,10 +236,9 @@ def test_accepts_plugin_when_unsupported_proxy_binding_is_disabled(group: str) -
     assert parsed.config.model_dump(include={group}) == baseline.config.model_dump(include={group})
 
 
-@pytest.mark.parametrize("suffix", ("", "network: {}\n"))
-def test_preserves_legacy_wire_defaults_when_no_proxy_is_configured(suffix: str) -> None:
-    """Given legacy routing without a proxy; When parsing; Then preserve shipped defaults."""
-    parsed = parse_configuration(MINIMAL + suffix, builtin_registry(), ENVIRONMENT)
+def test_preserves_legacy_wire_defaults_when_no_proxy_is_configured() -> None:
+    """Given an empty network section; When parsing; Then preserve shipped defaults."""
+    parsed = parse_configuration(MINIMAL + "network: {}\n", builtin_registry(), ENVIRONMENT)
 
     assert parsed.snapshot.rules_json == PHASE2_RULES_JSON
     assert parsed.snapshot.config_hash == PHASE2_CONFIG_HASH

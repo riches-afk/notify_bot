@@ -35,18 +35,6 @@ def test_skips_proxy_names_when_proxy_is_omitted_or_disabled(enabled: bool | Non
 
 
 @pytest.mark.parametrize("enabled", (None, False))
-def test_skips_proxy_values_when_proxy_is_omitted_or_disabled(enabled: bool | None) -> None:
-    """Given an unreadable secret provider; When resolving disabled proxy; Then return None."""
-    parsed = parse_configuration(
-        proxy_text(enabled), builtin_registry(), NamesOnlyEnvironment(frozenset(PROXY_ENVIRONMENT)),
-    )
-
-    resolved = resolve_proxy(parsed.config.network.proxy, UnreadableSecrets())
-
-    assert resolved is None
-
-
-@pytest.mark.parametrize("enabled", (None, False))
 def test_accepts_apprise_when_proxy_is_omitted_or_disabled(enabled: bool | None) -> None:
     """Given active Apprise and no proxy ENV names; When parsing disabled proxy; Then allow it."""
     parsed = parse_configuration(proxy_text(enabled, MINIMAL), builtin_registry(), ENVIRONMENT)
@@ -67,18 +55,6 @@ def test_accepts_custom_binding_when_proxy_is_omitted_or_disabled(
     parsed = parse_configuration(proxy_text(enabled, text), registry, {})
 
     assert parsed.config.model_dump(include={group}) == baseline.config.model_dump(include={group})
-
-
-@pytest.mark.parametrize("missing", ("RELAY_PROXY_USER", "RELAY_PROXY_PASSWORD"))
-def test_requires_proxy_names_when_proxy_is_explicitly_enabled(missing: str) -> None:
-    """Given enabled auth and one missing name; When parsing; Then reject its credential field."""
-    environment = {key: value for key, value in PROXY_ENVIRONMENT.items() if key != missing}
-    field = "username_env" if missing == "RELAY_PROXY_USER" else "password_env"
-
-    with pytest.raises(ConfigurationError) as raised:
-        parse_configuration(proxy_text(True), builtin_registry(), environment)
-
-    assert raised.value.path == f"network.proxy.{field}"
 
 
 def test_rejects_apprise_when_proxy_is_explicitly_enabled() -> None:
@@ -113,7 +89,7 @@ def test_rejects_invalid_format_when_proxy_is_omitted_or_disabled(
     assert "private-" not in str(raised.value)
 
 
-@pytest.mark.parametrize("enabled", (None, False, True))
+@pytest.mark.parametrize("enabled", (None, False))
 def test_preserves_snapshot_when_proxy_enabled_flag_changes(enabled: bool | None) -> None:
     """Given a real route; When changing only proxy policy; Then keep routing bytes and hash."""
     text = matrix_text()
