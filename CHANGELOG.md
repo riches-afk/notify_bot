@@ -6,6 +6,19 @@
 
 ## Unreleased
 
+### 2026-11-19
+
+#### Changed
+
+- Removed redundant test smoke checks and duplicate proxy-validation scenarios, retaining
+  historical snapshot, cold-construction and credential-privacy witnesses. Mutation sampling
+  rejected one deletion, preserving independent pipeline error-code and identity checks.
+  FIN/reset closure checks now share a parametrized body without losing either
+  case; CLI interval checks retain defaults and boundaries rather than repeated ordinary inputs.
+  Production code, dependencies, stored formats and existing failing tests are unchanged.
+  The scope, retained fault witnesses, measured results and verification limits are recorded
+  in `docs/test-suite-slimming.md`.
+
 ### 2026-11-16
 
 #### Changed
