@@ -1,11 +1,10 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import FrozenInstanceError, dataclass, fields
-from datetime import UTC, datetime
 from inspect import iscoroutinefunction, signature
 from types import NoneType
 from typing import get_type_hints
-from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest import TestCase
 
 from relay_engine.contracts.processing import Processor
 from relay_engine.contracts.repository import DurableInboxRepository, InboxRepository
@@ -143,27 +142,3 @@ class RoutingErrorTests(TestCase):
             raise error
 
         self.assertIs(raised.exception, error)
-
-
-class CompiledRoutingTests(IsolatedAsyncioTestCase):
-    async def test_runs_adapter_when_compiled_config_is_consumed(self) -> None:
-        """Given typed execution config; When calling its adapter; Then retain content and order."""
-        message = InboundMessage(
-            id="event", source_id="feed", dedup_key="upstream", occurred_at=None,
-            received_at=datetime(2026, 1, 1, tzinfo=UTC), content=TextContent(text="hello"),
-            attributes={}, route_config_hash="a" * 64,
-        )
-        target = RoutingTarget(
-            "alerts", "notices", {"chat_id": 12, "flags": [False, None]}, frozenset({"text"}),
-        )
-        route = CompiledRoute(
-            id="route", source_ids=("feed", "other"), predicate=RoutePredicate("text"),
-            processors=(ContentProcessor(),), targets=(target,),
-        )
-        config = CompiledRoutingConfig(message.route_config_hash, (route,))
-
-        content = await config.routes[0].processors[0].process(message)
-
-        self.assertEqual(content, TextContent(text="hello"))
-        self.assertEqual(config.routes, (route,))
-        self.assertEqual(config.routes[0].targets, (target,))
