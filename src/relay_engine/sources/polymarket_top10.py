@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Callable
 from contextlib import AsyncExitStack
+from datetime import UTC, datetime
 from sys import exception
 from typing import Final
 
@@ -82,8 +83,10 @@ class PolymarketTop10Source:
                         raise SourceError("limit")
                     body.extend(chunk)
                 try:
+                    document = decode_page(bytes(body))
+                    acquired_at = datetime.now(UTC)
                     prepared = prepare_page(
-                        decode_page(bytes(body)), exclude_tag_ids=self._exclude_tag_ids,
+                        document, now=acquired_at, exclude_tag_ids=self._exclude_tag_ids,
                     )
                 except ValidationError:
                     raise SourceError("mapping") from None

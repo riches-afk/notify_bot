@@ -1,14 +1,11 @@
 import json
 from unittest import IsolatedAsyncioTestCase
 
-from pydantic import ValidationError
-
 from relay_engine.domain.models import JsonValue
 from relay_engine.domain.polymarket import PolymarketSettings
-from relay_engine.domain.polymarket_wire import PolymarketMarket
 from tests.sources.http_fixture import https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
-from tests.sources.polymarket_summary_fixture import nomination_parent, nominee
+from tests.sources.polymarket_summary_fixture import binary_parent, quoted_market
 
 
 class PolymarketProbabilityBoundaryTests(IsolatedAsyncioTestCase):
@@ -30,8 +27,6 @@ class PolymarketProbabilityBoundaryTests(IsolatedAsyncioTestCase):
                             "closed": False, "question": "private-market-heading",
                             "outcomes": outcomes, "outcomePrices": None,
                         }
-                        with self.assertRaises(ValidationError):
-                            PolymarketMarket.model_validate(market)
                         parent["markets"] = [market]
                         server.enqueue(response([parent]))
                         with self.assertLogs(level="ERROR") as captured:
@@ -45,7 +40,7 @@ class PolymarketProbabilityBoundaryTests(IsolatedAsyncioTestCase):
         """Given invalid prices and unchanged IDs; When fetched; Then log safely without advance."""
         invalid: tuple[JsonValue, ...] = (
             "private-not-json", "", " ", "{}", '"private-scalar"', "null", "0.5", "true",
-            "[]", '["0.5"]', '["0.2", "0.3", "0.4"]', ["0.5", "0.5"], {}, 1, True,
+            "[]", '["0.5"]', '["0.2", "0.3", "0.4"]', {}, 1, True,
             '[true, "0.5"]', '["0.5", false]', '[{}, "0.5"]', '[[], "0.5"]',
             '["private-price", "0.5"]', '["", "0.5"]', '[" ", "0.5"]',
             '["NaN", "0.5"]', '["Infinity", "0.5"]', '["-Infinity", "0.5"]',
@@ -63,8 +58,6 @@ class PolymarketProbabilityBoundaryTests(IsolatedAsyncioTestCase):
                             "closed": False, "question": "private-market-heading",
                             "outcomes": '["Up", "Down"]', "outcomePrices": prices,
                         }
-                        with self.assertRaises(ValidationError):
-                            PolymarketMarket.model_validate(market)
                         parent["markets"] = [market]
                         server.enqueue(response([parent]))
                         with self.assertLogs(level="ERROR") as captured:
@@ -75,8 +68,10 @@ class PolymarketProbabilityBoundaryTests(IsolatedAsyncioTestCase):
                         self.assertNotIn("private", "\n".join(captured.output))
 
     async def test_keeps_title_only_when_optional_details_exceed_event_size_cap(self) -> None:
-        """Given a fitting core and large known detail; When fetched; Then omit the whole block."""
-        parent = nomination_parent([nominee("1", "Outcome " + "x" * 500, ("0.4", "0.6"))])
+        """Given oversized unknown detail; When fetched; Then omit the whole block."""
+        parent: dict[str, JsonValue] = {**binary_parent(), "markets": [
+            {**quoted_market(question="Which outcome " + "x" * 500), "outcomes": ["Up", "Down"]},
+        ]}
         with https_server() as server:
             server.enqueue(response([{"id": parent["id"], "title": parent["title"]}]))
             async with polymarket_source(server) as source:

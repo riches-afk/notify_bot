@@ -3,7 +3,8 @@ from unittest import IsolatedAsyncioTestCase
 
 from relay_engine.domain.models import JsonValue, TextContent
 from relay_engine.domain.polymarket import format_probability
-from relay_engine.domain.polymarket_wire import PolymarketMarket
+from relay_engine.domain.polymarket_parsing import parse_parent
+from relay_engine.domain.polymarket_types import ParsedParent
 from tests.sources.http_fixture import https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
 
@@ -38,19 +39,20 @@ class PolymarketProbabilityTests(IsolatedAsyncioTestCase):
         self,
     ) -> None:
         """Given mixed numeric wire values; When parsed/formatted; Then keep raw two-decimal %."""
-        market = PolymarketMarket.model_validate({
+        parent = parse_parent({"markets": [{
             "closed": False, "question": "Price boundaries?",
             "outcomes": '["Impossible", "Certain", "Tiny", "Rounded up", "Rounded down"]',
             "outcomePrices": '["0", 1, "0.00001", 0.123456, "0.876543"]',
-        })
-        assert market.outcomes is not None and market.outcome_prices is not None
-        for label, price, expected in zip(
-            market.outcomes, market.outcome_prices,
+        }]})
+        assert isinstance(parent, ParsedParent)
+        quotes = parent.markets[0].quotes
+        assert quotes is not None
+        for quote, expected in zip(
+            quotes,
             ("0.00%", "100.00%", "0.00%", "12.35%", "87.65%"), strict=True,
         ):
-            with self.subTest(label=label):
-                assert price is not None
-                self.assertEqual(format_probability(price), expected)
+            with self.subTest(label=quote.label):
+                self.assertEqual(format_probability(quote.price), expected)
 
     async def test_keeps_title_only_when_market_question_is_unavailable(self) -> None:
         """Given missing/null questions without proof; When fetched; Then omit group details."""

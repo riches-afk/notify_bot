@@ -18,12 +18,10 @@ from relay_engine.domain.models import (
 from relay_engine.domain.network import Socks5Proxy
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket_types import (
-    AmbiguousSummary,
-    KnownSummary,
+    GenericSummary,
     ParentDetails,
     ParseFailureSummary,
     PreparedPage,
-    UnknownSummary,
 )
 
 
@@ -102,7 +100,9 @@ def format_probability(price: Decimal) -> str:
 
 def _optional_lines(details: ParentDetails) -> tuple[str, ...]:
     match details:
-        case KnownSummary(markets=markets, volume_24hr=volume, slug=slug, total_markets=total):
+        case GenericSummary(markets=()):
+            return ()
+        case GenericSummary(markets=markets, volume_24hr=volume, slug=slug, total_markets=total):
             lines = []
             if volume is not None:
                 lines.append(f"24h volume: {volume:,.2f}")
@@ -112,10 +112,9 @@ def _optional_lines(details: ParentDetails) -> tuple[str, ...]:
                 lines.append(f"Markets shown: {len(markets)}/{total}")
             for market in markets:
                 lines.append(f"{market.heading} (market-implied probabilities):")
-                lines.extend(f"  {quote.label}: {format_probability(quote.price)}"
-                             for quote in market.quotes)
+                lines.append(f"  {market.quote.label}: {format_probability(market.quote.price)}")
             return tuple(lines)
-        case UnknownSummary() | AmbiguousSummary() | ParseFailureSummary():
+        case ParseFailureSummary():
             return ()
         case unreachable:
             assert_never(unreachable)

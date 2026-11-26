@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import UTC, datetime
 from typing import Final
 from unittest import IsolatedAsyncioTestCase, TestCase
 from urllib.parse import parse_qsl
@@ -13,7 +14,7 @@ from relay_engine.domain.polymarket_summary import prepare_page
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.sources.http_fixture import https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
-from tests.sources.polymarket_summary_fixture import digest_text, sports_parent
+from tests.sources.polymarket_summary_fixture import binary_parent, digest_text
 
 POLICY: Final = frozenset({"100639", "21", "1"})
 HEADER: Final = "Polymarket Top 10 by 24h volume (excluding configured tags)"
@@ -133,7 +134,10 @@ class PolymarketTagFilterTests(IsolatedAsyncioTestCase):
 class PolymarketTagBudgetTests(TestCase):
     def test_rejects_complete_titles_when_enabled_header_exceeds_text_budget(self) -> None:
         """Given ten titles fitting only the legacy header; When enabled; Then reject, never cut."""
-        page = prepare_page([event(str(index), "x" * 592) for index in range(10)])
+        page = prepare_page(
+            [event(str(index), "x" * 592) for index in range(10)],
+            now=datetime(2026, 11, 26, tzinfo=UTC),
+        )
         legacy = observation_batch(page, None, MAX_EVENT_BYTES)
         self.assertLessEqual(len(digest_text(legacy).encode()), 6000)
 
@@ -144,7 +148,7 @@ class PolymarketTagBudgetTests(TestCase):
 
     def test_rejects_complete_event_when_enabled_header_exceeds_serialized_budget(self) -> None:
         """Given a serialized cap fitting legacy text; When enabled; Then include header bytes."""
-        page = prepare_page([event("1", "Full title")])
+        page = prepare_page([event("1", "Full title")], now=datetime(2026, 11, 26, tzinfo=UTC))
         legacy = observation_batch(page, None, MAX_EVENT_BYTES)
         cap = len(legacy.events[0].model_dump_json().encode())
 
@@ -155,12 +159,12 @@ class PolymarketTagBudgetTests(TestCase):
 
     def test_omits_optional_block_when_enabled_header_consumes_remaining_budget(self) -> None:
         """Given a cap fitting legacy details; When enabled; Then retain the complete title only."""
-        page = prepare_page([sports_parent()])
+        page = prepare_page([binary_parent()], now=datetime(2026, 11, 26, tzinfo=UTC))
         legacy = observation_batch(page, None, MAX_EVENT_BYTES)
         cap = len(legacy.events[0].model_dump_json().encode())
-        self.assertIn("Full-game winner", digest_text(legacy))
+        self.assertIn("Yes: 25.50%", digest_text(legacy))
 
         batch = observation_batch(page, None, cap, tag_filter_enabled=True)
 
-        self.assertEqual(digest_text(batch), HEADER + "\n1. Steelers vs. Bengals")
+        self.assertEqual(digest_text(batch), HEADER + "\n1. Signal arrival")
         self.assertLessEqual(len(batch.events[0].model_dump_json().encode()), cap)

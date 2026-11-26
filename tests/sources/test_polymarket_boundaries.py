@@ -10,7 +10,7 @@ from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.models import JsonValue
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
-from relay_engine.domain.polymarket_wire import PolymarketOptional
+from relay_engine.domain.polymarket_wire import PolymarketHeader
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.sources.http_fixture import HttpResponse, https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
@@ -57,7 +57,7 @@ class PolymarketBoundaryTests(IsolatedAsyncioTestCase):
                 for fields in invalid:
                     with self.subTest(fields=fields):
                         with self.assertRaises(ValidationError):
-                            PolymarketOptional.model_validate(fields)
+                            PolymarketHeader.model_validate(fields)
                         server.enqueue(response([{**event("1", "Safe core"), **fields}]))
                         with self.assertLogs(level="ERROR") as captured:
                             batch = await source.fetch(None)

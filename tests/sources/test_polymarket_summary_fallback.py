@@ -7,19 +7,19 @@ from tests.sources.http_fixture import HttpResponse, https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
 from tests.sources.polymarket_summary_fixture import (
     WireObject,
+    binary_parent,
     digest_text,
-    moneyline,
-    sports_parent,
+    quoted_market,
 )
 
 
 class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
-    async def test_keeps_only_rank_and_title_when_parent_type_is_unknown(self) -> None:
-        """Given valid optional data without type evidence; When fetched; Then retain only core."""
+    async def test_keeps_only_rank_and_title_when_no_unknown_candidate_is_displayable(self) -> None:
+        """Given an unnamed nonbinary market; When fetched; Then retain only the core."""
         parent = event("unknown", "Unclassified forecast")
         parent["markets"] = [{
             "closed": False, "active": True, "archived": False, "acceptingOrders": True,
-            "question": "Unverified child?", "outcomes": '["Yes", "No"]',
+            "question": None, "outcomes": '["Up", "Down"]',
             "outcomePrices": '["0.65", "0.35"]',
         }]
         with https_server() as server:
@@ -29,21 +29,25 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
         self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Unclassified forecast"])
 
     async def test_keeps_healthy_sibling_when_one_parent_has_a_malformed_child(self) -> None:
-        """Given bad child data beside a verified game; When fetched; Then deliver both cores."""
+        """Given two child defects; When fetched; Then recover with one original ordinal report."""
         broken: WireObject = {
-            **sports_parent(), "id": "broken", "title": "Safe parent title",
-            "markets": [moneyline(), {**moneyline(), "outcomePrices": "private-bad-quotes"}],
+            **binary_parent(), "id": "broken", "title": "Safe parent title",
+            "markets": [False, {**quoted_market(), "groupItemTitle": "Recovered"},
+                        {**quoted_market("bad"), "outcomePrices": "private-bad-quotes"}],
         }
         with https_server() as server:
-            server.enqueue(response([broken, sports_parent()]))
+            server.enqueue(response([event("empty"), broken, binary_parent()]))
             async with polymarket_source(server) as source:
-                batch = await source.fetch(None)
-        broken_text, healthy = digest_text(batch).split("2. Steelers vs. Bengals", 1)
-        self.assertEqual(broken_text.splitlines()[1:], ["1. Safe parent title"])
-        self.assertRegex(healthy, r"Steelers[^\w\n]*25\.50%")
-        self.assertRegex(healthy, r"Bengals[^\w\n]*74\.50%")
-        self.assertEqual(healthy.count("%"), 2)
-        self.assertNotRegex(healthy, r"1H Moneyline|1Q Moneyline|Spread:")
+                with self.assertLogs(level="ERROR") as captured:
+                    batch = await source.fetch(None)
+        broken_text, healthy = digest_text(batch).split("3. Signal arrival", 1)
+        self.assertIn("2. Safe parent title", broken_text)
+        self.assertIn("Markets shown: 1/3", broken_text)
+        self.assertIn("Will the signal arrive? (market-implied probabilities):\n  Yes: 25.50%",
+                      broken_text)
+        self.assertIn("Yes: 25.50%", healthy)
+        self.assertEqual(len(captured.records), 1)
+        self.assertIn("parent_ordinal=2", captured.output[0])
 
     async def test_falls_back_per_parent_when_optional_fields_are_malformed(self) -> None:
         """Given invalid optional wire shapes; When fetched; Then report ERROR and keep core."""
@@ -52,28 +56,29 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
             {"markets": [12]}, {"markets": [[]]},
             {"volume24hr": "private-volume"}, {"volume24hr": True}, {"volume24hr": -1},
             {"slug": "../private-slug"}, {"slug": []}, {"slug": ""},
-            {"electionType": []}, {"negRisk": "private-flag"},
-            {"sport": "private-sport"}, {"sport": {"sport": []}},
+            {"negRisk": "private-flag"}, {"description": []},
+            {"active": "true"}, {"closed": 1}, {"archived": "false"},
+            {"negRiskMarketID": []},
         )
         child_errors: tuple[dict[str, JsonValue], ...] = (
-            {"outcomes": "private-not-json"}, {"outcomes": ["Yes", "No"]},
+            {"outcomes": "private-not-json"},
             {"outcomes": '["", "No"]'}, {"outcomes": '[true, "No"]'},
             {"outcomes": '["Yes"]'}, {"outcomes": "{}"},
-            {"outcomePrices": "private-not-json"}, {"outcomePrices": [0.3, 0.7]},
+            {"outcomePrices": "private-not-json"},
             {"outcomePrices": '["0.3"]'}, {"outcomePrices": '["-0.001", "0.9"]'},
             {"outcomePrices": '["1.001", "0.1"]'},
             {"outcomePrices": '["NaN", "0.1"]'}, {"outcomePrices": '[true, "0.1"]'},
             {"question": []}, {"groupItemTitle": 42}, {"description": {}},
             {"closed": "false"}, {"active": 1}, {"archived": "false"},
-            {"acceptingOrders": "true"}, {"sportsMarketType": []},
+            {"acceptingOrders": "true"},
             {"negRiskMarketID": []},
         )
-        invalid += tuple({"markets": [{**moneyline(), **fields}]} for fields in child_errors)
+        invalid += tuple({"markets": [{**quoted_market(), **fields}]} for fields in child_errors)
         with https_server() as server:
             async with polymarket_source(server) as source:
                 for index, fields in enumerate(invalid):
                     with self.subTest(case=index):
-                        parent = {**sports_parent(), "title": "Safe core", **fields}
+                        parent = {**binary_parent(), "title": "Safe core", **fields}
                         server.enqueue(response([parent]))
                         with self.assertLogs(level="ERROR"):
                             batch = await source.fetch(None)
@@ -84,8 +89,8 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
         canary = "synthetic-private-detail-canary"
         private_url = "https://private.example.invalid/" + canary
         parent: WireObject = {
-            **sports_parent(), "title": "Safe public parent",
-            "markets": [{**moneyline(), "outcomes": canary, "question": private_url}],
+            **binary_parent(), "title": "Safe public parent",
+            "markets": [{**quoted_market(), "outcomes": canary, "question": private_url}],
         }
         with https_server() as server:
             server.enqueue(response([parent]))
@@ -100,13 +105,14 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
 
     async def test_logs_without_emitting_when_bad_details_have_unchanged_parent_ids(self) -> None:
         """Given a v1 baseline and bad details; When IDs match; Then report but not advance."""
-        signature = hashlib.sha256(b'["1258853"]').hexdigest()
+        signature = hashlib.sha256(b'["binary"]').hexdigest()
         checkpoint: dict[str, JsonValue] = {
             "version": 1, "last_signature": signature, "revision": 7,
         }
         parent: WireObject = {
-            **sports_parent(),
-            "markets": [{**moneyline(), "outcomePrices": "private-unchanged-canary"}],
+            **binary_parent(),
+            "markets": [quoted_market(),
+                        {**quoted_market("broken"), "outcomePrices": "private-unchanged-canary"}],
         }
         with https_server() as server:
             server.enqueue(response([parent]))
@@ -144,7 +150,7 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 for fields in invalid:
                     with self.subTest(fields=fields):
-                        parent: WireObject = {**sports_parent(), "markets": [False], **fields}
+                        parent: WireObject = {**binary_parent(), "markets": [False], **fields}
                         server.enqueue(response([parent, event("healthy")]))
                         with self.assertRaises(SourceError) as raised:
                             await source.fetch(None)
@@ -168,7 +174,7 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
     async def test_rejects_page_when_core_ids_repeat_or_parent_count_exceeds_ten(self) -> None:
         """Given duplicate IDs or eleven parents; When fetched; Then core page limits stay fatal."""
         pages = (
-            [sports_parent(), sports_parent()],
+            [binary_parent(), binary_parent()],
             [event(str(index)) for index in range(11)],
         )
         with https_server() as server:

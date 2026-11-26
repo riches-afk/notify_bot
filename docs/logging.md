@@ -142,11 +142,13 @@ Apprise 的 Boolean 失败也不能证明 HTTP 状态、Retry-After 或远端消
 
 ### Polymarket Optional-Detail Fallback
 
-`polymarket_top10` 的 optional slug、volume、category/status 或 market detail 解析失败时，
-只将受影响 parent 降为 rank/title-only，不保留 volume、link、说明或 child details；健康 parent
-仍可提供紧凑详情。`Unknown`、`Ambiguous`、primary unavailable 或详情预算不足同样只保留 rank/title，
-但正常的分类不确定、缺少报价与预算省略不是 parse ERROR。具体选择与预算见
-[Source Contract](decisions/polymarket-matrix-e2ee.md#verified-compact-selection)。
+`polymarket_top10` 的 consumed parent header 或 markets container 解析失败时，
+受影响 parent 只保留 rank/title。子 market 缺陷独立恢复，健康兄弟项仍可提供通用详情；
+部分恢复的 parent 仍报告一次原始 ordinal。`unknown` 可展示完整问题与实际结果报价，
+没有可展示项或详情预算不足时才只保留 rank/title。普通分类不确定、metadata disagreement、
+缺少报价、空 `markets`、日期全部过期与预算省略不是 parse ERROR；格式错误的报价、
+数组长度不匹配或非法子项 volume 仍报告，即使其他子项成功恢复。具体选择与预算见
+[Source Contract](decisions/polymarket-matrix-e2ee.md#generic-compact-selection)。
 
 Source 可接收 `on_parse_fallback` callback，只传一个 `int` ordinal，范围 `1..10`，表示该次
 API parent 顺序中的位置，不是上游 event/market ID。每个 parent 每次 fetch 最多报告一次，
@@ -158,7 +160,8 @@ checkpoint，也能观察到 malformed optional data；这不触发重复投递�
   `reason=None`、`backlog=None`。既有 telemetry 再交给 owned JSON writer，不另建日志队列。
 - JSON 记录为 `ERROR`，固定 `error_code=optional_details_invalid`；除常规固定 envelope 与 code 外，
   只带配置的 `source_id` 和 `parent_ordinal`，不携带上游身份或解析数据。与其他 owned JSON 一样，
-  它受 `engine.log_level` 过滤，并写 stderr 与已配置的 `engine.log_file`；`CRITICAL` 会过滤它。
+  它受 `engine.log_level` 过滤，并写入当前选择的 sink：配置 `engine.log_file` 时仅写文件，
+  否则写 stderr；`CRITICAL` 会过滤它。
 - 未提供 callback 时，Source 使用标准库 module logger 发出固定 ERROR，通常可在 stderr 看见，
   也可由调用方 logger 捕获；它不调用 `basicConfig`，不重配 root 或 SDK logger，也不保证进入
   engine JSON/file sink。提供 callback 后走 callback 路径，不再额外发这条直接日志。

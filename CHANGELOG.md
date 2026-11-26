@@ -26,12 +26,39 @@
   forward independent immutable policies; options remain outside routing snapshots
   and hashes. Real config-check subprocess tests cover safe rejection and cold
   database/log paths without resolving secrets or starting acquisition.
-
-#### Fixed
-
-- Corrected the Polymarket runtime fallback test's stale dual-sink assumption to
-  cover both existing exclusive logger sink choices, retaining attribution, privacy
-  and fetch-counter assertions and adding unselected-sink/lifetime checks.
+- Added a deterministic ten-parent Polymarket integration fixture covering all five generic
+  kinds, recovered malformed children and duplicate-ID exclusions. Real verified loopback
+  intake, routing and fake delivery assert exact Source/inbox/delivery text equality, original
+  order/full titles/counts, one successful durable attempt and no DLQ. Existing contract-owner
+  tests now exercise pending-text preservation across restart with price/kind/date-node changes,
+  unchanged-ID suppression, v1 changed-list replay, oversized UTF-8 whole-block omission and
+  original recovery ordinals after HTTP cleanup. This is synthetic loopback coverage, with no
+  provider recognition or interoperability claim and no production behavior change.
+- Added the fifth generic Polymarket kind, `numeric_ladder`, with complete bounded question
+  grammar, exact Decimal thresholds and literal units/operators. Full-match quantity parsing
+  enforces reserved-suffix precedence, proper comma grouping, multiplier attachment and one
+  currency/unit marker; ambiguous attached text and ranges remain unknown. All original children
+  establish the family independently of quotes/status, using the shared explicit-deadline parser
+  for equal semantic windows. Independent numeric/date/category evidence preserves conflicts,
+  including duplicate or mixed numeric nodes and negative-risk contradictions.
+  Representative selection takes the specified consecutive usable window around the exact
+  closest-to-50% quote, preserving nonmonotonic prices, IDs, ordinals and full questions. Zero,
+  one or two usable quotes retain numeric classification; no numeric expiration filter is added.
+  Direct grammar, quantity, evidence and selection regressions cover these contracts. Existing
+  ordered-ID emission, checkpoint v1, stored messages, transport and dependencies are unchanged.
+- Added deterministic cumulative Polymarket `date_ladder` recognition using bounded occurrence
+  questions and explicit absolute deadlines. ISO offset timestamps normalize to UTC; calendar
+  dates require trailing UTC or exact description corroboration, with conflicting timezone
+  evidence rejected. Recognition retains all original children before selecting the nearest
+  three eligible, fully quoted, unexpired nodes. Duplicate instants, mixed scales, inconsistent
+  descriptions and negative-risk contradictions remain unknown, including competing category
+  labels. An expired recognized ladder remains empty without reviving quotes through fallback.
+- Added immutable generic Polymarket parsing evidence and an independent per-market parser.
+  It retains every original child ordinal and raw market count, separates structural evidence
+  from strict status and complete Decimal quote eligibility, accepts direct or once-encoded
+  arrays, normalizes outcome identities, and distinguishes unavailable data from parse defects.
+  Malformed child volume only removes ranking metadata; duplicate supplied market IDs are
+  retained as exclusion metadata. Direct behavior tests cover recovery and numeric boundaries.
 
 #### Changed
 
@@ -40,6 +67,47 @@
   decision record now describe server-filtered Top 10 semantics, complete-page
   validation, exact filtered text, unchanged durable identities and pending
   content, state-preserving rollback and the limits of prior upstream samples.
+- `prepare_page(document, *, now, exclude_tag_ids=frozenset())` and
+  `classify_event(parent, *, now, parent_title)` now require
+  an aware observation time; naive values raise a caller `ValueConstraintError` before provider
+  fallback. The Source captures one UTC time per decoded page, and tracked direct callers use
+  fixed aware times. Calendar `by` expires at next midnight and `before` at that day's start;
+  timestamp `by` includes equality while `before` excludes it. Domain code reads no clock.
+- Polymarket compact summaries now use topic-independent `binary`, `categorical`, `date_ladder`,
+  `numeric_ladder` and `unknown` selection through the independent parser. Each selected market
+  retains its original ordinal, optional ID and one real Decimal quote; unknown summaries show
+  complete questions and explicit outcomes ranked by child volume. Categorical evidence covers every original
+  child and requires consistent negative-risk membership, unique option labels, exact question
+  substitution and conservative description consistency. Missing quotes do not erase structure.
+- Coordinated generic fixture and source/durable-delivery coverage replaces retired specialist
+  assertions while preserving core validation, safe reporting, original counts, title reservation,
+  whole-block byte admission and v1 ID-only emission. Recovered child defects still report once
+  per parent after cleanup; malformed ranking volume preserves usable quotes. No checkpoint,
+  storage, transport, configuration, dependency or Matrix migration is required; stored content
+  is unchanged.
+- Reconciled the operational selection, parsing, fallback and test documentation with the completed
+  five-kind contract, including empty summaries, unsupported grammar and mixed durable delivery.
+  Consolidated this date's entries to describe final behavior; older historical records remain intact.
+
+#### Fixed
+
+- Corrected the Polymarket runtime fallback test's stale dual-sink assumption to
+  cover both existing exclusive logger sink choices, retaining attribution, privacy
+  and fetch-counter assertions and adding unselected-sink/lifetime checks.
+- Identical common child descriptions now preserve categorical, date and numeric families
+  when they mention each verified variable once. Missing rules, repeated own spans and
+  unexplained differences still prevent recognition; expired date quotes remain omitted.
+- Numeric pivot precision now treats every valid Decimal zero representation identically,
+  including signed exponent notation, without rejecting quotes or failing page preparation.
+- Categorical quote ordering now compares supplied Decimal values directly, preserving
+  differences beyond the default arithmetic precision and original API order for true ties.
+
+#### Removed
+
+- Removed sports/nomination selectors, settlement templates, specialty result wrappers and
+  recursive optional market schemas. Former sport/election/market-type and ordinal metadata
+  are ignored extras; direct header validation is owned by `PolymarketHeader` and quote parsing
+  by `parse_parent`. Shared tests use synthetic generic fixtures.
 
 ### 2026-11-20
 

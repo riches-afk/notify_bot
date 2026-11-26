@@ -1,11 +1,13 @@
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
 
 from relay_engine.application.source_runner import SourceRunner
 from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
 from relay_engine.domain.inbox import ContentWindowDedup, DedupPolicy, ExternalIdDedup
-from relay_engine.domain.models import SourceBatch
+from relay_engine.domain.models import SourceBatch, TextContent
 from relay_engine.domain.polling import PollBinding
 from relay_engine.domain.repository import BatchCommit
 from relay_engine.domain.routing_retry import RoutingRetryPolicy
@@ -17,17 +19,26 @@ from tests.application.source_runner_fixture import Reports
 from tests.application.source_runtime_fixture import source_configuration
 from tests.sources.http_fixture import HttpResponse, https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
+from tests.sources.polymarket_mixed_fixture import MIXED_NOW, MIXED_TEXT, mixed_page
+from tests.sources.polymarket_summary_fixture import quoted_market
 
 
 class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
     async def test_retains_pending_digest_when_restart_observes_same_available_list(self) -> None:
-        """Given persisted but undelivered work; When restarted; Then use the durable baseline."""
+        """Given pending mixed text; When restart changes details/time; Then retain the baseline."""
         parsed = source_configuration([polymarket_config()])
         reports, notifications = Reports(), []
-        with TemporaryDirectory() as directory, https_server() as server:
+        with (TemporaryDirectory() as directory, https_server() as server,
+              patch("relay_engine.sources.polymarket_top10.datetime") as clock):
             settings = SqliteSettings(Path(directory) / "top10.db")
             checkpoints = []
             for cycle in range(2):
+                parents = mixed_page()
+                clock.now.return_value = MIXED_NOW
+                if cycle == 1:
+                    clock.now.return_value = datetime(2027, 1, 1, tzinfo=UTC)
+                    parents[0]["markets"] = [quoted_market(prices=("0.9", "0.1"))]
+                    parents[1]["markets"] = [quoted_market()]
                 async with (
                     open_polling_storage(
                         settings, routing_retry_policy=RoutingRetryPolicy(),
@@ -44,15 +55,17 @@ class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
                         on_committed=lambda: notifications.append("commit"),
                     )
                     if cycle == 1:
-                        server.enqueue(response([event("1")]))
+                        server.enqueue(response(parents))
                         suppressed = await source.fetch(await inbox.get_checkpoint("top10"))
                         self.assertEqual(suppressed.events, ())
                         self.assertFalse(suppressed.has_checkpoint)
-                    server.enqueue(response([event("1")]))
+                        self.assertIsNone(suppressed.checkpoint)
+                    server.enqueue(response(parents))
                     await runner.run_once()
                     checkpoints.append(await inbox.get_checkpoint("top10"))
                     pending = await inbox.list_due_events(9_000_000_000_000, 10)
                     self.assertEqual(len(pending), 1)
+                    self.assertEqual(pending[0].content, TextContent(text=MIXED_TEXT))
                     self.assertEqual(pending[0].route_config_hash, parsed.snapshot.config_hash)
                     self.assertEqual(await inbox.load_snapshot(parsed.snapshot.config_hash),
                                      parsed.snapshot)

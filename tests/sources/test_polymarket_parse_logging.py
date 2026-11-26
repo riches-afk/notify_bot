@@ -13,6 +13,7 @@ from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.sources.polymarket_fixture import event
+from tests.sources.polymarket_summary_fixture import digest_text, quoted_market
 
 
 def fallback_parent(identifier: str = "private-id-canary") -> dict[str, JsonValue]:
@@ -40,8 +41,12 @@ class PolymarketParseLoggingTests(IsolatedAsyncioTestCase):
     async def test_reports_each_parent_once_when_optional_fields_fail(self) -> None:
         """Given two malformed parents; When fetching; Then report original ordinals once each."""
         ordinals: list[int] = []
+        recovered: dict[str, JsonValue] = {**fallback_parent("first"), "markets": [
+            False, {**quoted_market(), "outcomePrices": "private-bad-price"},
+            quoted_market("healthy"),
+        ]}
         source = offline_source([
-            event("healthy"), fallback_parent("first"), fallback_parent("second"),
+            event("healthy"), recovered, fallback_parent("second"),
         ], ordinals.append)
         self.addAsyncCleanup(source.aclose)
 
@@ -96,11 +101,13 @@ class PolymarketParseLoggingTests(IsolatedAsyncioTestCase):
     async def test_waits_for_physical_cleanup_when_callback_is_ready(self) -> None:
         """Given gated close; When parsing falls back; Then physical close precedes emit."""
         closing, release = asyncio.Event(), asyncio.Event()
-        order: list[str] = []
+        order: list[str | int] = []
 
         class GatedBody(httpx.AsyncByteStream):
             async def __aiter__(self) -> AsyncIterator[bytes]:
-                yield json.dumps([fallback_parent()]).encode()
+                yield json.dumps([event("first"), {**fallback_parent(), "markets": [
+                    False, quoted_market(),
+                ]}]).encode()
 
             async def aclose(self) -> None:
                 closing.set()
@@ -111,7 +118,7 @@ class PolymarketParseLoggingTests(IsolatedAsyncioTestCase):
             return httpx.Response(200, stream=GatedBody())
 
         source = PolymarketTop10Source(
-            PolymarketSettings(), on_parse_fallback=lambda ordinal: order.append("reported"),
+            PolymarketSettings(), on_parse_fallback=order.append,
             client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handle)),
         )
         self.addAsyncCleanup(source.aclose)
@@ -121,9 +128,11 @@ class PolymarketParseLoggingTests(IsolatedAsyncioTestCase):
             self.assertEqual(order, [])
         finally:
             release.set()
-            await fetching
+            batch = await fetching
 
-        self.assertEqual(order, ["closed", "reported"])
+        self.assertEqual(order, ["closed", 2])
+        self.assertIn("Markets shown: 1/2", digest_text(batch))
+        self.assertIn("Yes: 25.50%", digest_text(batch))
 
     async def test_propagates_callback_defect_when_http_and_parse_have_finished(self) -> None:
         """Given callback defects; When reporting; Then never misclassify as HTTP failure."""

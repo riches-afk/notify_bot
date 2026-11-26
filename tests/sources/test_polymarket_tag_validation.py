@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
 
@@ -13,7 +14,7 @@ from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.polymarket_summary import prepare_page
 from relay_engine.domain.polymarket_tags import PolymarketTagCollection, has_excluded_tag
-from relay_engine.domain.polymarket_wire import PolymarketOptional
+from relay_engine.domain.polymarket_wire import PolymarketHeader
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.sources.http_fixture import https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
@@ -171,7 +172,10 @@ class PolymarketTagOrderingTests(TestCase):
         ]
 
         with self.assertRaises(ValidationError) as raised:
-            prepare_page(parents, exclude_tag_ids=frozenset({"21"}))
+            prepare_page(
+                parents, now=datetime(2026, 11, 26, tzinfo=UTC),
+                exclude_tag_ids=frozenset({"21"}),
+            )
 
         self.assertEqual(raised.exception.errors()[0]["loc"], (0, "id"))
 
@@ -188,18 +192,24 @@ class PolymarketTagOrderingTests(TestCase):
                 PolymarketTagCollection, "model_validate", side_effect=AssertionError("tag-first"),
             ) as tags:
                 with self.assertRaises(ValidationError):
-                    prepare_page(page, exclude_tag_ids=frozenset({"21"}))
+                    prepare_page(
+                        page, now=datetime(2026, 11, 26, tzinfo=UTC),
+                        exclude_tag_ids=frozenset({"21"}),
+                    )
                 tags.assert_not_called()
 
     def test_skips_optional_parsing_when_valid_tag_match_rejects_page(self) -> None:
         """Given bad optional data and excluded tags; When preparing; Then skip details."""
         parents: JsonValue = [fallback_parent(), {**event("excluded"), "tags": [{"id": "21"}]}]
         with (
-            patch.object(PolymarketOptional, "model_validate", wraps=(
-                PolymarketOptional.model_validate
+            patch.object(PolymarketHeader, "model_validate", wraps=(
+                PolymarketHeader.model_validate
             )) as optional,
             self.assertRaises(SourceError) as raised,
         ):
-            prepare_page(parents, exclude_tag_ids=frozenset({"21"}))
+            prepare_page(
+                parents, now=datetime(2026, 11, 26, tzinfo=UTC),
+                exclude_tag_ids=frozenset({"21"}),
+            )
         self.assertEqual(raised.exception.code, "mapping")
         optional.assert_not_called()
