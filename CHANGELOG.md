@@ -6,6 +6,14 @@
 
 ## Unreleased
 
+### 2026-11-26
+
+#### Added
+
+- Added a reusable Polymarket canonical tag-ID type and strict, frozen response-tag
+  models. Enabled exclusions validate the complete collection before matching IDs;
+  an empty policy preserves the legacy bypass of tag validation.
+
 ### 2026-11-20
 
 #### Changed
