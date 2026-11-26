@@ -21,6 +21,17 @@
   parsing, and renders explicit filtered header/empty text. One-request acquisition,
   checkpoint v1, ordered-ID signatures, revisions, retry identities and pending
   content remain compatible; SQLite restart and both dedup modes are covered.
+- Added strict `options.exclude_tag_ids` configuration with canonical string IDs,
+  duplicate normalization and YAML alias support. Polling and streaming factories
+  forward independent immutable policies; options remain outside routing snapshots
+  and hashes. Real config-check subprocess tests cover safe rejection and cold
+  database/log paths without resolving secrets or starting acquisition.
+
+#### Fixed
+
+- Corrected the Polymarket runtime fallback test's stale dual-sink assumption to
+  cover both existing exclusive logger sink choices, retaining attribution, privacy
+  and fetch-counter assertions and adding unselected-sink/lifetime checks.
 
 ### 2026-11-20
 

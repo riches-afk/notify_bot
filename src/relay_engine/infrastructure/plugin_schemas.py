@@ -11,6 +11,7 @@ from pydantic import (
 from relay_engine.domain.client_options import AppriseOptions as AppriseOptions
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.matrix_options import MatrixOptions as MatrixOptions
+from relay_engine.domain.polymarket_tags import PolymarketTagId
 from relay_engine.domain.processor_options import CompactOptions as CompactOptions
 from relay_engine.domain.processor_options import JsonFieldOptions as JsonFieldOptions
 from relay_engine.domain.processor_options import JsonToTextOptions as JsonToTextOptions
@@ -29,7 +30,12 @@ PATH_PATTERN: Final = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"
 
 
 class PolymarketTop10Options(StrictModel):
-    pass
+    exclude_tag_ids: list[PolymarketTagId] = Field(default_factory=list, strict=True)
+
+    @field_validator("exclude_tag_ids", mode="after")
+    @classmethod
+    def normalize_exclude_tag_ids(cls, value: list[PolymarketTagId]) -> list[PolymarketTagId]:
+        return sorted(set(value), key=lambda identifier: (len(identifier), identifier))
 
 
 class HttpOptions(StrictModel):

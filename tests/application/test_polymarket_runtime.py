@@ -33,10 +33,12 @@ class PolymarketRuntimeTests(IsolatedAsyncioTestCase):
             def trusted_source(
                 settings: PolymarketSettings, *,
                 on_parse_fallback: Callable[[int], None] | None = None,
+                exclude_tag_ids: frozenset[str] = frozenset(),
             ) -> PolymarketTop10Source:
                 received.append(settings)
                 return PolymarketTop10Source(
                     settings, endpoint=server.url + "/events", on_parse_fallback=on_parse_fallback,
+                    exclude_tag_ids=exclude_tag_ids,
                     client_factory=lambda: httpx.AsyncClient(
                         verify=server.ssl_context, trust_env=False,
                     ),
@@ -67,10 +69,12 @@ class PolymarketRuntimeTests(IsolatedAsyncioTestCase):
             def trusted_source(
                 settings: PolymarketSettings, *,
                 on_parse_fallback: Callable[[int], None] | None = None,
+                exclude_tag_ids: frozenset[str] = frozenset(),
             ) -> PolymarketTop10Source:
                 self.assertEqual(settings.max_event_bytes, 250)
                 return PolymarketTop10Source(
                     settings, endpoint=server.url + "/events", on_parse_fallback=on_parse_fallback,
+                    exclude_tag_ids=exclude_tag_ids,
                     client_factory=lambda: httpx.AsyncClient(
                         verify=server.ssl_context, trust_env=False,
                     ),
@@ -148,9 +152,12 @@ class PolymarketRuntimeTests(IsolatedAsyncioTestCase):
         def configured_source(
             settings: PolymarketSettings, *,
             on_parse_fallback: Callable[[int], None] | None = None,
+            exclude_tag_ids: frozenset[str] = frozenset(),
         ) -> PolymarketTop10Source:
             received.append(settings)
-            return PolymarketTop10Source(settings, on_parse_fallback=on_parse_fallback)
+            return PolymarketTop10Source(
+                settings, on_parse_fallback=on_parse_fallback, exclude_tag_ids=exclude_tag_ids,
+            )
 
         with patch("relay_engine.application.polymarket_factory.PolymarketTop10Source",
                    configured_source):

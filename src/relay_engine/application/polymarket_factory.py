@@ -18,7 +18,10 @@ class PolymarketTop10Factory:
     on_parse_fallback: Callable[[int], None] | None = field(default=None, kw_only=True)
 
     def create(self, config: PolymarketTop10Options) -> PolymarketTop10Source:
-        return PolymarketTop10Source(self.settings, on_parse_fallback=self.on_parse_fallback)
+        return PolymarketTop10Source(
+            self.settings, on_parse_fallback=self.on_parse_fallback,
+            exclude_tag_ids=frozenset(config.exclude_tag_ids),
+        )
 
 
 def report_parse_fallback(
