@@ -116,7 +116,8 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
             thresholds.sort(key=lambda pair: (pair[0], pair[1].ordinal))
             if thresholds:
                 with localcontext() as context:
-                    context.prec = max(len(market.quote.price.as_tuple().digits)
+                    context.prec = max(1 if market.quote.price.is_zero()
+                                       else len(market.quote.price.as_tuple().digits)
                                        - market.quote.price.adjusted() + 1
                                        for _, market in thresholds)
                     pivot = min(range(len(thresholds)), key=lambda index: (

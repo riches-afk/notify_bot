@@ -69,6 +69,8 @@
 
 #### Fixed
 
+- Numeric pivot precision now treats every valid Decimal zero representation identically,
+  including signed exponent notation, without rejecting quotes or failing page preparation.
 - Categorical quote ordering now compares supplied Decimal values directly, preserving
   differences beyond the default arithmetic precision and original API order for true ties.
 

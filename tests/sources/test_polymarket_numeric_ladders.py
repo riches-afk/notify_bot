@@ -121,3 +121,21 @@ def test_ignores_auxiliary_ordinals_when_question_thresholds_and_deadlines_are_e
     assert (summary.kind, [(m.id, m.ordinal, m.quote.price) for m in summary.markets]) == (
         "numeric_ladder", [(None, 2, Decimal("0.2")), ("numeric-1", 1, Decimal("0.1"))],
     )
+
+
+@pytest.mark.parametrize("zero", ["0", "0e1", "0e2", "0e20", "-0e3", "0.000"])
+def test_prepares_numeric_page_when_valid_zero_quotes_use_exponent_notation(zero: str) -> None:
+    # Given complete eligible quotes whose zero representation must not alter pivot behavior.
+    parent = numeric_parent(("200", "100"))
+    for child in children(parent):
+        child["outcomePrices"] = [zero, "1"]
+    # When real page preparation computes exact distances from one half.
+    summary = numeric_summary(parent)
+    # Then both original nodes remain quoted in threshold order without a page exception.
+    assert (summary.kind, summary.total_markets, summary.eligible_markets) == (
+        "numeric_ladder", 2, 2,
+    )
+    assert [(market.id, market.ordinal, market.quote) for market in summary.markets] == [
+        ("numeric-2", 2, ProbabilityQuote("Yes", Decimal(zero))),
+        ("numeric-1", 1, ProbabilityQuote("Yes", Decimal(zero))),
+    ]
