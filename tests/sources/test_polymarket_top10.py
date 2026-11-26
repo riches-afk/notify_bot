@@ -1,14 +1,38 @@
 import hashlib
 import json
+from datetime import UTC, datetime
 from unittest import IsolatedAsyncioTestCase
+from unittest.mock import call, patch
 from urllib.parse import parse_qs
 
 from relay_engine.domain.models import TextContent
 from tests.sources.http_fixture import https_server
+from tests.sources.polymarket_date_fixture import date_parent
 from tests.sources.polymarket_fixture import event, polymarket_source, response
+from tests.sources.polymarket_summary_fixture import digest_text
 
 
 class PolymarketTop10Tests(IsolatedAsyncioTestCase):
+    async def test_shares_one_time_when_decoded_page_has_multiple_date_parents(self) -> None:
+        """Given midnight expiry; When fetched twice; Then each page uses one aware clock value."""
+        early = datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
+        late = datetime(2027, 1, 1, tzinfo=UTC)
+        parent = date_parent(("2026-12-30 UTC", "2026-12-31 UTC"))
+        with https_server() as server:
+            async with polymarket_source(server) as source:
+                with patch("relay_engine.sources.polymarket_top10.datetime") as clock:
+                    clock.now.side_effect = (early, late)
+                    batches = []
+                    for _ in range(2):
+                        server.enqueue(response([parent, {**parent, "id": "second"}]))
+                        batches.append(await source.fetch(None))
+                    self.assertEqual(clock.now.call_args_list, [call(UTC), call(UTC)])
+        self.assertEqual(digest_text(batches[0]).count("Yes: 20.00%"), 2)
+        self.assertEqual(
+            digest_text(batches[1]),
+            "Polymarket Top 10 by 24h volume\n1. Signal deadlines\n2. Signal deadlines",
+        )
+
     async def test_emits_complete_parent_digest_when_baseline_is_missing(self) -> None:
         """Given nested markets and inverse volumes; When fetched; Then preserve parent order."""
         first, second = event("2", "First parent"), event("1", "Second parent")

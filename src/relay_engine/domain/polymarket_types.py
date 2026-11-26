@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
-type SummaryKind = Literal["binary", "categorical", "unknown"]
+type SummaryKind = Literal["binary", "categorical", "date_ladder", "unknown"]
 
 @dataclass(frozen=True, slots=True)
 class ProbabilityQuote:

@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Callable
 from contextlib import AsyncExitStack
+from datetime import UTC, datetime
 from sys import exception
 from typing import Final
 
@@ -77,7 +78,9 @@ class PolymarketTop10Source:
                         raise SourceError("limit")
                     body.extend(chunk)
                 try:
-                    prepared = prepare_page(decode_page(bytes(body)))
+                    document = decode_page(bytes(body))
+                    acquired_at = datetime.now(UTC)
+                    prepared = prepare_page(document, now=acquired_at)
                 except ValidationError:
                     raise SourceError("mapping") from None
             except (httpx.RequestError, httpx.InvalidURL, TimeoutError):

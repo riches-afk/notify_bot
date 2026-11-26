@@ -66,7 +66,8 @@ order stay unchanged; classification adds no SDK requests, retries or pagination
 ### Generic Compact Selection
 
 Classification uses one immutable summary with `kind`, selected markets, exact original and
-eligible counts, parent volume and slug. Current kinds are `binary`, `categorical` and `unknown`.
+eligible counts, parent volume and slug. Current kinds are `binary`, `categorical`, `date_ladder`
+and `unknown`.
 Every selected record retains its original 1-based ordinal, optional supplied ID, heading and one
 actual `ProbabilityQuote`. All topics use the same structural rules; parent titles provide display
 context only. `sport`, `sportsMarketType`, `electionType`, `groupItemThreshold`, `sortBy` and
@@ -92,8 +93,8 @@ context only. `sport`, `sportsMarketType`, `electionType`, `groupItemThreshold`,
   ranks ahead of missing volume; malformed volume is reported and treated as missing ranking
   metadata while preserving quotes. Yes/No uses the actual Yes quote; other outcome sets use the
   highest supplied price with original outcome-index ties. No event-level probability is inferred.
-  Date/numeric ladder recognition is not implemented in this cutover; unsupported questions use
-  these same unknown rules, regardless of title or auxiliary ordinal fields.
+  Numeric ladder recognition remains unimplemented; unsupported questions use these same unknown
+  rules, regardless of title or auxiliary ordinal fields.
 - `outcomes` and `outcomePrices` accept direct arrays or strings encoding one array. Labels are
   actual nonblank strings with distinct NFC/trim/casefold identities; trimmed spelling is displayed.
   Prices accept decimal strings or numbers, remain `Decimal`, and must be finite within `0..1`;
@@ -107,10 +108,50 @@ headers or a non-list markets container produce parent detail failure. Child def
 independently, retaining every original list slot for structure, counts and ordinal reporting.
 A structurally unreadable sibling prevents multi-market recognition; a quote-only defect does not.
 All entries sharing a supplied duplicate ID are excluded from selection, and duplicate IDs prevent
-categorical recognition. Missing IDs stay missing. Eligible counts precede question/display filtering.
+recognized multi-market families. Missing IDs stay missing. Eligible counts precede question/display
+and date-expiration filtering.
 `Markets shown: selected/total` uses the exact raw list length, including malformed/inactive children,
 when selected items omit originals. At most three markets contribute one quote each. Zero selected
 items, parent detail failure or budget refusal leaves only rank/title without isolated metadata notes.
+
+### Explicit Cumulative Dates
+
+Date recognition accepts only `Will <nonempty literal subject> <verb> <by|before> <deadline>?`,
+where the verb is exactly `happen`, `occur`, `start`, `begin`, `end`, `launch` or `complete`.
+Grammar keywords are case-insensitive; the subject and all remaining fixed text stay literal after
+NFC/whitespace normalization. Every original child must have Yes/No structure and the same subject,
+verb and temporal operator, including inactive/unquoted children. A single original child retains
+the ordinary binary rule. Parent titles, `endDate` and auxiliary ordinal fields cannot repair evidence.
+
+Absolute timestamps use `YYYY-MM-DDTHH:MM[:SS[.ffffff]]Z` or explicit `+HH:MM`/`-HH:MM` offsets;
+values normalize to UTC. Calendar deadlines accept `YYYY-MM-DD`, `Month D, YYYY` or `D Month YYYY`
+with the twelve full English months or their three-letter abbreviations. They require trailing
+` UTC` or the exact standalone sentence `All deadlines are UTC.` in the parent or common child
+description. Labels cannot corroborate UTC. Any explicit non-UTC deadline timezone in another
+question, description or group label vetoes the calendar interpretation, even alongside UTC
+corroboration. Calendar validity is checked; naive/yearless/relative/slash dates, non-UTC
+abbreviations and unconsumed text are unsupported. Mixed calendar/timestamp scales and equivalent
+UTC instants cannot form distinct ladder nodes.
+
+Child descriptions must all be absent, identical, or identical after replacing only one occurrence
+of the verified deadline span. Partial presence, repeated spans or unexplained differences prevent
+recognition. Date and categorical evidence are evaluated independently. Cumulative evidence with
+parent or any-child `negRisk=true` is contradictory and stays unknown; categorical labels cannot
+hide duplicate dates, mixed scales or unsupported cumulative deadlines.
+
+Select up to three strictly eligible, fully quoted unexpired nodes in ascending semantic deadline
+order, retaining each full question and actual Yes price. Calendar `by D` expires at the start of
+`D+1` UTC; `before D` expires at the start of `D` UTC. Timestamp `by T` permits `now == T`;
+`before T` requires `now < T`. Eligible counts precede expiration. With no remaining nodes,
+the summary stays `date_ladder` with an empty detail block; unknown fallback never revives them.
+
+`prepare_page(document, *, now: datetime)` and
+`classify_event(parent, *, now: datetime, parent_title: str)` require an aware caller time.
+Naive values, including `tzinfo` with no UTC offset, raise caller `ValueConstraintError` before
+provider parsing/fallback. The Source captures exactly one `datetime.now(UTC)` per decoded page
+and passes it throughout pure preparation/classification. Domain code reads no clock. Direct
+callers must supply their aware observation time; there is no optional-time default or second API.
+Date-node/time-only changes retain the existing ordered-parent-ID suppression and checkpoint v1.
 
 ### Plaintext And Event Budgets
 
@@ -450,6 +491,9 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
 - [Summary selection](../../tests/sources/test_polymarket_summary_selection.py)、
   [per-parent fallback](../../tests/sources/test_polymarket_summary_fallback.py) 与
   [byte budgets](../../tests/sources/test_polymarket_summary_budget.py)：通用结构选择、子项恢复、rank/title-only 边界与完整 block 预算。
+- [Date ladders](../../tests/sources/test_polymarket_date_ladders.py)、
+  [date evidence](../../tests/sources/test_polymarket_date_evidence.py) 与
+  [time API](../../tests/sources/test_polymarket_date_time_api.py)：固定 aware 时间的日期语法、时区冲突、边界、原始节点及过期选择。
 - [Summary delivery](../../tests/application/test_polymarket_summary_delivery.py)：loopback HTTPS 经 durable intake、routing 和 fake Client 的 fallback/healthy sibling 契约，不是 live Matrix 验收。
 - [Durable checkpoint](../../tests/application/test_polymarket_checkpoint.py)：原子 intake 与持久 baseline。
 - [CLI provision](../../tests/application/test_matrix_operator_provision.py)：专用身份、upload 不确定恢复与离线 inspect。

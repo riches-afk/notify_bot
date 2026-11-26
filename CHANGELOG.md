@@ -10,6 +10,13 @@
 
 #### Added
 
+- Added deterministic cumulative Polymarket `date_ladder` recognition using bounded occurrence
+  questions and explicit absolute deadlines. ISO offset timestamps normalize to UTC; calendar
+  dates require trailing UTC or exact description corroboration, with conflicting timezone
+  evidence rejected. Recognition retains all original children before selecting the nearest
+  three eligible, fully quoted, unexpired nodes. Duplicate instants, mixed scales, inconsistent
+  descriptions and negative-risk contradictions remain unknown, including competing category
+  labels. An expired recognized ladder remains empty without reviving quotes through fallback.
 - Added immutable generic Polymarket parsing evidence and an independent per-market parser.
   It retains every original child ordinal and raw market count, separates structural evidence
   from strict status and complete Decimal quote eligibility, accepts direct or once-encoded
@@ -21,6 +28,13 @@
 
 #### Changed
 
+- `prepare_page(document, *, now)` and `classify_event(parent, *, now, parent_title)` now require
+  an aware observation time; naive values raise a caller `ValueConstraintError` before provider
+  fallback. The Source captures one UTC time per decoded page, and tracked direct callers use
+  fixed aware times. Calendar `by` expires at next midnight and `before` at that day's start;
+  timestamp `by` includes equality while `before` excludes it. Domain code reads no clock.
+  Numeric ladder grammar/selection remains unimplemented; v1 identity, stored messages and
+  transport/configuration/dependency contracts are unchanged.
 - Polymarket compact summaries now use topic-independent binary, categorical and unknown
   structure selection through the independent parser. Each selected market retains its original
   ordinal, optional ID and one real Decimal quote; unknown summaries show complete questions

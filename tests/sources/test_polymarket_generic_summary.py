@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -21,7 +22,7 @@ def test_retains_provenance_when_recovered_unknown_has_unrenderable_eligible_chi
         {**quoted_market(), "id": None, "volume24hr": "bad-volume"},
     ]}]
     # When the actual preparation path assembles the generic summary.
-    page = prepare_page(document)
+    page = prepare_page(document, now=datetime(2026, 11, 26, tzinfo=UTC))
     # Then eligible count precedes display filtering and the selected original slot is retained.
     assert page.parse_fallbacks == (1,)
     assert page.parents[0].details == GenericSummary(
@@ -40,7 +41,7 @@ def test_refuses_binary_promotion_when_original_multi_market_structure_is_unread
         bad_child, option_market("blue", "Blue", ("0.3", "0.7")),
     ])]
     # When prepared without deleting original children.
-    page = prepare_page(document)
+    page = prepare_page(document, now=datetime(2026, 11, 26, tzinfo=UTC))
     # Then neither categorical nor singleton binary can replace the original unknown structure.
     details = page.parents[0].details
     assert isinstance(details, GenericSummary)
@@ -60,7 +61,7 @@ def test_keeps_recognized_kind_empty_when_parent_status_disallows_details(
         option_market("other", "Other", ("0.8", "0.2")),
     ]), **fields}]
     # When prepared.
-    page = prepare_page(document)
+    page = prepare_page(document, now=datetime(2026, 11, 26, tzinfo=UTC))
     # Then no detail is selected; exact original/eligible counts and recognized type survive.
     assert page.parents[0].details == GenericSummary(
         "categorical", (), 2, 2, 90.5, "selected-color",
@@ -75,7 +76,7 @@ def test_selects_named_other_when_original_group_has_an_actual_other_option() ->
         option_market("other", "Other", ("0.8", "0.1")),
     ])]
     # When prepared.
-    page = prepare_page(document)
+    page = prepare_page(document, now=datetime(2026, 11, 26, tzinfo=UTC))
     # Then raw non-normalized probabilities and original IDs/order remain inspectable.
     details = page.parents[0].details
     assert isinstance(details, GenericSummary)

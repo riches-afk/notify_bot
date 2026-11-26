@@ -1,6 +1,9 @@
 import re
+from datetime import datetime
 from typing import assert_never
 
+from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.polymarket_dates import date_family
 from relay_engine.domain.polymarket_types import (
     GenericSummary,
     MarketSummary,
@@ -51,8 +54,10 @@ def _categorical(parent: ParsedParent) -> bool:
     return len(questions) == 1 and len(descriptions) == 1
 
 
-def classify_event(parent: ParsedParent, *, parent_title: str) -> GenericSummary:
+def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) -> GenericSummary:
     """Recognize original structure before choosing eligible, fully quoted representatives."""
+    if now.utcoffset() is None:
+        raise ValueConstraintError("Polymarket observation time must be aware")
     kind: SummaryKind = "unknown"
     selected: list[MarketSummary] = []
     candidates = tuple(
@@ -72,18 +77,39 @@ def classify_event(parent: ParsedParent, *, parent_title: str) -> GenericSummary
                     structure.group_item_title or structure.question or parent_title,
                     child.quotes[structure.yes_index],
                 ))
-    elif _categorical(parent):
-        kind = "categorical"
-        for child in candidates:
-            assert child.quotes is not None and child.structure is not None
-            assert child.structure.yes_index is not None and child.structure.group_item_title
-            selected.append(MarketSummary(
-                child.ordinal, child.id, child.structure.group_item_title,
-                child.quotes[child.structure.yes_index],
-            ))
-        selected.sort(key=lambda market: (-market.quote.price, market.ordinal))
+    else:
+        dates = date_family(parent)
+        categorical = _categorical(parent)
+        nested_conflict = dates is not None and (
+            parent.neg_risk is True or any(child.structure is not None
+                                          and child.structure.neg_risk is True
+                                          for child in parent.markets)
+        )
+        if dates is not None and dates.valid and not nested_conflict and not categorical:
+            kind = "date_ladder"
+            for node in sorted(dates.nodes, key=lambda node: node.deadline.instant):
+                child = node.market
+                if child in candidates and node.unexpired(now):
+                    assert child.structure is not None and child.quotes is not None
+                    assert child.structure.yes_index is not None and child.structure.question
+                    selected.append(MarketSummary(
+                        child.ordinal, child.id, child.structure.question,
+                        child.quotes[child.structure.yes_index],
+                    ))
+        elif categorical and dates is None:
+            kind = "categorical"
     match kind:
-        case "binary" | "categorical":
+        case "categorical":
+            for child in candidates:
+                assert child.quotes is not None and child.structure is not None
+                assert child.structure.yes_index is not None and child.structure.group_item_title
+                selected.append(MarketSummary(
+                    child.ordinal, child.id, child.structure.group_item_title,
+                    child.quotes[child.structure.yes_index],
+                ))
+            selected.sort(key=lambda market: (-market.quote.price, market.ordinal))
+            markets = tuple(selected[:3])
+        case "binary" | "date_ladder":
             markets = tuple(selected[:3])
         case "unknown":
             ranked = sorted(candidates, key=lambda child: (
