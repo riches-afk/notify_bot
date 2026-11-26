@@ -1,12 +1,15 @@
 import hashlib
 import json
 import re
+from datetime import UTC, datetime
 from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
 
 from relay_engine.domain.models import JsonValue
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
 from tests.sources.http_fixture import https_server
+from tests.sources.polymarket_date_fixture import date_parent
 from tests.sources.polymarket_fixture import event, polymarket_source, response
 from tests.sources.polymarket_summary_fixture import (
     WireObject,
@@ -79,7 +82,7 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
         """Given an oversized question and a healthy sibling; When fetched; Then omit the block."""
         parent: WireObject = {
             **binary_parent(), "id": "long", "title": "Long question", "markets": [
-            {**quoted_market(question="Complete question " + "x" * 6500),
+            {**quoted_market(question="Complete question " + "\u4fe1\u53f7" * 1100),
              "outcomes": ["Up", "Down"]},
         ]}
         with https_server() as server:
@@ -117,21 +120,28 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.code, "limit")
 
     async def test_preserves_v1_occurrence_identity_when_selected_summary_changes(self) -> None:
-        """Given one durable baseline; When rankings repeat with new prices; Then keep v1 ID."""
+        """Given one durable baseline; When detail kinds change on replay; Then keep the v1 ID."""
         checkpoint: dict[str, JsonValue] = {
             "version": 1, "last_signature": hashlib.sha256(b'["prior"]').hexdigest(),
             "revision": 4,
         }
         ids = ["binary", "unclassified"]
         signature = hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode()).hexdigest()
-        with https_server() as server:
+        parents: tuple[WireObject, ...] = (
+            binary_parent(),
+            {**binary_parent(), "markets": [quoted_market(prices=("0.3", "0.7"))]},
+            {**categorical_parent([
+                option_market("red", "Red", ("0.6", "0.4")),
+                option_market("blue", "Blue", ("0.4", "0.6")),
+            ]), "id": "binary"},
+            {**date_parent(), "id": "binary"},
+        )
+        with (https_server() as server,
+              patch("relay_engine.sources.polymarket_top10.datetime") as clock):
+            clock.now.return_value = datetime(2026, 12, 31, 12, tzinfo=UTC)
             async with polymarket_source(server) as source:
-                for prices in ('["0.255", "0.745"]', '["0.3", "0.7"]'):
-                    with self.subTest(prices=prices):
-                        parent: WireObject = {
-                            **binary_parent(),
-                            "markets": [{**quoted_market(), "outcomePrices": prices}],
-                        }
+                for parent in parents:
+                    with self.subTest(parent=parent["title"]):
                         server.enqueue(response([parent, event("unclassified")]))
                         batch = await source.fetch(checkpoint)
                         self.assertTrue(batch.has_checkpoint)
@@ -141,21 +151,37 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
                         self.assertEqual(batch.events[0].external_id,
                                          f"polymarket-top10:v1:5:{signature}")
 
-    async def test_suppresses_observation_when_only_selected_probabilities_change(self) -> None:
-        """Given unchanged ordered IDs in v1 state; When prices change; Then emit nothing."""
-        checkpoint: dict[str, JsonValue] = {
-            "version": 1, "last_signature": hashlib.sha256(b'["binary","categorical"]').hexdigest(),
-            "revision": 8,
-        }
-        parent: WireObject = {
-            **binary_parent(), "markets": [{**quoted_market(), "outcomePrices": '["0.9", "0.1"]'}],
-        }
-        with https_server() as server:
-            server.enqueue(response([
-                parent, categorical_parent([option_market("blue", "Blue", ("0.42", "0.58"))]),
-            ]))
+    async def test_suppresses_observation_when_only_price_kind_or_date_nodes_change(self) -> None:
+        """Given unchanged IDs; When displayed details change; Then emit and advance nothing."""
+        early = datetime(2026, 12, 31, 12, tzinfo=UTC)
+        late = datetime(2027, 1, 1, tzinfo=UTC)
+        dates = date_parent((
+            "2026-12-31 UTC", "2027-01-01 UTC", "2027-01-02 UTC", "2027-01-03 UTC",
+        ))
+        category = categorical_parent([
+            option_market("red", "Red", ("0.6", "0.4")),
+            option_market("blue", "Blue", ("0.4", "0.6")),
+        ])
+        cases: tuple[tuple[str, WireObject, WireObject, datetime], ...] = (
+            ("price", binary_parent(),
+             {**binary_parent(), "markets": [quoted_market(prices=("0.9", "0.1"))]}, early),
+            ("kind", {**category, "markets": [quoted_market()]}, category, early),
+            ("date nodes", dates, dates, late),
+        )
+        with (https_server() as server,
+              patch("relay_engine.sources.polymarket_top10.datetime") as clock):
             async with polymarket_source(server) as source:
-                batch = await source.fetch(checkpoint)
-        self.assertEqual(batch.events, ())
-        self.assertFalse(batch.has_checkpoint)
-        self.assertIsNone(batch.checkpoint)
+                for label, before, after, observed_at in cases:
+                    with self.subTest(change=label):
+                        clock.now.return_value = early
+                        server.enqueue(response([before]))
+                        baseline = await source.fetch(None)
+                        clock.now.return_value = observed_at
+                        server.enqueue(response([after]))
+                        changed = await source.fetch(None)
+                        self.assertNotEqual(digest_text(changed), digest_text(baseline))
+                        server.enqueue(response([after]))
+                        batch = await source.fetch(baseline.checkpoint)
+                        self.assertEqual(batch.events, ())
+                        self.assertFalse(batch.has_checkpoint)
+                        self.assertIsNone(batch.checkpoint)

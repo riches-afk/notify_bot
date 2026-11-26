@@ -10,6 +10,14 @@
 
 #### Added
 
+- Added a deterministic ten-parent Polymarket integration fixture covering all five generic
+  kinds, recovered malformed children and duplicate-ID exclusions. Real verified loopback
+  intake, routing and fake delivery assert exact Source/inbox/delivery text equality, original
+  order/full titles/counts, one successful durable attempt and no DLQ. Existing contract-owner
+  tests now exercise pending-text preservation across restart with price/kind/date-node changes,
+  unchanged-ID suppression, v1 changed-list replay, oversized UTF-8 whole-block omission and
+  original recovery ordinals after HTTP cleanup. This is synthetic loopback coverage, with no
+  provider recognition or interoperability claim and no production behavior change.
 - Added the fifth generic Polymarket kind, `numeric_ladder`, with complete bounded question
   grammar, exact Decimal thresholds and literal units/operators. Full-match quantity parsing
   enforces reserved-suffix precedence, proper comma grouping, multiplier attachment and one
