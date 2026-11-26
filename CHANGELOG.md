@@ -13,6 +13,9 @@
 - Added a reusable Polymarket canonical tag-ID type and strict, frozen response-tag
   models. Enabled exclusions validate the complete collection before matching IDs;
   an empty policy preserves the legacy bypass of tag validation.
+- Added a reusable events-query serializer that preserves caller base pairs and
+  appends deterministic repeated `exclude_tag_id` keys without integer conversion
+  or imposing Top 10 endpoint policy.
 
 ### 2026-11-20
 
