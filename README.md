@@ -12,7 +12,8 @@
 ## 当前能力
 
 - HTTPS JSON 轮询与 WSS JSON 流采集，支持配置字段映射并保持 TLS 校验。
-- 按配置的正整数 `interval_seconds` 观察 Polymarket 按 `volume24hr` 排序的 parent events，榜单有序 IDs 变化时生成完整摘要。
+- 按配置的正整数 `interval_seconds` 观察 Polymarket 按 `volume24hr` 排序的 parent events，
+  支持服务端按配置的 tag IDs 排除，榜单有序 IDs 变化时生成完整摘要。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
 - 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任；onboarding 新状态默认 SAS、显式选择全 room 一次性 TOFU，另保留独立人工双指纹模式；
@@ -65,6 +66,19 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 [配置校验指南](docs/configuration-validation.md)。
 
 新增的 [Polymarket → Matrix profile](configs/polymarket-matrix.example.yaml) 独立于上述示例。
+其中既有 `top10` 的 `options: &polymarket_options` 示例配置为
+`exclude_tag_ids: ['1', '21', '100639']`，只接受严格 ASCII 正十进制字符串 ID，多个 ID 按 OR 排除；
+另一个既有 `polymarket_top10` source 可用 `options: *polymarket_options` 复用，无需新增来源。
+省略字段或用 `[]` 保留完整 legacy 行为。每轮只保留一次服务端过滤响应中的零至十个 parent events 及原顺序，
+不做本地删项、refill、分页或未过滤 fallback；命中排除 ID 或启用时 tags 格式无效会使整页失败。
+缺失、null 或空 tags 可保留事件，不证明分类完整。精确文本与完整验证顺序见
+[配置校验指南](docs/configuration-validation.md#polymarket-server-tag-exclusions)。
+有序 IDs 不变时，策略或文本变化不会发送或重置 v1 baseline；已持久化 pending 内容保持原样，source options 不进入 snapshot。
+新 binary 可用 `[]` 或省略字段回滚；回退旧 binary 前须移除字段并执行旧版只读 config check，
+保留数据库、source IDs、checkpoints、snapshots 与当前 Matrix crypto state。
+[先前 2026-11-26 样本与上游文档](docs/decisions/polymarket-matrix-e2ee.md#prior-gamma-evidence-2026-11-26)
+只是有限依据，不是本次调用、live 验收或永久 OR/filter-before-limit 保证。
+
 现有 MXID 的交互式 onboarding、六个 Matrix 环境名称的只读检查及原有手工运维流程见
 [Matrix E2EE 运行手册](docs/matrix-e2ee-runbook.md)。`.env` 文件不会自动加载。
 可用私有 onboarding 凭证文件供 `run` 消费，也可继续通过进程环境或 secret manager 注入实际值。

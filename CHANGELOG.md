@@ -33,6 +33,14 @@
   cover both existing exclusive logger sink choices, retaining attribution, privacy
   and fetch-counter assertions and adding unselected-sink/lifetime checks.
 
+#### Changed
+
+- Updated the tracked Polymarket/Matrix profile with quoted exclusion IDs and a
+  reusable YAML options anchor. README, configuration guidance and the Source
+  decision record now describe server-filtered Top 10 semantics, complete-page
+  validation, exact filtered text, unchanged durable identities and pending
+  content, state-preserving rollback and the limits of prior upstream samples.
+
 ### 2026-11-20
 
 #### Changed

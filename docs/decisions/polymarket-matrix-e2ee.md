@@ -14,7 +14,7 @@ onboarding 已接入新状态默认 SAS、显式选择 TOFU 的双模式入口�
 另保留独立人工双指纹模式。两种 onboarding 不能互作失败 fallback。它不是交易信号、净流入榜、网页 Trending
 抓取器，也不是通用 Matrix 客户端。
 
-- 来源采用固定 Gamma 查询，不 flatten 子 markets、不混合多个排行榜，避免结果定义漂移。
+- 来源采用固定 Gamma 基础查询，可按配置追加服务端 tag 排除；不 flatten 子 markets、不混合多个排行榜。
 - 使用 durable intake checkpoint 判定变化，不等待远端发送确认；让已有 inbox、retry/DLQ
   负责发送失败，避免 provider 故障破坏采集 baseline。
 - Matrix 采用独立的 `matrix_e2ee` client 与持久 crypto state，不走 Apprise，
@@ -41,27 +41,55 @@ limit=10
 offset=0
 ```
 
-榜单由返回的 **parent events** 定义，保留接口返回顺序，不在本地按 volume 重新排序。
-不是子 markets、网页 Trending，也不计算 net inflow。
-不跟随重定向，没有隐藏重试、分页或历史补采。
+非空 `options.exclude_tag_ids` 在基础查询后追加重复的 singular keys，例如
+`exclude_tag_id=1&exclude_tag_id=21&exclude_tag_id=100639`。多个 ID 按 OR 语义排除，
+只匹配 tag ID，不看 label/slug，也不硬编码类别 ID。配置必须是严格匹配 `^[1-9][0-9]*$`
+的 ASCII 正十进制字符串列表；不接受 numeric YAML、布尔值、null、浮点数、嵌套值、零、
+前导零、符号、空白或非 ASCII 数字，不把数字转成字符串。逐项验证后去重，按
+`(len(value), value)` 排序，不转整数或施加人为整数大小上限。
+
+榜单由这一次服务端过滤响应中的至多十个 eligible **parent events** 定义，保留全部返回项及原顺序，
+不在本地按 volume 重新排序。不是子 markets、网页 Trending，也不计算 net inflow。
+不跟随重定向，没有本地删项、refill、分页、隐藏重试、未过滤 fallback 或历史补采；十条是上限，不是保证数量。
 `polymarket_top10` 的 `interval_seconds` 可设为正整数，示例显式使用 `3600` 秒；
 省略该字段时仍采用通用 `SourceConfig` 默认值 `60` 秒，`3600` 不是 schema 默认值。
 `dedup.mode` 默认且推荐为 `external_id`，也可显式选择 `content_window`，但必须提供正整数
-`dedup.window_seconds`。空 `options: {}` 仍是能力边界，默认 source timeout 仍为 `15` 秒。
+`dedup.window_seconds`。`exclude_tag_ids` 默认 `[]`；省略该字段、`options: {}` 或省略 `options`
+均保留完整 legacy 查询、解析、文本、signature 和 checkpoint 行为。默认 source timeout 仍为 `15` 秒。
 每次启动后首轮调度等待完整的配置 interval，没有立即 fetch/test-send，也不追补停机期间的榜单。
 轮询不保证每个 interval 都有通知，配置通过也不证明符合上游速率限制。
 
 有效 page 是最多十条、ID 唯一的列表，零条或不足十条都有效。`id` 为非空且无空白的字符串。
 Missing/null `title` renders `Event {id}`; a present blank or non-string title is invalid.
-An empty list renders the digest header and `No active events available.`.
+The exact header and empty-page line are:
+
+| Policy | Header | Empty-page line |
+| --- | --- | --- |
+| Enabled | `Polymarket Top 10 by 24h volume (excluding configured tags)` | `No matching active events available.` |
+| Omitted or `[]` | `Polymarket Top 10 by 24h volume` | `No active events available.` |
+
 Malformed core IDs, titles, list structure, duplicate parent IDs or more than ten parents still
 reject acquisition with `mapping`; invalid JSON/UTF-8 remains `decode`. Network failures aren't
 converted to empty pages or partial digests. Failures don't advance the baseline, and an unknown
 checkpoint version is rejected before fetching.
 
+Enabled exclusions require each present non-null `tags` value to be a list of objects with
+canonical string IDs under the same rule as configuration. Invalid containers/entries,
+missing/null IDs or noncanonical IDs are mapping failures; duplicate valid tags are harmless,
+and labels/slugs are ignored. Missing, null or `[]` tags retain the event, which isn't proof
+of complete classification. Disabled exclusions don't validate tags.
+
+Validate every complete tag collection before rejecting any valid matched event, including
+later tags/records after an earlier match. Malformed tags raise genuine Pydantic
+`ValidationError`, mapped to safe `SourceError("mapping")` at the Source boundary; a valid
+excluded return directly rejects the whole observation with `SourceError("mapping") from None`.
+Neither path returns a partial batch/checkpoint or reaches optional parsing, fallback callbacks
+or fallback logs. Raw values, payloads and validation diagnostics aren't exposed.
+
 Compact selection is the default Source policy, replacing the full child-market digest without
-changing the Matrix adapter. The fixed query, one verified HTTPS request per poll and API parent
-order stay unchanged; classification adds no SDK requests, retries or pagination.
+changing the Matrix adapter. The fixed base query with configured exclusions, one verified HTTPS
+request per poll and API parent order define intake; classification adds no SDK requests, retries
+or pagination. Upstream evidence and its limits are [recorded below](#prior-gamma-evidence-2026-11-26).
 
 ### Verified Compact Selection
 
@@ -114,6 +142,7 @@ Later healthy parents can still receive details that fit. Never byte-cut text, t
 emit partial blocks or drop parents to make room. If the title bases alone exceed either limit,
 acquisition still fails with `limit`. The decoded response ceiling remains `33_554_432` bytes;
 these limits aren't process-memory guarantees.
+The longer enabled header participates in both existing text/event budgets without truncation.
 
 Optional parse failures are reported at most once per affected parent per fetch, after HTTP
 cleanup and before the unchanged-ID short-circuit. Normal `Unknown`/`Ambiguous` classification
@@ -139,11 +168,13 @@ revision: positive integer
 
 The transition is:
 
-1. Validate the existing checkpoint, fetch and validate all core parents; parse/classify optional details independently and report parse fallbacks after HTTP cleanup.
-2. Compare the ordered-ID signature with `last_signature`.
-3. If unchanged, return an empty event batch without advancing the checkpoint.
-4. If changed, emit one whole text digest, increment `revision` (initially `1`), and return the new checkpoint.
-5. Apply the configured inbox dedup policy and atomically commit any new event plus the checkpoint through the existing ingestion repository.
+1. Validate the existing checkpoint before fetching, then validate the complete original core page, including list size, unique IDs and ID/title rules.
+2. Validate the raw record page, then every enabled tag collection. Only after all tag validation succeeds may a valid excluded return reject the page.
+3. Parse/classify optional details independently using original ordinals; finish HTTP cleanup before fallback callbacks/logs. Callback defects propagate.
+4. Compare the ordered-ID signature with `last_signature` only after those phases.
+5. If unchanged, return an empty event batch without advancing the checkpoint.
+6. If changed, emit one whole text digest, increment `revision` (initially `1`), and return the new checkpoint.
+7. Apply the configured inbox dedup policy and atomically commit any new event plus the checkpoint through the existing ingestion repository.
 
 标题或 volume 等 metadata 单独变化不会产生新事件，榜单有序 IDs 不变时也不产生事件。
 成员或排序变化则生成**完整榜单摘要**，
@@ -159,6 +190,11 @@ The transition is:
 Price-only or other child-market-only changes likewise trigger no new delivery or checkpoint
 advancement when ordered parent IDs are unchanged. Checkpoint v1 and the external-ID format above
 stay unchanged; existing snapshots and stored rows aren't rewritten.
+Enabling, changing, reordering or clearing exclusions likewise preserves the baseline and
+suppresses policy/text-only changes with unchanged IDs; there's no forced header-refresh event.
+Repeated empty pages remain suppressed across restart. Failures consume no revision, and retrying
+against the same unadvanced baseline keeps the same external ID. Previously persisted pending
+notifications retain their original content and historical bindings, including their old header.
 
 ## Configuration And Composition
 
@@ -169,6 +205,12 @@ client ID 为 `matrix`、plugin 为 `matrix_e2ee`。来源产出 text，路由�
 示例现在显式使用 `./runtime/relay.db` 与 `./runtime/matrix`；操作配置、日志、备份、锁和凭证也在 `runtime/` 下，
 tracked example 留在 `configs/`。这里只改示例，不迁移既有操作配置或 persisted snapshots，
 不改变 schema/defaults、历史 `crypto_store_path` 默认值或 `destination.url_env` wire format。
+
+示例的 `top10.options: &polymarket_options` 使用 `exclude_tag_ids: ['1', '21', '100639']`。
+同一 YAML 中另一个既有 `polymarket_top10` source 可用 `options: *polymarket_options` 复用，
+不为演示新增生产 source。每个 source 独立校验/规范化，factory 复制成不可变 policy set。
+Source options 不进入 routing snapshot；routing 与 source identities 相同时，不同排除策略的
+`snapshot.rules_json` 和 `snapshot.config_hash` 完全相同。仍在 intake 前持久化原始 snapshot。
 
 `MatrixOptions` 默认引用 `MATRIX_HOMESERVER`、`MATRIX_USER_ID`、`MATRIX_DEVICE_ID`、
 `MATRIX_ACCESS_TOKEN`、`MATRIX_PICKLE_KEY`。目标再引用 `MATRIX_ROOM_ID`。
@@ -183,6 +225,16 @@ tracked example 留在 `configs/`。这里只改示例，不迁移既有操作�
 `NioMatrixSession`。factory、destination preflight、Runtime preflight 与历史 DLQ requeue
 均不打开 crypto 或网络；缺失 state 的首次发送拒绝继续，不自动 provision。
 调用者若供应 registry，必须提供所需 executable factory，不隐式回退。
+
+### Source Policy Rollback
+
+未来另行授权上线时，按[运行手册](../operating-runbook.md)停止并 drain 后替换代码/配置、执行只读
+config check；正常启动仍须对应授权。新 binary 上用 `exclude_tag_ids: []` 或省略该字段恢复 legacy。
+若退回拒绝该 unknown option 的旧 binary，先移除 `exclude_tag_ids`，再执行旧版 config check。
+保留同一数据库、source IDs、v1 checkpoints、snapshots 与当前 Matrix crypto state。
+首次有效且 ordered IDs 改变的 page 才产生下一个正常 revision；反复 `mapping` 失败仍保留 baseline，
+不能绕过校验、清状态、恢复旧数据库、重写 snapshots 或重置 baseline 来强迫发送。
+回滚配置不改写已持久化 pending 内容，也不修改 Matrix crypto state。
 
 ## Encrypted-Only Delivery
 
@@ -508,3 +560,22 @@ Web trust/cross-signing 不会自动传给专用 Python `relay-engine` device/st
 既有记录中的公开 Gamma 只读 probe 为 connect timeout，没有获取数据；当时真实 Matrix credentials
 缺失，未进行真实 login/send/trust。Python `>=3.12` 是声明要求，当前环境未提供 Python `3.12`；
 实际解释器证据仅为 `3.14.7/Linux`。外部接受性验收待完成，其他 Python、平台和 UI 仍未验证。
+
+### Prior Gamma Evidence (2026-11-26)
+
+上段 connect-timeout probe 是更早的记录，保留其原有结论。后续接口评估引用了以下文档，
+本次文档更新没有重新联网或运行 provider 验收：
+
+- [Events reference](https://docs.polymarket.com/api-reference/events/list-events)
+- [Gamma OpenAPI](https://docs.polymarket.com/api-spec/gamma-openapi.yaml)
+- [OpenAPI form/explode rules](https://spec.openapis.org/oas/v3.0.3.html#parameter-object)
+
+此前取得的上游文档将 `exclude_tag_id` 描述为 integer-array query；默认 form/explode
+序列化使用重复 keys。文档未完整保证 OR、missing-tag 语义或 filter-before-limit 行为。
+
+后续评估于 2026-11-26 约 14:23 至 14:27 Asia/Shanghai 获取的有限 live samples 中，
+原十条有六条 distinct excluded events，剩四条 eligible originals；sports 命中五条、crypto 一条、
+games 四条，命中有交集。服务端过滤响应为十条，无配置的 banned IDs，保留原四条并加入原边界以下六条；
+样本符合 active/open/unarchived 与 volume 降序。games-only 没有独立证据，pagination control 也不是原子快照。
+这些先前样本不是本次调用、live acceptance 或上游永久 OR/filter-before-limit 保证。
+完整 page 校验仍是客户端合同；允许 missing/null/empty tags 不证明上游分类完整。
