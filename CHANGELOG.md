@@ -6,6 +6,19 @@
 
 ## Unreleased
 
+### 2026-11-26
+
+#### Added
+
+- Added immutable generic Polymarket parsing evidence and an independent per-market parser.
+  It retains every original child ordinal and raw market count, separates structural evidence
+  from strict status and complete Decimal quote eligibility, accepts direct or once-encoded
+  arrays, normalizes outcome identities, and distinguishes unavailable data from parse defects.
+  Malformed child volume only removes ranking metadata; duplicate supplied market IDs are
+  retained as exclusion metadata. Direct behavior tests cover recovery and numeric boundaries.
+  The existing source selector and wire schema remain active; no source, checkpoint, storage,
+  configuration or dependency contract changes in this additive slice.
+
 ### 2026-11-20
 
 #### Changed

@@ -93,3 +93,29 @@ class PolymarketOptional(_WireModel):
     neg_risk: bool | None = Field(default=None, alias="negRisk")
     neg_risk_market_id: str | None = Field(default=None, alias="negRiskMarketID")
     markets: list[PolymarketMarket] | None = None
+
+
+class PolymarketHeader(_WireModel):
+    slug: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]+$")
+    volume_24hr: float | None = Field(default=None, alias="volume24hr", ge=0, allow_inf_nan=False)
+    description: str | None = None
+    active: bool | None = None
+    closed: bool | None = None
+    archived: bool | None = None
+    neg_risk: bool | None = Field(default=None, alias="negRisk")
+    neg_risk_market_id: str | None = Field(default=None, alias="negRiskMarketID")
+
+
+class PolymarketStructure(_WireModel):
+    question: str | None = None
+    description: str | None = None
+    group_item_title: str | None = Field(default=None, alias="groupItemTitle")
+    neg_risk: bool | None = Field(default=None, alias="negRisk")
+    neg_risk_market_id: str | None = Field(default=None, alias="negRiskMarketID")
+
+
+class PolymarketStatus(_WireModel):
+    active: bool | None = None
+    closed: bool | None = None
+    archived: bool | None = None
+    accepting_orders: bool | None = Field(default=None, alias="acceptingOrders")
