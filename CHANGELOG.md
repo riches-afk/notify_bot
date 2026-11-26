@@ -16,6 +16,11 @@
 - Added a reusable events-query serializer that preserves caller base pairs and
   appends deterministic repeated `exclude_tag_id` keys without integer conversion
   or imposing Top 10 endpoint policy.
+- Polymarket Top 10 acquisition now supports an immutable server exclusion policy,
+  rejects entire pages with excluded or malformed enabled tags before optional
+  parsing, and renders explicit filtered header/empty text. One-request acquisition,
+  checkpoint v1, ordered-ID signatures, revisions, retry identities and pending
+  content remain compatible; SQLite restart and both dedup modes are covered.
 
 ### 2026-11-20
 

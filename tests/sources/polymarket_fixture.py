@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
@@ -41,9 +41,12 @@ def response(events: list[dict[str, JsonValue]]) -> HttpResponse:
 @asynccontextmanager
 async def polymarket_source(
     server: HttpsServer, settings: PolymarketSettings | None = None,
+    *, exclude_tag_ids: frozenset[str] = frozenset(),
+    on_parse_fallback: Callable[[int], None] | None = None,
 ) -> AsyncIterator[PolymarketTop10Source]:
     source = PolymarketTop10Source(
         settings or PolymarketSettings(), endpoint=server.url + "/events",
+        exclude_tag_ids=exclude_tag_ids, on_parse_fallback=on_parse_fallback,
         client_factory=lambda: httpx.AsyncClient(
             verify=server.ssl_context, trust_env=False, follow_redirects=True,
         ),

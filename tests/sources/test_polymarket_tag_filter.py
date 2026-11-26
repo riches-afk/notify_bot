@@ -1,0 +1,166 @@
+import hashlib
+import json
+from typing import Final
+from unittest import IsolatedAsyncioTestCase, TestCase
+from urllib.parse import parse_qsl
+
+import httpx
+
+from relay_engine.domain.models import MAX_EVENT_BYTES, JsonValue
+from relay_engine.domain.polling import SourceError
+from relay_engine.domain.polymarket import PolymarketSettings, observation_batch
+from relay_engine.domain.polymarket_summary import prepare_page
+from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
+from tests.sources.http_fixture import https_server
+from tests.sources.polymarket_fixture import event, polymarket_source, response
+from tests.sources.polymarket_summary_fixture import digest_text, sports_parent
+
+POLICY: Final = frozenset({"100639", "21", "1"})
+HEADER: Final = "Polymarket Top 10 by 24h volume (excluding configured tags)"
+BASE_QUERY: Final = [
+    ("active", "true"), ("closed", "false"), ("archived", "false"),
+    ("order", "volume24hr"), ("ascending", "false"), ("limit", "10"), ("offset", "0"),
+]
+
+
+class PolymarketTagFilterTests(IsolatedAsyncioTestCase):
+    async def test_retains_order_when_filtered_https_page_is_full_short_or_empty(self) -> None:
+        """Given eligible IDs beyond an original ten; When fetched; Then retain the whole page."""
+        identifiers = ("2", "4", "6", "8", "10", "11", "12", "13", "14", "15")
+        original_ten = tuple(str(index) for index in range(1, 11))
+        self.assertEqual(set(identifiers) - set(original_ten), {"11", "12", "13", "14", "15"})
+        with https_server() as server:
+            for count in (10, 3, 0):
+                with self.subTest(count=count):
+                    selected = identifiers[:count]
+                    server.enqueue(response([
+                        {**event(identifier, "Eligible " + identifier), "tags": [{"id": "9"}],
+                         "volume24hr": rank}
+                        for rank, identifier in enumerate(selected)
+                    ]))
+                    async with polymarket_source(server, exclude_tag_ids=POLICY) as source:
+                        batch = await source.fetch(None)
+                    self.assertEqual(server.records.qsize(), 1)
+                    request = server.records.get_nowait()
+                    self.assertEqual(request.path, "/events")
+                    self.assertEqual(parse_qsl(request.query), BASE_QUERY + [
+                        ("exclude_tag_id", "1"), ("exclude_tag_id", "21"),
+                        ("exclude_tag_id", "100639"),
+                    ])
+                    lines = [f"{rank}. Eligible {identifier}"
+                             for rank, identifier in enumerate(selected, 1)]
+                    self.assertEqual(digest_text(batch), "\n".join([
+                        HEADER, *(lines or ["No matching active events available."]),
+                    ]))
+                    signature = hashlib.sha256(json.dumps(
+                        list(selected), separators=(",", ":"),
+                    ).encode()).hexdigest()
+                    self.assertEqual(batch.checkpoint, {
+                        "version": 1, "last_signature": signature, "revision": 1,
+                    })
+                    self.assertEqual(batch.events[0].external_id,
+                                     f"polymarket-top10:v1:1:{signature}")
+
+    async def test_excludes_before_prefix_when_catalog_handler_receives_policy(self) -> None:
+        """Given a synthetic ranked catalog; When queried; Then filter before selecting ten."""
+        catalog = (
+            ("a", "1"), ("b", "9"), ("c", "21"), ("d", "9"), ("e", "100639"),
+            ("f", "9"), ("g", "1"), ("h", "9"), ("i", "21"), ("j", "9"),
+            ("k", "9"), ("l", "9"), ("m", "9"), ("n", "9"), ("o", "9"), ("p", "9"),
+        )
+        requests: list[httpx.Request] = []
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            excluded = set(request.url.params.get_list("exclude_tag_id"))
+            eligible = [(identifier, tag) for identifier, tag in catalog if tag not in excluded]
+            page = eligible[:int(request.url.params["limit"])]
+            return httpx.Response(200, json=[
+                {**event(identifier, "Catalog " + identifier), "tags": [{"id": tag}]}
+                for identifier, tag in page
+            ])
+
+        source = PolymarketTop10Source(
+            PolymarketSettings(), exclude_tag_ids=POLICY,
+            client_factory=lambda: httpx.AsyncClient(
+                transport=httpx.MockTransport(handle), trust_env=False,
+            ),
+        )
+        self.addAsyncCleanup(source.aclose)
+
+        batch = await source.fetch(None)
+
+        expected = ("b", "d", "f", "h", "j", "k", "l", "m", "n", "o")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(digest_text(batch).splitlines(), [
+            HEADER,
+            *(f"{rank}. Catalog {identifier}" for rank, identifier in enumerate(expected, 1)),
+        ])
+        signature = hashlib.sha256(b'["b","d","f","h","j","k","l","m","n","o"]').hexdigest()
+        self.assertEqual(batch.events[0].external_id, f"polymarket-top10:v1:1:{signature}")
+
+    async def test_preserves_legacy_query_and_text_when_policy_is_omitted_or_empty(self) -> None:
+        """Given omitted or empty exclusions; When fetched; Then preserve exact legacy output."""
+        with https_server() as server:
+            for explicit in (False, True):
+                for populated in (False, True):
+                    with self.subTest(explicit=explicit, populated=populated):
+                        server.enqueue(response([event("legacy", "Original title")] if populated
+                                                else []))
+                        context = (polymarket_source(server, exclude_tag_ids=frozenset())
+                                   if explicit else polymarket_source(server))
+                        async with context as source:
+                            batch = await source.fetch(None)
+                        self.assertEqual(server.records.qsize(), 1)
+                        self.assertEqual(parse_qsl(server.records.get_nowait().query), BASE_QUERY)
+                        self.assertEqual(digest_text(batch), "Polymarket Top 10 by 24h volume\n" + (
+                            "1. Original title" if populated else "No active events available."
+                        ))
+
+    async def test_ignores_malformed_tags_when_policy_is_disabled(self) -> None:
+        """Given malformed unused tags; When exclusions are disabled; Then retain legacy parsing."""
+        malformed: tuple[JsonValue, ...] = ("private-tags", {}, [None], [{"id": 1}])
+        with https_server() as server:
+            async with polymarket_source(server) as source:
+                for tags in malformed:
+                    with self.subTest(tags=tags):
+                        server.enqueue(response([{**event("legacy"), "tags": tags}]))
+                        batch = await source.fetch(None)
+                        self.assertEqual(digest_text(batch),
+                                         "Polymarket Top 10 by 24h volume\n1. Parent event")
+
+
+class PolymarketTagBudgetTests(TestCase):
+    def test_rejects_complete_titles_when_enabled_header_exceeds_text_budget(self) -> None:
+        """Given ten titles fitting only the legacy header; When enabled; Then reject, never cut."""
+        page = prepare_page([event(str(index), "x" * 592) for index in range(10)])
+        legacy = observation_batch(page, None, MAX_EVENT_BYTES)
+        self.assertLessEqual(len(digest_text(legacy).encode()), 6000)
+
+        with self.assertRaises(SourceError) as raised:
+            observation_batch(page, None, MAX_EVENT_BYTES, tag_filter_enabled=True)
+
+        self.assertEqual(raised.exception.code, "limit")
+
+    def test_rejects_complete_event_when_enabled_header_exceeds_serialized_budget(self) -> None:
+        """Given a serialized cap fitting legacy text; When enabled; Then include header bytes."""
+        page = prepare_page([event("1", "Full title")])
+        legacy = observation_batch(page, None, MAX_EVENT_BYTES)
+        cap = len(legacy.events[0].model_dump_json().encode())
+
+        with self.assertRaises(SourceError) as raised:
+            observation_batch(page, None, cap, tag_filter_enabled=True)
+
+        self.assertEqual(raised.exception.code, "limit")
+
+    def test_omits_optional_block_when_enabled_header_consumes_remaining_budget(self) -> None:
+        """Given a cap fitting legacy details; When enabled; Then retain the complete title only."""
+        page = prepare_page([sports_parent()])
+        legacy = observation_batch(page, None, MAX_EVENT_BYTES)
+        cap = len(legacy.events[0].model_dump_json().encode())
+        self.assertIn("Full-game winner", digest_text(legacy))
+
+        batch = observation_batch(page, None, cap, tag_filter_enabled=True)
+
+        self.assertEqual(digest_text(batch), HEADER + "\n1. Steelers vs. Bengals")
+        self.assertLessEqual(len(batch.events[0].model_dump_json().encode()), cap)

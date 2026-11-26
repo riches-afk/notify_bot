@@ -58,6 +58,7 @@ def validate_polymarket_policy(interval_seconds: int) -> None:
 
 def observation_batch(
     page: PreparedPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
+    *, tag_filter_enabled: bool = False,
 ) -> SourceBatch:
     ordered_ids = json.dumps([event.id for event in page.parents], ensure_ascii=False,
                              separators=(",", ":"))
@@ -66,10 +67,12 @@ def observation_batch(
         return SourceBatch(events=())
     revision = 1 if baseline is None else baseline.revision + 1
     identity = f"polymarket-top10:v1:{revision}:{signature}"
-    header = "Polymarket Top 10 by 24h volume"
+    header = ("Polymarket Top 10 by 24h volume (excluding configured tags)"
+              if tag_filter_enabled else "Polymarket Top 10 by 24h volume")
     blocks = [f"{rank}. {item.title}" for rank, item in enumerate(page.parents, 1)]
     if not page.parents:
-        blocks.append("No active events available.")
+        blocks.append("No matching active events available."
+                      if tag_filter_enabled else "No active events available.")
     text = "\n".join([header, *blocks])
     if len(text.encode("utf-8")) > 6000:
         raise SourceError("limit") from None
