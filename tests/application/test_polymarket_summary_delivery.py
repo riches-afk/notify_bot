@@ -4,7 +4,6 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, replace
 from hashlib import sha256
-from typing import Final
 
 import httpx
 
@@ -17,41 +16,7 @@ from tests.application.dispatcher_fixture import dispatch_snapshot
 from tests.application.polling_fixture import PollingFixture
 from tests.sources.http_fixture import HttpResponse, HttpsServer, https_server
 from tests.sources.polymarket_fixture import event, response
-
-_WINNER_RULES: Final = (
-    'In the upcoming NFL football game between Steelers and Bengals, '
-    'scheduled for November 15 at 8:20PM ET:\n'
-    'This market will resolve to "Steelers" if Steelers win the game.\n'
-    'This market will resolve to "Bengals" if Bengals win the game.\n'
-    'Overtime is included if played.\n'
-    'If the game ends in a tie, this market will resolve 50-50.\n'
-    'If the game is postponed, this market will remain open until the game has been completed.\n'
-    'If the game is canceled entirely, with no make-up game, this market will resolve 50-50.'
-)
-
-
-def winner_market() -> dict[str, JsonValue]:
-    return {
-        "id": "6248161", "question": "Steelers vs. Bengals", "description": _WINNER_RULES,
-        "slug": "nfl-pit-cin-2026-11-16", "sportsMarketType": "moneyline",
-        "active": True, "closed": False, "archived": False, "acceptingOrders": True,
-        "outcomes": '["Steelers", "Bengals"]', "outcomePrices": '["0.255", "0.745"]',
-    }
-
-
-def healthy_parent() -> dict[str, JsonValue]:
-    return {
-        "id": "1258853", "title": "Steelers vs. Bengals", "description": _WINNER_RULES,
-        "slug": "nfl-pit-cin-2026-11-16", "ticker": "nfl-pit-cin-2026-11-16",
-        "active": True, "closed": False, "archived": False, "volume24hr": 2788217.7299740007,
-        "markets": [winner_market(), {
-            **winner_market(), "id": "6305290", "question": "Spread: Steelers (-1.5)",
-            "sportsMarketType": "spreads", "groupItemTitle": "Spread -1.5",
-            "slug": "nfl-pit-cin-2026-11-16-spread-away-1pt5",
-            "description": 'This market resolves to Steelers if they win by 2 or more points.',
-            "outcomePrices": '["0.225", "0.775"]',
-        }],
-    }
+from tests.sources.polymarket_summary_fixture import binary_parent, quoted_market
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,13 +70,15 @@ class PolymarketSummaryDeliveryTests(PollingFixture):
                 "(SELECT count(*) FROM deliveries), (SELECT count(*) FROM dead_letters)",
             ).fetchone(), (1, 1, 0))
 
-    async def assert_fallback_delivered(self, parent: dict[str, JsonValue]) -> None:
+    async def assert_summary_delivered(
+        self, parent: dict[str, JsonValue], detail: str | None,
+    ) -> None:
         signature = sha256(json.dumps(
-            [parent["id"], "1258853"], separators=(",", ":"),
+            [parent["id"], "binary"], separators=(",", ":"),
         ).encode()).hexdigest()
         with https_server() as server:
             self.configure(server)
-            server.enqueue(response([parent, healthy_parent()]))
+            server.enqueue(response([parent, binary_parent()]))
             async with self.scope() as session:
                 running = await self.start(session)
                 try:
@@ -131,60 +98,68 @@ class PolymarketSummaryDeliveryTests(PollingFixture):
         assert isinstance(request.content, TextContent)
         fallback = f"1. {parent['title']}"
         self.assertIn(fallback, request.content.text)
-        self.assertIn("2. Steelers vs. Bengals", request.content.text)
-        section = request.content.text.split(fallback, 1)[1].split("2. Steelers vs. Bengals", 1)[0]
-        self.assertEqual(section.strip(), "", "fallback must contain only rank and parent title")
-        healthy = request.content.text.split("2. Steelers vs. Bengals", 1)[1]
-        self.assertRegex(healthy, r"Steelers[^\n]*25\.5(?:0)?%")
-        self.assertRegex(healthy, r"Bengals[^\n]*74\.5(?:0)?%")
-        self.assertNotIn("Spread", healthy)
-        self.assertNotIn("22.50%", healthy)
+        self.assertIn("2. Signal arrival", request.content.text)
+        section = request.content.text.split(fallback, 1)[1].split("2. Signal arrival", 1)[0]
+        if detail is None:
+            self.assertEqual(section.strip(), "")
+        else:
+            self.assertIn(detail, section)
+            self.assertEqual(section.count("%"), 1)
+        self.assertNotIn("canary", request.content.text)
+        healthy = request.content.text.split("2. Signal arrival", 1)[1]
+        self.assertIn("Will the signal arrive? (market-implied probabilities):\n  Yes: 25.50%",
+                      healthy)
+        self.assertEqual(healthy.count("%"), 1)
 
     async def test_delivers_summary_when_optional_outcomes_json_is_malformed(self) -> None:
-        """Given one bad child; When polling HTTPS; Then deliver fallback and healthy details."""
-        parent: dict[str, JsonValue] = {**healthy_parent(), "id": "bad-outcomes", "markets": [
-            {**winner_market(), "outcomes": "optional-detail-canary{"},
+        """Given bad outcomes and a healthy child; When polling; Then persist recovered detail."""
+        parent: dict[str, JsonValue] = {**binary_parent(), "id": "bad-outcomes", "markets": [
+            {**quoted_market("bad"), "outcomes": "optional-detail-canary{"}, quoted_market(),
         ]}
-        await self.assert_fallback_delivered(parent)
+        await self.assert_summary_delivered(parent, "Yes: 25.50%")
 
     async def test_delivers_summary_when_optional_prices_json_is_malformed(self) -> None:
         """Given malformed prices; When polling HTTPS; Then commit and deliver the whole digest."""
-        parent: dict[str, JsonValue] = {**healthy_parent(), "id": "bad-prices", "markets": [
-            {**winner_market(), "outcomePrices": "optional-price-canary{"},
+        parent: dict[str, JsonValue] = {**binary_parent(), "id": "bad-prices", "markets": [
+            {**quoted_market("bad"), "outcomePrices": "optional-price-canary{"}, quoted_market(),
         ]}
-        await self.assert_fallback_delivered(parent)
+        await self.assert_summary_delivered(parent, "Yes: 25.50%")
 
     async def test_delivers_summary_when_optional_detail_has_wrong_type(self) -> None:
-        """Given a non-string child question; When polling; Then degrade only that parent."""
-        parent: dict[str, JsonValue] = {**healthy_parent(), "id": "bad-type", "markets": [
-            {**winner_market(), "question": 42},
+        """Given a malformed child question; When polling; Then deliver its healthy sibling."""
+        parent: dict[str, JsonValue] = {**binary_parent(), "id": "bad-type", "markets": [
+            {**quoted_market("bad"), "question": 42}, quoted_market(),
         ]}
-        await self.assert_fallback_delivered(parent)
+        await self.assert_summary_delivered(parent, "Yes: 25.50%")
 
     async def test_delivers_summary_when_parent_classification_is_unknown(self) -> None:
-        """Given no verified classification; When polling; Then omit all unverified details."""
+        """Given missing strict status flags; When polling; Then omit unavailable detail."""
         parent: dict[str, JsonValue] = {**event("unknown", "Unclassified parent"), "markets": [{
             "id": "unknown-child", "question": "unclassified-child-canary", "closed": False,
             "outcomes": '["Yes", "No"]', "outcomePrices": '["0.6", "0.4"]',
         }]}
-        await self.assert_fallback_delivered(parent)
+        await self.assert_summary_delivered(parent, None)
 
-    async def test_delivers_summary_when_parent_has_ambiguous_main_winner(self) -> None:
-        """Given two main-winner candidates; When polling; Then never choose one arbitrarily."""
-        parent: dict[str, JsonValue] = {**healthy_parent(), "id": "ambiguous", "markets": [
-            winner_market(), {**winner_market(), "id": "duplicate-main"},
+    async def test_delivers_unknown_summary_when_duplicate_ids_exclude_siblings(self) -> None:
+        """Given duplicate IDs; When polling; Then deliver the surviving nonbinary quote."""
+        parent: dict[str, JsonValue] = {**binary_parent(), "id": "duplicate", "markets": [
+            quoted_market(), quoted_market(),
+            {**quoted_market("survivor", "Which signal arrives?"),
+             "outcomes": ["Light", "Sound"], "outcomePrices": ["0.7", "0.3"]},
         ]}
-        await self.assert_fallback_delivered(parent)
+        await self.assert_summary_delivered(
+            parent, "Which signal arrives? (market-implied probabilities):\n  Light: 70.00%",
+        )
 
     async def test_preserves_delivered_baseline_when_core_wire_data_is_invalid(self) -> None:
         """Given a delivered baseline; When core JSON/ID/title fail; Then retain it without DLQ."""
-        signature = sha256(b'["1258853"]').hexdigest()
+        signature = sha256(b'["binary"]').hexdigest()
         with https_server() as server:
             self.configure(server)
             async with self.scope() as session:
                 running = await self.start(session)
                 try:
-                    server.enqueue(response([healthy_parent()]))
+                    server.enqueue(response([binary_parent()]))
                     await asyncio.wait_for(self.scheduler.jobs[0].operation(), 5)
                     baseline = await session.repository.get_checkpoint("feed")
                     self.assertEqual(baseline, {
@@ -193,8 +168,8 @@ class PolymarketSummaryDeliveryTests(PollingFixture):
                     request = await asyncio.wait_for(self.clients.clients[0].requests.get(), 5)
                     invalid = (
                         HttpResponse(body=b"[invalid-json"),
-                        response([{**healthy_parent(), "id": 42}]),
-                        response([{**healthy_parent(), "id": "new", "title": "  "}]),
+                        response([{**binary_parent(), "id": 42}]),
+                        response([{**binary_parent(), "id": "new", "title": "  "}]),
                     )
                     for wire in invalid:
                         with self.subTest(body=wire.body[:40]):

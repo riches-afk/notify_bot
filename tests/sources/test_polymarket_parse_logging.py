@@ -13,6 +13,7 @@ from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.sources.polymarket_fixture import event
+from tests.sources.polymarket_summary_fixture import quoted_market
 
 
 def fallback_parent(identifier: str = "private-id-canary") -> dict[str, JsonValue]:
@@ -40,8 +41,12 @@ class PolymarketParseLoggingTests(IsolatedAsyncioTestCase):
     async def test_reports_each_parent_once_when_optional_fields_fail(self) -> None:
         """Given two malformed parents; When fetching; Then report original ordinals once each."""
         ordinals: list[int] = []
+        recovered: dict[str, JsonValue] = {**fallback_parent("first"), "markets": [
+            False, {**quoted_market(), "outcomePrices": "private-bad-price"},
+            quoted_market("healthy"),
+        ]}
         source = offline_source([
-            event("healthy"), fallback_parent("first"), fallback_parent("second"),
+            event("healthy"), recovered, fallback_parent("second"),
         ], ordinals.append)
         self.addAsyncCleanup(source.aclose)
 
@@ -100,7 +105,9 @@ class PolymarketParseLoggingTests(IsolatedAsyncioTestCase):
 
         class GatedBody(httpx.AsyncByteStream):
             async def __aiter__(self) -> AsyncIterator[bytes]:
-                yield json.dumps([fallback_parent()]).encode()
+                yield json.dumps([{**fallback_parent(), "markets": [
+                    False, quoted_market(),
+                ]}]).encode()
 
             async def aclose(self) -> None:
                 closing.set()

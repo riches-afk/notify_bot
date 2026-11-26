@@ -63,46 +63,54 @@ Compact selection is the default Source policy, replacing the full child-market 
 changing the Matrix adapter. The fixed query, one verified HTTPS request per poll and API parent
 order stay unchanged; classification adds no SDK requests, retries or pagination.
 
-### Verified Compact Selection
+### Generic Compact Selection
 
-Classification is pure and typed: `Known`, `Unknown` or `Ambiguous`. Only verified `Known`
-parents with an available primary selection receive compact details. `Unknown`, `Ambiguous`,
-an unavailable primary, optional parse failure or detail-budget failure leaves **only that
-parent's rank and title**, with no volume, link, explanatory note or child details. Healthy
-parents keep their compact details; a failed parent never removes or reorders siblings.
+Classification uses one immutable summary with `kind`, selected markets, exact original and
+eligible counts, parent volume and slug. Current kinds are `binary`, `categorical` and `unknown`.
+Every selected record retains its original 1-based ordinal, optional supplied ID, heading and one
+actual `ProbabilityQuote`. All topics use the same structural rules; parent titles provide display
+context only. `sport`, `sportsMarketType`, `electionType`, `groupItemThreshold`, `sortBy` and
+`endDate` are ignored extras and cannot supply classification evidence or cause parse defects.
 
 - Selected markets require explicit `active=true`, `closed=false`, `archived=false` and
-  `acceptingOrders=true`. Missing/null eligibility isn't evidence that a market is available.
-- Sports selection requires exact `sportsMarketType=moneyline` plus verified game identity and
-  full-game settlement scope. Initial support is limited to verified NFL, NBA and CBB templates;
-  unsupported templates remain title-only. Halves, quarters, spreads, totals and player/team props
-  aren't substitutes. Neither a winner-like title nor the highest quote establishes the primary
-  market; multiple plausible full-game winners are `Ambiguous` rather than an API-order choice.
-- Nomination selection requires verified `electionType=Republican Nomination`, the nomination
-  settlement category and consistent parent/child `negRisk=true` and `negRiskMarketID` group
-  evidence. Generic negative-risk metadata or title text alone isn't enough. Eligible candidates
-  use the actual `Yes` label's quote index, even when `No` comes first. Skip unavailable candidates,
-  sort descending by that quote and preserve API order for ties; display at most three candidates.
-  Don't display their `No` complements, normalize probabilities or invent an `Other` probability.
-- Generic BTC/threshold titles and ordinal `groupItemThreshold` fields don't prove a threshold
-  or a full settlement window. Without verified condition and complete-window evidence, keep
-  title-only text rather than claim generic threshold support or derive a price from an ordinal.
-- Non-null `outcomes` and `outcomePrices` must be JSON-encoded array strings, not raw arrays,
-  with actual nonblank labels and equal lengths, paired by index. Prices may be numeric strings
-  or numbers but must be finite within `0..1`; booleans aren't prices. Display selected quotes as
-  two-decimal market-implied percentages, not objective probabilities or a guarantee of live quotes.
-  Quotes needn't sum to one and aren't normalized. A missing/null quote is unavailable, never
-  zero or an invented 50%; an unavailable required primary makes the parent title-only.
+  `acceptingOrders=true`, complete quotes and no duplicated supplied nonblank market ID.
+  Explicitly inactive, closed or archived parents receive no detail block.
+- An original singleton with exactly one normalized Yes and No uses its actual Yes quote.
+  Prefer a nonblank group label for the heading, then its full question, then the parent title.
+  Missing prices/status can leave a recognized summary display-empty.
+- A categorical family requires at least two original Yes/No children, distinct nonblank option
+  labels, parent and child `negRisk=true`, and the same nonblank `negRiskMarketID`. Every original
+  child must retain compatible structure, including inactive and unquoted children. Replacing
+  exactly one complete, word-bounded option-label span must leave the same nonempty question
+  template. Child descriptions must all be absent, identical common rules, or match after replacing
+  only that verified option span once. Mixed presence, unexplained differences and repeated spans
+  prevent recognition; parent descriptions do not repair child evidence. Select up to three actual
+  Yes quotes descending by price, with original ordinals for ties. A real named Other participates
+  normally; no missing category or complement is synthesized.
+- Unsupported or conflicting structure is `unknown`. Show up to three eligible children with
+  full nonblank questions, descending by child `volume24hr`, then original ordinal. Zero volume
+  ranks ahead of missing volume; malformed volume is reported and treated as missing ranking
+  metadata while preserving quotes. Yes/No uses the actual Yes quote; other outcome sets use the
+  highest supplied price with original outcome-index ties. No event-level probability is inferred.
+  Date/numeric ladder recognition is not implemented in this cutover; unsupported questions use
+  these same unknown rules, regardless of title or auxiliary ordinal fields.
+- `outcomes` and `outcomePrices` accept direct arrays or strings encoding one array. Labels are
+  actual nonblank strings with distinct NFC/trim/casefold identities; trimmed spelling is displayed.
+  Prices accept decimal strings or numbers, remain `Decimal`, and must be finite within `0..1`;
+  booleans are invalid. Every price must be present and array lengths must match. Missing/null
+  arrays or individual prices are unavailable; no partial quote set is selected, normalized or
+  completed by inference. Display uses two-decimal market-implied percentages.
 
-Each parent has at most three selected markets and six displayed options. Parent `slug` and
-`volume24hr` remain optional: missing/null values omit the corresponding line from an otherwise
-valid detail block; present slugs must match `[A-Za-z0-9_-]+` and volumes must be finite and
-nonnegative. Malformed optional slug, volume, category/status metadata or market details now
-make only the affected parent title-only, not the whole page invalid. This includes malformed
-labels/arrays, mismatched lengths and invalid prices. No partial detail block survives that failure.
-When a known summary omits markets, `Markets shown: selected/total` counts all original validated
-children in `total`, including ineligible markets. This line belongs to the optional block and both
-byte budgets; title-only fallbacks never include it.
+Parent `slug` and `volume24hr` remain optional; missing values omit their lines. Supplied slugs
+must match `[A-Za-z0-9_-]+`; volumes must be finite and nonnegative. Invalid consumed parent
+headers or a non-list markets container produce parent detail failure. Child defects recover
+independently, retaining every original list slot for structure, counts and ordinal reporting.
+A structurally unreadable sibling prevents multi-market recognition; a quote-only defect does not.
+All entries sharing a supplied duplicate ID are excluded from selection, and duplicate IDs prevent
+categorical recognition. Missing IDs stay missing. Eligible counts precede question/display filtering.
+`Markets shown: selected/total` uses the exact raw list length, including malformed/inactive children,
+when selected items omit originals. At most three markets contribute one quote each. Zero selected
+items, parent detail failure or budget refusal leaves only rank/title without isolated metadata notes.
 
 ### Plaintext And Event Budgets
 
@@ -116,7 +124,8 @@ acquisition still fails with `limit`. The decoded response ceiling remains `33_5
 these limits aren't process-memory guarantees.
 
 Optional parse failures are reported at most once per affected parent per fetch, after HTTP
-cleanup and before the unchanged-ID short-circuit. Normal `Unknown`/`Ambiguous` classification
+cleanup and before the unchanged-ID short-circuit. Recovered child defects still report the
+original parent ordinal once; ordinary `unknown`, metadata disagreement or unavailable quotes
 isn't a parse ERROR. The Source's optional `on_parse_fallback(int ordinal)` callback is bound by
 the native application factory to the existing `PollingReporter`; without it, the Source uses
 a fixed standard module ERROR log. The telemetry/owned-JSON path records
@@ -440,7 +449,7 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
   [boundaries](../../tests/sources/test_polymarket_boundaries.py)：有序 IDs、A-B-A、metadata 抑制与错误拒绝。
 - [Summary selection](../../tests/sources/test_polymarket_summary_selection.py)、
   [per-parent fallback](../../tests/sources/test_polymarket_summary_fallback.py) 与
-  [byte budgets](../../tests/sources/test_polymarket_summary_budget.py)：已验证模板的选择规则、rank/title-only 边界与完整 block 预算。
+  [byte budgets](../../tests/sources/test_polymarket_summary_budget.py)：通用结构选择、子项恢复、rank/title-only 边界与完整 block 预算。
 - [Summary delivery](../../tests/application/test_polymarket_summary_delivery.py)：loopback HTTPS 经 durable intake、routing 和 fake Client 的 fallback/healthy sibling 契约，不是 live Matrix 验收。
 - [Durable checkpoint](../../tests/application/test_polymarket_checkpoint.py)：原子 intake 与持久 baseline。
 - [CLI provision](../../tests/application/test_matrix_operator_provision.py)：专用身份、upload 不确定恢复与离线 inspect。

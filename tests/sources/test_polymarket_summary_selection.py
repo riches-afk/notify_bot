@@ -3,194 +3,199 @@ from unittest import IsolatedAsyncioTestCase
 
 from relay_engine.domain.models import JsonValue
 from tests.sources.http_fixture import https_server
-from tests.sources.polymarket_fixture import event, polymarket_source, response
+from tests.sources.polymarket_fixture import polymarket_source, response
 from tests.sources.polymarket_summary_fixture import (
     WireObject,
+    binary_parent,
+    categorical_parent,
     digest_text,
-    moneyline,
-    nomination_parent,
-    nominee,
-    sports_parent,
+    option_market,
+    quoted_market,
 )
 
 
 class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
-    async def test_selects_full_game_winner_when_partial_markets_precede_it(self) -> None:
-        """Given real half/quarter templates and a 99% prop; When fetched; Then select game only."""
+    async def test_selects_actual_yes_when_original_singleton_is_binary(self) -> None:
+        """Given reversed mixed-case labels; When fetched; Then show one real Yes quote."""
+        headings: tuple[WireObject, ...] = ({"groupItemTitle": "Signal"}, {}, {"question": None})
+        for heading in headings:
+            with self.subTest(heading=heading), https_server() as server:
+                market: WireObject = {**quoted_market(), "outcomes": '[" no ", " yEs "]',
+                                      "outcomePrices": [0.9, "0.12345"], **heading}
+                server.enqueue(response([{**binary_parent(), "markets": [market]}]))
+                async with polymarket_source(server) as source:
+                    batch = await source.fetch(None)
+                text = digest_text(batch)
+                expected = heading.get("groupItemTitle", "Will the signal arrive?")
+                if "question" in heading:
+                    expected = "Signal arrival"
+                self.assertIn(f"{expected} (market-implied probabilities):\n  yEs: 12.34%", text)
+                self.assertEqual(re.findall(r"\d+\.\d+%", text), ["12.34%"])
+
+    async def test_selects_three_options_when_actual_yes_prices_tie(self) -> None:
+        """Given nonpolitical options; When fetched; Then rank Yes prices with ordinal ties."""
+        parent = categorical_parent([
+            option_market("low", "Red", ("0.0085", "0.9915")),
+            option_market("first-tie", "Blue", ("0.1655", "0.8345")),
+            {**option_market("high", "Green", ("0.3705", "0.6295")),
+             "outcomes": ["No", "Yes"], "outcomePrices": ["0.6295", "0.3705"]},
+            option_market("second-tie", "Amber", ("0.1655", "0.8345")),
+            option_market("third-tie", "Other", ("0.1655", "0.8345")),
+        ])
         with https_server() as server:
-            server.enqueue(response([sports_parent()]))
+            server.enqueue(response([parent]))
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
         text = digest_text(batch)
-        self.assertRegex(text, r"Steelers[^\w\n]*25\.50%")
-        self.assertRegex(text, r"Bengals[^\w\n]*74\.50%")
-        self.assertEqual(re.findall(r"\d+\.\d+%", text), ["25.50%", "74.50%"])
-        self.assertNotRegex(text, r"1H Moneyline|1Q Moneyline|Spread:")
+        self.assertEqual(re.findall(r"^(.+) \(market-implied probabilities\):", text, re.M),
+                         ["Green", "Blue", "Amber"])
+        self.assertEqual(re.findall(r"\d+\.\d+%", text), ["37.05%", "16.55%", "16.55%"])
 
-    async def test_keeps_only_title_when_multiple_full_game_winners_are_plausible(self) -> None:
-        """Given two eligible main candidates; When fetched; Then do not choose by API order."""
-        parent: WireObject = {
-            **sports_parent(), "markets": [
-                moneyline(), {**moneyline(), "id": "second-main",
-                              "outcomePrices": '["0.8", "0.2"]'},
-            ],
+    async def test_retains_categorical_kind_when_only_one_original_option_is_quoted(self) -> None:
+        """Given unavailable siblings; When fetched; Then retain the surviving option label."""
+        changes: tuple[WireObject, ...] = (
+            {"active": False}, {"closed": True}, {"archived": True},
+            {"acceptingOrders": False}, {"outcomePrices": None},
+            {"outcomePrices": '[null, "0.2"]'}, {"outcomePrices": "bad-price"},
+        )
+        with https_server() as server:
+            async with polymarket_source(server) as source:
+                for fields in changes:
+                    with self.subTest(fields=fields):
+                        parent = categorical_parent([
+                            {**option_market("hidden", "Red", ("0.99", "0.01")), **fields},
+                            option_market("shown", "Blue", ("0.37", "0.63")),
+                        ])
+                        server.enqueue(response([parent]))
+                        batch = await source.fetch(None)
+                        text = digest_text(batch)
+                        self.assertIn("Blue (market-implied probabilities):\n  Yes: 37.00%", text)
+                        self.assertIn("Markets shown: 1/2", text)
+                        self.assertEqual(text.count("%"), 1)
+
+    async def test_uses_unknown_questions_when_original_group_evidence_conflicts(self) -> None:
+        """Given incomplete membership or structure; When fetched; Then never infer a category."""
+        changes: tuple[WireObject, ...] = (
+            {"negRisk": None}, {"negRisk": False}, {"negRiskMarketID": None},
+            {"negRiskMarketID": "different"}, {"groupItemTitle": " "},
+            {"groupItemTitle": "Blue"}, {"question": "An unrelated question?"},
+            {"question": "Will RedRed be selected?"},
+            {"question": "Will Red or Red be selected?"},
+            {"question": None}, {"outcomes": ["Up", "Down"]},
+            {"description": None}, {"description": "Different rules."},
+            {"description": "Red and Red determine the result."},
+        )
+        parents: list[WireObject] = [categorical_parent([
+            {**option_market("red", "Red", ("0.6", "0.4")), **fields},
+            option_market("blue", "Blue", ("0.3", "0.7")),
+        ]) for fields in changes]
+        parents.extend({**categorical_parent([
+            option_market("red", "Red", ("0.6", "0.4")),
+            option_market("blue", "Blue", ("0.3", "0.7")),
+        ]), **fields} for fields in (
+            {"negRisk": False}, {"negRiskMarketID": " "}, {"negRiskMarketID": "other"},
+        ))
+        with https_server() as server:
+            async with polymarket_source(server) as source:
+                for index, parent in enumerate(parents):
+                    with self.subTest(case=index):
+                        server.enqueue(response([parent]))
+                        batch = await source.fetch(None)
+                        text = digest_text(batch)
+                        self.assertIn("Will the selected color be Blue? (market-implied", text)
+                        self.assertNotIn("\nBlue (market-implied", text)
+
+    async def test_accepts_descriptions_when_only_verified_option_spans_vary(self) -> None:
+        """Given common or option-substituted rules; When fetched; Then retain category evidence."""
+        for template in (None, "The published result decides.", "The result selects {label}."):
+            with self.subTest(template=template), https_server() as server:
+                markets: list[JsonValue] = [
+                    {**option_market(label, label, ("0.4", "0.6")),
+                     "description": template.format(label=label) if template else None}
+                    for label in ("Red", "Blue")
+                ]
+                server.enqueue(response([categorical_parent(markets)]))
+                async with polymarket_source(server) as source:
+                    batch = await source.fetch(None)
+                text = digest_text(batch)
+                self.assertIn("\nRed (market-implied", text)
+                self.assertIn("\nBlue (market-implied", text)
+
+    async def test_ranks_unknown_children_when_volumes_are_zero_missing_or_tied(self) -> None:
+        """Given mixed structures and volume metadata; When fetched; Then keep full questions."""
+        markets: list[JsonValue] = [
+            {**quoted_market("missing", "Missing volume?"), "volume24hr": None},
+            {**quoted_market("zero", "Zero volume?"), "volume24hr": 0},
+            {**quoted_market("first", "First tied volume?"), "volume24hr": 10},
+            {**quoted_market("second", "Second tied volume?"), "volume24hr": 10},
+            {**quoted_market("later", "Later missing volume?"), "volume24hr": None},
+        ]
+        with https_server() as server:
+            server.enqueue(response([{**binary_parent(), "markets": markets}]))
+            async with polymarket_source(server) as source:
+                batch = await source.fetch(None)
+        text = digest_text(batch)
+        self.assertEqual(re.findall(r"^(.+) \(market-implied probabilities\):", text, re.M),
+                         ["First tied volume?", "Second tied volume?", "Zero volume?"])
+        self.assertEqual(re.findall(r"\d+\.\d+%", text), ["25.50%"] * 3)
+
+    async def test_selects_supplied_outcome_when_singleton_is_not_yes_no(self) -> None:
+        """Given tied nonbinary outcomes; When fetched; Then retain original outcome-index ties."""
+        market: WireObject = {
+            **quoted_market(question="Which signal arrives?"),
+            "outcomes": ["Quiet", "Light", "Sound"], "outcomePrices": ["0.1", "0.7", "0.7"],
         }
         with https_server() as server:
-            server.enqueue(response([parent]))
+            server.enqueue(response([{**binary_parent(), "markets": [market]}]))
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
-        self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Steelers vs. Bengals"])
+        text = digest_text(batch)
+        self.assertIn("Which signal arrives? (market-implied probabilities):\n  Light: 70.00%",
+                      text)
+        self.assertEqual(re.findall(r"\d+\.\d+%", text), ["70.00%"])
 
-    async def test_keeps_only_title_when_explicit_game_settlement_evidence_is_missing(self) -> None:
-        """Given a moneyline type and matching title alone; When fetched; Then reject inference."""
-        parent: WireObject = {**sports_parent(), "description": None,
-                              "markets": [{**moneyline(), "description": None}]}
-        with https_server() as server:
-            server.enqueue(response([parent]))
-            async with polymarket_source(server) as source:
-                batch = await source.fetch(None)
-        self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Steelers vs. Bengals"])
-
-    async def test_keeps_only_title_when_full_game_type_has_partial_settlement_scope(self) -> None:
-        """Given moneyline metadata contradicting first-half rules; When fetched; Then abstain."""
-        parent = sports_parent()
-        markets = parent["markets"]
-        assert isinstance(markets, list)
-        half = markets[0]
-        assert isinstance(half, dict)
-        parent["markets"] = [{**half, "sportsMarketType": "moneyline"}]
+    async def test_ignores_unused_metadata_when_topic_extras_are_malformed(self) -> None:
+        """Given arbitrary specialty/ordinal extras; When fetched; Then generic evidence wins."""
+        extras: WireObject = {"sport": [], "electionType": {}, "sportsMarketType": 42,
+                              "groupItemThreshold": [], "sortBy": {}, "endDate": False}
+        parent = {**categorical_parent([
+            {**option_market("red", "Red", ("0.6", "0.4")), **extras},
+            {**option_market("blue", "Blue", ("0.3", "0.7")), **extras},
+        ]), **extras, "title": "Unrelated topic"}
         with https_server() as server:
             server.enqueue(response([parent]))
             async with polymarket_source(server) as source:
-                batch = await source.fetch(None)
-        self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Steelers vs. Bengals"])
+                with self.assertNoLogs(level="ERROR"):
+                    batch = await source.fetch(None)
+        self.assertIn("\nRed (market-implied", digest_text(batch))
+        self.assertIn("\nBlue (market-implied", digest_text(batch))
 
-    async def test_keeps_only_title_when_main_is_ineligible_but_props_are_open(self) -> None:
-        """Given non-explicit eligibility or absent quotes; When fetched; Then never use props."""
-        fields: tuple[WireObject, ...] = (
-            {"active": False}, {"active": None}, {"closed": True}, {"closed": None},
-            {"archived": True}, {"archived": None},
-            {"acceptingOrders": False}, {"acceptingOrders": None},
-            {"outcomePrices": None}, {"outcomePrices": '[null, "0.745"]'},
-        )
-        candidates = [{**moneyline(), **changes} for changes in fields]
-        candidates.extend(
-            {key: value for key, value in moneyline().items() if key != missing}
-            for missing in ("active", "closed", "archived", "acceptingOrders", "outcomePrices")
-        )
-        prop = {**moneyline(), "id": "prop", "sportsMarketType": "team_touchdowns",
-                "question": "Open touchdown prop?", "outcomePrices": '["0.99", "0.01"]'}
-        with https_server() as server:
-            async with polymarket_source(server) as source:
-                for index, main in enumerate(candidates):
-                    with self.subTest(case=index):
-                        server.enqueue(response([{**sports_parent(), "markets": [main, prop]}]))
-                        batch = await source.fetch(None)
-                        self.assertEqual(digest_text(batch).splitlines()[1:],
-                                         ["1. Steelers vs. Bengals"])
-
-    async def test_keeps_only_title_when_sports_classification_is_unknown(self) -> None:
-        """Given unknown sport or market type; When fetched; Then do not trust winner-like text."""
-        parents: tuple[WireObject, ...] = (
-            {**sports_parent(), "sport": {"sport": "unknown_sports_type"},
-             "seriesSlug": "unknown-2026"},
-            {**sports_parent(), "markets": [{**moneyline(), "sportsMarketType": "unknown"}]},
-        )
-        with https_server() as server:
-            async with polymarket_source(server) as source:
-                for index, parent in enumerate(parents):
-                    with self.subTest(case=index):
-                        server.enqueue(response([parent]))
-                        batch = await source.fetch(None)
-                        self.assertEqual(digest_text(batch).splitlines()[1:],
-                                         ["1. Steelers vs. Bengals"])
-
-    async def test_selects_top_three_yes_quotes_when_nomination_ties_follow_api_order(self) -> None:
-        """Given reversed YES labels and tied candidates; When fetched; Then rank actual quotes."""
-        parent = nomination_parent([
-            nominee("561978", "Donald Trump Jr.", ("0.0085", "0.9915")),
-            nominee("561975", "Marco Rubio", ("0.1655", "0.8345")),
-            {**nominee("561974", "J.D. Vance", ("0.3705", "0.6295")),
-             "outcomes": '["No", "Yes"]', "outcomePrices": '["0.6295", "0.3705"]'},
-            nominee("561979", "Ron DeSantis", ("0.1655", "0.8345")),
-            nominee("561980", "Nikki Haley", ("0.1655", "0.8345")),
+    async def test_excludes_all_duplicate_ids_when_healthy_missing_ids_survive(self) -> None:
+        """Given duplicate IDs including inactive children; When fetched; Then exclude both."""
+        parent = categorical_parent([
+            option_market("duplicate", "Red", ("0.9", "0.1")),
+            {**option_market("duplicate", "Blue", ("0.8", "0.2")), "active": False},
+            {**option_market("unused", "Green", ("0.4", "0.6")), "id": None},
         ])
         with https_server() as server:
             server.enqueue(response([parent]))
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
         text = digest_text(batch)
-        for name, percentage in (("J.D. Vance", "37.05"), ("Marco Rubio", "16.55"),
-                                 ("Ron DeSantis", "16.55")):
-            self.assertRegex(text, rf"(?s){re.escape(name)}.*?{re.escape(percentage)}%")
-        self.assertLess(text.index("J.D. Vance"), text.index("Marco Rubio"))
-        self.assertLess(text.index("Marco Rubio"), text.index("Ron DeSantis"))
-        self.assertEqual(re.findall(r"\d+\.\d+%", text), ["37.05%", "16.55%", "16.55%"])
-        self.assertNotRegex(text, r"Donald Trump Jr\.|Nikki Haley|\bNo\b|\bOthers?\b")
+        self.assertIn("Will the selected color be Green? (market-implied", text)
+        self.assertEqual(re.findall(r"\d+\.\d+%", text), ["40.00%"])
+        self.assertIn("Markets shown: 1/3", text)
 
-    async def test_excludes_unavailable_candidates_when_archived_duplicate_is_priced_higher(
-        self,
-    ) -> None:
-        """Given archived 49%, inactive and unquoted nominees; When fetched; Then keep live YES."""
-        vance = nominee("561974", "J.D. Vance", ("0.3705", "0.6295"))
-        parent = nomination_parent([
-            {**vance, "id": "archived-duplicate", "archived": True,
-             "outcomePrices": '["0.49", "0.51"]'},
-            {**nominee("inactive", "Inactive candidate", ("0.99", "0.01")), "active": False},
-            {**nominee("closed", "Closed candidate", ("0.98", "0.02")), "closed": True},
-            {**nominee("paused", "Paused candidate", ("0.97", "0.03")),
-             "acceptingOrders": False},
-            {**nominee("missing", "Unquoted candidate", ("0.96", "0.04")),
-             "outcomePrices": '[null, "0.04"]'},
-            vance,
-        ])
+    async def test_uses_unknown_when_ordinals_supply_no_question_evidence(self) -> None:
+        """Given labels and auxiliary ordinals alone; When fetched; Then do not infer a ladder."""
+        parent: WireObject = {
+            **binary_parent(), "title": "Numbers in a title cannot prove a family", "markets": [
+            {**quoted_market(str(index), "Will a signal arrive soon?"),
+             "groupItemTitle": str(index * 100), "groupItemThreshold": str(index)}
+            for index in range(2)
+        ]}
         with https_server() as server:
             server.enqueue(response([parent]))
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
-        text = digest_text(batch)
-        self.assertRegex(text, r"(?s)J\.D\. Vance.*?37\.05%")
-        self.assertEqual(re.findall(r"\d+\.\d+%", text), ["37.05%"])
-        self.assertNotRegex(text, r"Inactive candidate|Closed candidate|Paused candidate|Unquoted")
-
-    async def test_keeps_only_title_when_nomination_category_or_group_is_unverified(self) -> None:
-        """Given generic negRisk or inconsistent group evidence; When fetched; Then abstain."""
-        candidate = nominee("561974", "J.D. Vance", ("0.3705", "0.6295"))
-        generic = nomination_parent([candidate])
-        generic.pop("electionType")
-        parents = (
-            generic, {**nomination_parent([candidate]), "electionType": "Unknown election"},
-            {**nomination_parent([candidate]), "negRiskMarketID": None},
-            {**nomination_parent([candidate]), "negRisk": False},
-            nomination_parent([{**candidate, "negRiskMarketID": "0x" + "f" * 64}]),
-        )
-        with https_server() as server:
-            async with polymarket_source(server) as source:
-                for index, parent in enumerate(parents):
-                    with self.subTest(case=index):
-                        server.enqueue(response([parent]))
-                        batch = await source.fetch(None)
-                        self.assertEqual(digest_text(batch).splitlines()[1:],
-                                         ["1. Republican Presidential Nominee 2028"])
-
-    async def test_keeps_only_title_when_bitcoin_ordinals_cannot_prove_threshold_or_window(
-        self,
-    ) -> None:
-        """Given overlapping BTC claims and ordinal fields; When fetched; Then invent nothing."""
-        with https_server() as server:
-            async with polymarket_source(server) as source:
-                for question in (None, "Will Bitcoin reach $100,000 soon?"):
-                    with self.subTest(question=question):
-                        markets: list[JsonValue] = [
-                            {"id": str(index), "active": True, "closed": False,
-                             "archived": False, "acceptingOrders": True, "question": question,
-                             "groupItemTitle": label, "groupItemThreshold": str(index),
-                             "outcomes": '["Yes", "No"]', "outcomePrices": '["0.2", "0.8"]'}
-                            for index, label in enumerate(("\u2191 100,000", "\u2191 97,500"))
-                        ]
-                        parent = {**event("1292829", "What price will Bitcoin hit in November?"),
-                                  "negRisk": False, "markets": markets}
-                        server.enqueue(response([parent]))
-                        batch = await source.fetch(None)
-                        self.assertEqual(digest_text(batch).splitlines()[1:],
-                                         ["1. What price will Bitcoin hit in November?"])
+        self.assertEqual(digest_text(batch).count("Will a signal arrive soon? (market-implied"), 2)

@@ -19,6 +19,28 @@
   The existing source selector and wire schema remain active; no source, checkpoint, storage,
   configuration or dependency contract changes in this additive slice.
 
+#### Changed
+
+- Polymarket compact summaries now use topic-independent binary, categorical and unknown
+  structure selection through the independent parser. Each selected market retains its original
+  ordinal, optional ID and one real Decimal quote; unknown summaries show complete questions
+  and explicit outcomes ranked by child volume. Categorical evidence covers every original
+  child and requires consistent negative-risk membership, unique option labels, exact question
+  substitution and conservative description consistency. Missing quotes do not erase structure.
+- Coordinated generic fixture and source/durable-delivery coverage replaces retired specialist
+  assertions while preserving core validation, safe reporting, original counts, title reservation,
+  whole-block byte admission and v1 ID-only emission. Recovered child defects still report once
+  per parent after cleanup; malformed ranking volume preserves usable quotes. No checkpoint,
+  storage, transport, configuration, dependency or Matrix migration is required; stored content
+  is unchanged. Date and numeric ladder recognition are not part of this cutover.
+
+#### Removed
+
+- Removed sports/nomination selectors, settlement templates, specialty result wrappers and
+  recursive optional market schemas. Former sport/election/market-type and ordinal metadata
+  are ignored extras; direct header validation is owned by `PolymarketHeader` and quote parsing
+  by `parse_parent`. Shared tests use synthetic generic fixtures.
+
 ### 2026-11-20
 
 #### Changed

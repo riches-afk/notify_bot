@@ -2,14 +2,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
-type SportsFamily = Literal["nfl", "nba", "cbb"]
-
-
-@dataclass(frozen=True, slots=True)
-class GameWinnerEvidence:
-    family: SportsFamily
-    labels: tuple[str, str]
-
+type SummaryKind = Literal["binary", "categorical", "unknown"]
 
 @dataclass(frozen=True, slots=True)
 class ProbabilityQuote:
@@ -19,26 +12,20 @@ class ProbabilityQuote:
 
 @dataclass(frozen=True, slots=True)
 class MarketSummary:
+    ordinal: int
+    id: str | None
     heading: str
-    quotes: tuple[ProbabilityQuote, ...]
+    quote: ProbabilityQuote
 
 
 @dataclass(frozen=True, slots=True)
-class KnownSummary:
+class GenericSummary:
+    kind: SummaryKind
     markets: tuple[MarketSummary, ...]
+    total_markets: int
+    eligible_markets: int
     volume_24hr: float | None
     slug: str | None
-    total_markets: int
-
-
-@dataclass(frozen=True, slots=True)
-class UnknownSummary:
-    pass
-
-
-@dataclass(frozen=True, slots=True)
-class AmbiguousSummary:
-    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +33,7 @@ class ParseFailureSummary:
     pass
 
 
-type ParentDetails = KnownSummary | UnknownSummary | AmbiguousSummary | ParseFailureSummary
+type ParentDetails = GenericSummary | ParseFailureSummary
 
 
 @dataclass(frozen=True, slots=True)
