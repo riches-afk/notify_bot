@@ -104,3 +104,31 @@ def test_orders_exact_prices_when_categorical_quotes_exceed_decimal_context_prec
     assert [(market.id, market.quote.price) for market in details.markets] == [
         ("higher", Decimal(higher)), ("tied", Decimal(higher)), ("lower", Decimal("0.6")),
     ]
+
+
+@pytest.mark.parametrize(("description", "kind"), [
+    ("The selected color is either Red or Blue.", "categorical"),
+    ("The rules repeat Red Red and Blue Blue.", "unknown"),
+])
+def test_checks_common_rules_when_identical_descriptions_mention_each_option(
+    description: str, kind: str,
+) -> None:
+    # Given identical common rules mentioning each option once or repeating its own span.
+    parent = categorical_parent([
+        option_market("red", "Red", ("0.2", "0.8")),
+        option_market("blue", "Blue", ("0.7", "0.3")),
+    ])
+    markets = parent["markets"]
+    assert isinstance(markets, list)
+    for child in markets:
+        assert isinstance(child, dict)
+        child["description"] = description
+    # When original description equality is evaluated beside verified-span consistency.
+    details = prepare_page([parent], now=datetime(2026, 11, 26, tzinfo=UTC)).parents[0].details
+    # Then exact common rules recognize the group, while repeated own spans remain unsupported.
+    assert isinstance(details, GenericSummary)
+    assert details.kind == kind
+    assert [(market.id, market.quote.price) for market in details.markets] == (
+        [("blue", Decimal("0.7")), ("red", Decimal("0.2"))] if kind == "categorical"
+        else [("red", Decimal("0.2")), ("blue", Decimal("0.7"))]
+    )

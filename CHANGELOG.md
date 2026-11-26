@@ -69,6 +69,9 @@
 
 #### Fixed
 
+- Identical common child descriptions now preserve categorical, date and numeric families
+  when they mention each verified variable once. Missing rules, repeated own spans and
+  unexplained differences still prevent recognition; expired date quotes remain omitted.
 - Numeric pivot precision now treats every valid Decimal zero representation identically,
   including signed exponent notation, without rejecting quotes or failing page preparation.
 - Categorical quote ordering now compares supplied Decimal values directly, preserving

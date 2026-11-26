@@ -29,6 +29,7 @@ def _categorical(parent: ParsedParent) -> bool:
     labels: set[str] = set()
     questions: set[tuple[str, str]] = set()
     descriptions: set[tuple[str, ...] | None] = set()
+    original_descriptions: set[str | None] = set()
     for child in parent.markets:
         structure = child.structure
         if (structure is None or structure.yes_index is None or not structure.question
@@ -44,6 +45,7 @@ def _categorical(parent: ParsedParent) -> bool:
             return False
         questions.add(question)
         description = structure.description
+        original_descriptions.add(description)
         if description is None:
             descriptions.add(None)
         else:
@@ -53,7 +55,7 @@ def _categorical(parent: ParsedParent) -> bool:
             if len(occurrences) > 1:
                 return False
             descriptions.add(_variable_span(description, label) if occurrences else (description,))
-    return len(questions) == 1 and len(descriptions) == 1
+    return len(questions) == 1 and (len(original_descriptions) == 1 or len(descriptions) == 1)
 
 
 def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) -> GenericSummary:

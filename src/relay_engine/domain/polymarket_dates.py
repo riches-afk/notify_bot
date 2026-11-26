@@ -117,6 +117,7 @@ def date_family(parent: ParsedParent) -> DateFamily | None:
     signatures: set[tuple[str, str, str]] = set()
     scales: set[str] = set()
     descriptions: set[tuple[str, ...] | None] = set()
+    original_descriptions: set[str | None] = set()
     instants: set[datetime] = set()
     for child in parent.markets:
         structure = child.structure
@@ -135,6 +136,7 @@ def date_family(parent: ParsedParent) -> DateFamily | None:
             scales.add(deadline.scale)
             nodes.append(DateNode(child, deadline, operator.casefold() == "by"))
         description = structure.description
+        original_descriptions.add(description)
         if description is None:
             descriptions.add(None)
         else:
@@ -149,4 +151,4 @@ def date_family(parent: ParsedParent) -> DateFamily | None:
         return None
     return DateFamily(tuple(nodes), len(nodes) == parent.total_markets
                       and len(instants) == len(nodes) and len(scales) == 1
-                      and len(descriptions) == 1)
+                      and (len(original_descriptions) == 1 or len(descriptions) == 1))

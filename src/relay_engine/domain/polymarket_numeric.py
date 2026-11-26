@@ -79,6 +79,7 @@ def numeric_family(parent: ParsedParent) -> NumericFamily | None:
     nodes: list[NumericNode] = []
     signatures: set[tuple[str, str, str, str, str | None, AbsoluteDeadline]] = set()
     descriptions: set[tuple[str, ...] | None] = set()
+    original_descriptions: set[str | None] = set()
     thresholds: set[Decimal] = set()
     recognized = False
     complete = not parent.duplicate_market_ids
@@ -108,6 +109,7 @@ def numeric_family(parent: ParsedParent) -> NumericFamily | None:
             thresholds.add(quantity.value)
             nodes.append(NumericNode(child, quantity))
         description = structure.description
+        original_descriptions.add(description)
         if description is None:
             descriptions.add(None)
         else:
@@ -122,4 +124,4 @@ def numeric_family(parent: ParsedParent) -> NumericFamily | None:
         return None
     return NumericFamily(tuple(nodes), complete and len(nodes) == parent.total_markets
                          and len(thresholds) == len(nodes) and len(signatures) == 1
-                         and len(descriptions) == 1)
+                         and (len(original_descriptions) == 1 or len(descriptions) == 1))

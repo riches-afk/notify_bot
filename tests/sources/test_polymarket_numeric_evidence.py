@@ -82,12 +82,16 @@ def test_refuses_numeric_family_when_inactive_original_sibling_has_conflicting_e
     assert (summary.kind, [m.id for m in summary.markets]) == ("unknown", ["numeric-2"])
 
 
-@pytest.mark.parametrize(("left", "right"), [
-    (None, None), ("Common rules.", "Common rules."),
-    ("Resolve above $100k at the published close.", "Resolve above $200k at the published close."),
+@pytest.mark.parametrize(("left", "right", "kind"), [
+    (None, None, "numeric_ladder"), ("Common rules.", "Common rules.", "numeric_ladder"),
+    ("Resolve above $100k at the published close.",
+     "Resolve above $200k at the published close.", "numeric_ladder"),
+    ("The possible thresholds are $100k and $200k.",
+     "The possible thresholds are $100k and $200k.", "numeric_ladder"),
+    ("$100k $100k $200k $200k.", "$100k $100k $200k $200k.", "unknown"),
 ])
 def test_accepts_descriptions_when_only_one_verified_quantity_span_varies(
-    left: str | None, right: str | None,
+    left: str | None, right: str | None, kind: str,
 ) -> None:
     # Given absent, identical or single verified quantity-substituted descriptions.
     parent = numeric_parent(("$100k", "$200k"))
@@ -96,7 +100,9 @@ def test_accepts_descriptions_when_only_one_verified_quantity_span_varies(
     # When only the proven variable quantity is replaceable.
     summary = numeric_summary(parent)
     # Then common descriptions preserve the numeric family.
-    assert summary.kind == "numeric_ladder"
+    assert (summary.kind, [(market.id, market.quote.price) for market in summary.markets]) == (
+        kind, [("numeric-1", Decimal("0.1")), ("numeric-2", Decimal("0.2"))],
+    )
 
 
 @pytest.mark.parametrize("quantities", [

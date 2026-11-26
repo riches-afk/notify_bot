@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -87,6 +88,8 @@ def test_rejects_date_only_when_any_other_field_explicitly_conflicts_with_utc(
 @pytest.mark.parametrize(("left", "right"), [
     (None, None), ("Common rules.", "Common rules."),
     ("Resolve by 2026-12-31 UTC.", "Resolve by 2027-01-01 UTC."),
+    ("Observe 2026-12-31 UTC and 2027-01-01 UTC.",
+     "Observe 2026-12-31 UTC and 2027-01-01 UTC."),
 ])
 def test_recognizes_family_when_only_one_verified_description_span_varies(
     left: str | None, right: str | None,
@@ -99,6 +102,25 @@ def test_recognizes_family_when_only_one_verified_description_span_varies(
     summary = date_summary(parent)
     # Then verified description consistency preserves the date interpretation.
     assert summary.kind == "date_ladder"
+
+
+@pytest.mark.parametrize(("description", "kind", "selected"), [
+    ("Observe 2026-12-31 UTC and 2027-01-01 UTC.", "date_ladder", []),
+    ("2026-12-31 UTC 2026-12-31 UTC 2027-01-01 UTC 2027-01-01 UTC.",
+     "unknown", ["date-1", "date-2"]),
+])
+def test_preserves_expiry_when_identical_common_rules_mention_original_deadlines(
+    description: str, kind: str, selected: list[str],
+) -> None:
+    # Given common rules and original deadlines that have both expired.
+    parent = date_parent()
+    for child in children(parent):
+        child["description"] = description
+    # When classification runs after both dates, retaining the repeated-span refusal rule.
+    summary = date_summary(parent, now=datetime(2030, 1, 1, tzinfo=UTC))
+    # Then valid common rules cannot revive expired quotes via unknown fallback.
+    assert (summary.kind, summary.total_markets, summary.eligible_markets) == (kind, 2, 2)
+    assert [market.id for market in summary.markets] == selected
 
 
 @pytest.mark.parametrize("fields", [
