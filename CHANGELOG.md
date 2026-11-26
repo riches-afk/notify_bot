@@ -6,6 +6,41 @@
 
 ## Unreleased
 
+### 2026-11-26
+
+#### Added
+
+- Added a reusable Polymarket canonical tag-ID type and strict, frozen response-tag
+  models. Enabled exclusions validate the complete collection before matching IDs;
+  an empty policy preserves the legacy bypass of tag validation.
+- Added a reusable events-query serializer that preserves caller base pairs and
+  appends deterministic repeated `exclude_tag_id` keys without integer conversion
+  or imposing Top 10 endpoint policy.
+- Polymarket Top 10 acquisition now supports an immutable server exclusion policy,
+  rejects entire pages with excluded or malformed enabled tags before optional
+  parsing, and renders explicit filtered header/empty text. One-request acquisition,
+  checkpoint v1, ordered-ID signatures, revisions, retry identities and pending
+  content remain compatible; SQLite restart and both dedup modes are covered.
+- Added strict `options.exclude_tag_ids` configuration with canonical string IDs,
+  duplicate normalization and YAML alias support. Polling and streaming factories
+  forward independent immutable policies; options remain outside routing snapshots
+  and hashes. Real config-check subprocess tests cover safe rejection and cold
+  database/log paths without resolving secrets or starting acquisition.
+
+#### Fixed
+
+- Corrected the Polymarket runtime fallback test's stale dual-sink assumption to
+  cover both existing exclusive logger sink choices, retaining attribution, privacy
+  and fetch-counter assertions and adding unselected-sink/lifetime checks.
+
+#### Changed
+
+- Updated the tracked Polymarket/Matrix profile with quoted exclusion IDs and a
+  reusable YAML options anchor. README, configuration guidance and the Source
+  decision record now describe server-filtered Top 10 semantics, complete-page
+  validation, exact filtered text, unchanged durable identities and pending
+  content, state-preserving rollback and the limits of prior upstream samples.
+
 ### 2026-11-20
 
 #### Changed

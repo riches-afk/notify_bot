@@ -59,9 +59,11 @@ class PolymarketParseReportingTests(IsolatedAsyncioTestCase):
 
         def native(
             settings: PolymarketSettings, *, on_parse_fallback: Callable[[int], None] | None = None,
+            exclude_tag_ids: frozenset[str] = frozenset(),
         ) -> PolymarketTop10Source:
             return PolymarketTop10Source(
                 settings, on_parse_fallback=on_parse_fallback,
+                exclude_tag_ids=exclude_tag_ids,
                 client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(
                     lambda request: httpx.Response(200, json=[fallback_parent()]),
                 )),
@@ -97,9 +99,11 @@ class PolymarketParseReportingTests(IsolatedAsyncioTestCase):
 
         def native(
             settings: PolymarketSettings, *, on_parse_fallback: Callable[[int], None] | None = None,
+            exclude_tag_ids: frozenset[str] = frozenset(),
         ) -> PolymarketTop10Source:
             return PolymarketTop10Source(
                 settings, on_parse_fallback=on_parse_fallback,
+                exclude_tag_ids=exclude_tag_ids,
                 client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(
                     lambda request: httpx.Response(200, json=[fallback_parent()]),
                 )),

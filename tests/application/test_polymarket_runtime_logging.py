@@ -19,19 +19,23 @@ from tests.sources.test_polymarket_parse_logging import fallback_parent
 
 
 class PolymarketRuntimeLoggingTests(IsolatedAsyncioTestCase):
-    async def test_reaches_owned_stderr_and_file_when_default_runtime_reports_fallback(
+    async def test_reaches_selected_sink_when_default_runtime_reports_fallback(
         self,
     ) -> None:
-        """Given the native Runtime; When a fallback poll commits; Then both sinks receive ERROR."""
-        levels: tuple[LogLevel, ...] = ("INFO", "ERROR")
-        for level in levels:
-            with self.subTest(level=level), TemporaryDirectory() as directory:
+        """Given a selected sink; When a fallback poll commits; Then it alone receives ERROR."""
+        cases: tuple[tuple[LogLevel, bool], ...] = (
+            ("INFO", False), ("INFO", True), ("ERROR", False), ("ERROR", True),
+        )
+        for level, file_output in cases:
+            with (self.subTest(level=level, file_output=file_output),
+                  TemporaryDirectory() as directory):
                 root = Path(directory)
                 config = root / "relay.yaml"
                 log_file = root / "relay.jsonl"
                 config.write_text(json.dumps({
                     "schema_version": 1,
-                    "engine": {"log_level": level, "log_file": str(log_file)},
+                    "engine": {"log_level": level,
+                               "log_file": str(log_file) if file_output else None},
                     "storage": {"sqlite_path": str(root / "relay.db")},
                     "sources": [polymarket_config()],
                 }), encoding="utf-8")
@@ -42,9 +46,11 @@ class PolymarketRuntimeLoggingTests(IsolatedAsyncioTestCase):
                 def native(
                     settings: PolymarketSettings, *,
                     on_parse_fallback: Callable[[int], None] | None = None,
+                    exclude_tag_ids: frozenset[str] = frozenset(),
                 ) -> PolymarketTop10Source:
                     return PolymarketTop10Source(
                         settings, on_parse_fallback=on_parse_fallback,
+                        exclude_tag_ids=exclude_tag_ids,
                         client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(
                             lambda request: httpx.Response(200, json=[fallback_parent()]),
                         )),
@@ -63,8 +69,14 @@ class PolymarketRuntimeLoggingTests(IsolatedAsyncioTestCase):
                         runtime.stop()
                         await asyncio.wait_for(running, 5)
 
-                output = stderr.getvalue()
-                self.assertEqual(log_file.read_text(encoding="utf-8"), output)
+                output = (
+                    log_file.read_text(encoding="utf-8") if file_output else stderr.getvalue()
+                )
+                if file_output:
+                    self.assertEqual(stderr.getvalue(), "")
+                else:
+                    self.assertFalse(log_file.exists())
+                self.assertFalse(stderr.closed)
                 records = [json.loads(line) for line in output.splitlines()]
                 fallbacks = [record for record in records
                              if record.get("code") == "parent_parse_fallback"]

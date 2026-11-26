@@ -5,6 +5,8 @@ from unicodedata import normalize
 from pydantic import ValidationError
 
 from relay_engine.domain.models import JsonValue
+from relay_engine.domain.polling import SourceError
+from relay_engine.domain.polymarket_tags import has_excluded_tag
 from relay_engine.domain.polymarket_templates import verified_game, verified_nominee_name
 from relay_engine.domain.polymarket_types import (
     AmbiguousSummary,
@@ -110,10 +112,16 @@ def _classify(parent: PolymarketOptional) -> ParentDetails:
             assert_never(unreachable)
 
 
-def prepare_page(document: JsonValue) -> PreparedPage:
+def prepare_page(
+    document: JsonValue, *, exclude_tag_ids: frozenset[str] = frozenset(),
+) -> PreparedPage:
     """Validate every core first, then report optional parse fallbacks by original ordinal."""
     cores = PolymarketCorePage.model_validate(document).root
     records = RawPolymarketPage.model_validate(document).root
+    if exclude_tag_ids:
+        excluded = [has_excluded_tag(record.get("tags"), exclude_tag_ids) for record in records]
+        if any(excluded):
+            raise SourceError("mapping") from None
     parents: list[PreparedParent] = []
     fallbacks: list[int] = []
     for ordinal, (core, record) in enumerate(zip(cores, records, strict=True), 1):

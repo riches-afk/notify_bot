@@ -21,9 +21,9 @@ integers can still fail during scheduler setup rather than configuration checkin
 
 Each startup waits one full configured interval before its first poll. There's no immediate
 fetch/test-send or history backfill; existing pending deliveries may still run immediately.
-The Source compares only ordered parent event IDs. An unchanged list or metadata-only
-change emits nothing, regardless of interval or dedup mode. A membership/order change
-produces one complete digest and a new checkpoint revision.
+The Source compares only ordered parent event IDs. An unchanged list emits nothing even
+when metadata, exclusion policy or rendered text changes, regardless of interval or dedup
+mode. A valid membership/order change produces one complete digest and a new checkpoint revision.
 
 The recommended `external_id` mode keeps distinct A-B-A occurrences through their revision
 IDs. Opt-in `content_window` instead hashes content in fixed receipt-time buckets, ignoring
@@ -32,8 +32,76 @@ A may be suppressed even though its checkpoint still advances atomically. Cross-
 repetition isn't reliably deduplicated. Switching policies affects later intake only; it
 doesn't rekey existing stored rows, rewrite checkpoints or force an unchanged list to emit.
 
-The fixed Gamma query, empty `options: {}`, TLS checks, page validation and event limits
-remain. See the [Source contract](decisions/polymarket-matrix-e2ee.md#source-contract).
+## Polymarket Server Tag Exclusions
+
+`polymarket_top10.options.exclude_tag_ids` defaults to `[]`. Omitting the field, omitting
+`options`, using `options: {}` or setting `exclude_tag_ids: []` preserves the exact legacy
+query, parsing, text, signatures and checkpoint behavior. The
+[tracked profile](../configs/polymarket-matrix.example.yaml) enables this example on `top10`:
+
+```yaml
+options: &polymarket_options
+  exclude_tag_ids: ['1', '21', '100639']
+```
+
+Use `options: *polymarket_options` on another existing `polymarket_top10` source entry in
+the same YAML document to reuse these options. No extra production source or top-level
+defaults key is needed; each source's options are validated and normalized independently.
+
+The field must be a list of **strings** matching `^[1-9][0-9]*$`, strict ASCII positive
+decimal IDs. Numeric YAML such as `[1, 21, 100639]` is invalid and isn't stringified.
+Booleans, nulls, floats, nested values, zero, leading zeros, signs, whitespace and non-ASCII
+digits are invalid. Validate every item before deduplicating, then sort unique strings by
+`(len(value), value)`, without integer conversion or an artificial integer-size limit.
+Only tag IDs participate in OR membership: any configured ID matches; labels and slugs
+don't. These example IDs aren't hardcoded category rules.
+
+Each tick makes one TLS-verified Gamma request with the unchanged base query plus repeated
+singular keys `exclude_tag_id=1&exclude_tag_id=21&exclude_tag_id=100639`. The result is the
+server-filtered eligible Top 10: retain all zero through ten returned parent events in
+their original order. Ten is a maximum. There's no local removal, refill, pagination,
+retry within the acquisition operation or unfiltered fallback.
+
+Validate the full original core page first, including the ten-item maximum, unique IDs
+and ID/title rules, then the raw records and, when enabled, every complete tag collection.
+Only after tag validation succeeds for the whole page may a matched ID reject the entire
+observation with `SourceError("mapping")`. An early match mustn't hide malformed later tags:
+malformed tags raise a genuine Pydantic `ValidationError`, mapped to safe `mapping` at the
+Source boundary. No rejected page yields a partial batch/checkpoint or optional-fallback
+callback/log. Missing, null or `[]` tags retain the event; this isn't proof of complete
+classification. With exclusions disabled, tags aren't validated.
+
+Next, parse/classify optional metadata with the existing per-parent title-only fallback
+and original ordinals, finish HTTP cleanup, invoke fallback callbacks/logs, then compare
+the ordered-ID signature. Callback defects still propagate. Exact rendering is:
+
+| Policy | Header | Empty-page line |
+| --- | --- | --- |
+| Enabled | `Polymarket Top 10 by 24h volume (excluding configured tags)` | `No matching active events available.` |
+| Omitted or `[]` | `Polymarket Top 10 by 24h volume` | `No active events available.` |
+
+The longer enabled header counts toward both the existing `6000` UTF-8 byte plaintext
+budget and the caller/engine serialized-event budget; no parents or text are truncated.
+Checkpoint v1, revisions, ordered-ID-only compact JSON/UTF-8 SHA-256 signatures and
+`polymarket-top10:v1:{revision}:{signature}` IDs stay unchanged. Enabling, changing,
+reordering or clearing exclusions doesn't reset the baseline or force a header-refresh
+notification. Repeated empty pages remain suppressed across restart; failures don't
+advance durable state or consume revisions. Retries against the same unadvanced baseline
+retain their identity, and configured inbox dedup still applies.
+
+Source options aren't stored in routing snapshots. With unchanged routing and source
+identities, exclusion policies leave `snapshot.rules_json` and `snapshot.config_hash`
+identical. Already persisted pending content and historical bindings aren't rewritten.
+
+On the new binary, roll back the policy with `exclude_tag_ids: []` or omit the field.
+Before returning to an older binary that rejects this option, remove the field and run
+that binary's read-only config check. Preserve the database, source IDs, v1 checkpoints,
+snapshots and current Matrix crypto state; don't restore an old database or reset baselines.
+
+The [Source contract and prior upstream evidence](decisions/polymarket-matrix-e2ee.md#prior-gamma-evidence-2026-11-26)
+record documentation references and limited 2026-11-26 samples, not calls made for this
+documentation update or permanent upstream OR/filter-before-limit guarantees. They aren't
+live acceptance evidence.
 
 ## WebSocket Controls
 
@@ -55,7 +123,7 @@ backoff. None is a stream-lifetime deadline. See the [WebSocket contract](decisi
 | Dedup and mapping | `content_window` requires a positive `window_seconds`; `external_id` rejects that window and requires an ID mapping for generic HTTP/WS Sources |
 | Cross-field validity | `delivery_lease_seconds > timeout_seconds + 5` for configured delivery transports; retry max delay at least base delay; backlog hard limit at least soft limit; paired cursor fields and proxy authentication references |
 | Scheduling and concurrency | UTC-only engine scheduling; one Router via `workers.routing_concurrency: 1`; serial Matrix sending via `max_concurrency: 1` |
-| Implemented adapter behavior | GET-only HTTP polling; generic WS `resume_supported: false` with no replay/checkpoint; `json_to_text.missing_field: reject`; empty Polymarket options; Apprise `internal_retries: 0` and SDK retries disabled |
+| Implemented adapter behavior | GET-only HTTP polling; generic WS `resume_supported: false` with no replay/checkpoint; `json_to_text.missing_field: reject`; strict Polymarket `exclude_tag_ids` options with no unknown fields; Apprise `internal_retries: 0` and SDK retries disabled |
 | Execution and data bounds | Domain limits of `262144` serialized bytes per event and `100` events per batch; caller/engine settings may lower, not raise, those bounds; HTTP decoded-body, WS message and JSON depth/finite-number checks remain |
 | Transport and trust | Verified HTTPS/WSS; existing redirect/credential scopes; Matrix encrypted-only delivery, exact identity, device pins and any required frozen TOFU room baseline; no plaintext or unauthorized key sharing |
 | Secrets and proxy | Secret references rather than YAML credentials; no secret-bearing URLs, query parameters or subscription interpolation; private state/locks; opt-in SOCKS5 with remote target DNS and no direct fallback; enabled proxy rejects Apprise, unsupported bindings and bypassing runtime injections |
