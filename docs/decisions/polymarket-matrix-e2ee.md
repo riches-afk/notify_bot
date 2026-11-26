@@ -87,25 +87,33 @@ context only. `sport`, `sportsMarketType`, `electionType`, `groupItemThreshold`,
   only that verified option span once. Mixed presence, unexplained differences and repeated spans
   prevent recognition; parent descriptions do not repair child evidence. Select up to three actual
   Yes quotes descending by price, with original ordinals for ties. A real named Other participates
-  normally; no missing category or complement is synthesized.
-- Unsupported or conflicting structure is `unknown`. Show up to three eligible children with
-  full nonblank questions, descending by child `volume24hr`, then original ordinal. Zero volume
-  ranks ahead of missing volume; malformed volume is reported and treated as missing ranking
+  normally; no missing category or complement is synthesized. An original coherent group remains
+  categorical even when only one option has eligible quotes.
+- Unsupported or conflicting structure, including a non-Yes/No singleton, is `unknown`. Show up to
+  three eligible children with full nonblank questions, descending by child `volume24hr`, then
+  original ordinal. Zero volume ranks ahead of missing volume; malformed volume is reported
+  and treated as missing ranking
   metadata while preserving quotes. Yes/No uses the actual Yes quote; other outcome sets use the
   highest supplied price with original outcome-index ties. No event-level probability is inferred.
   Unsupported questions use these same unknown rules, regardless of title or auxiliary ordinals.
 - `outcomes` and `outcomePrices` accept direct arrays or strings encoding one array. Labels are
-  actual nonblank strings with distinct NFC/trim/casefold identities; trimmed spelling is displayed.
+  actual nonblank strings with distinct NFC/trim/casefold identities; at least two are required and
+  trimmed spelling is displayed. Nested encoding, objects, scalars and malformed JSON are rejected.
   Prices accept decimal strings or numbers, remain `Decimal`, and must be finite within `0..1`;
-  booleans are invalid. Every price must be present and array lengths must match. Missing/null
+  booleans are invalid. Encoded numeric tokens retain decimal precision; already-decoded floats use
+  their decimal string representation without changing the shared page decoder. Every price must
+  be present and array lengths must match; no sum-to-one requirement applies. Missing/null
   arrays or individual prices are unavailable; no partial quote set is selected, normalized or
-  completed by inference. Display uses two-decimal market-implied percentages.
+  completed by inference. Malformed values and length mismatches are parse defects; missing data
+  alone is not. Display uses two-decimal market-implied percentages.
 
 Parent `slug` and `volume24hr` remain optional; missing values omit their lines. Supplied slugs
 must match `[A-Za-z0-9_-]+`; volumes must be finite and nonnegative. Invalid consumed parent
 headers or a non-list markets container produce parent detail failure. Child defects recover
 independently, retaining every original list slot for structure, counts and ordinal reporting.
+Missing, null or empty `markets` produces an empty `unknown` summary without a parse defect.
 A structurally unreadable sibling prevents multi-market recognition; a quote-only defect does not.
+Filtering unusable children never promotes an original multi-market parent to `binary`.
 All entries sharing a supplied duplicate ID are excluded from selection, and duplicate IDs prevent
 recognized multi-market families. Missing IDs stay missing. Eligible counts precede question/display
 and date-expiration filtering.
@@ -169,6 +177,8 @@ one distinct question-derived threshold, the same literal subject/unit/fixed tex
 explicit common deadline. The shared absolute parser above compares UTC timestamp instants while
 retaining calendar/timestamp scale: equivalent offset timestamps match; equal local times with
 different offsets do not. Titles, ordinal thresholds and `endDate` never repair missing evidence.
+Bare `reach $100,000`, missing deadlines, multiple varying quantities and mixed units/operators/windows
+remain `unknown`.
 
 Quantities use full-match signed decimal numbers, optional proper three-digit comma grouping and
 optional attached `k`/`m`/`b` decimal multipliers. Arithmetic remains exact `Decimal`, including
@@ -536,6 +546,8 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
 
 - [Source behavior](../../tests/sources/test_polymarket_top10.py) 与
   [boundaries](../../tests/sources/test_polymarket_boundaries.py)：有序 IDs、A-B-A、metadata 抑制与错误拒绝。
+- [Generic parsing](../../tests/sources/test_polymarket_generic_parsing.py) 与
+  [evidence](../../tests/sources/test_polymarket_generic_evidence.py)：两种数组形式、Decimal 报价、结构与可用性分离、原始计数及子项错误隔离。
 - [Summary selection](../../tests/sources/test_polymarket_summary_selection.py)、
   [per-parent fallback](../../tests/sources/test_polymarket_summary_fallback.py) 与
   [byte budgets](../../tests/sources/test_polymarket_summary_budget.py)：通用结构选择、子项恢复、rank/title-only 边界与完整 block 预算。
@@ -545,8 +557,8 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
 - [Numeric ladders](../../tests/sources/test_polymarket_numeric_ladders.py)、
   [quantities](../../tests/sources/test_polymarket_numeric_quantities.py) 与
   [numeric evidence](../../tests/sources/test_polymarket_numeric_evidence.py)：精确 Decimal 数值语法、独立家族证据、共同窗口与相邻 pivot 选择。
-- [Summary delivery](../../tests/application/test_polymarket_summary_delivery.py)：loopback HTTPS 经 durable intake、routing 和 fake Client 的 fallback/healthy sibling 契约，不是 live Matrix 验收。
-- [Durable checkpoint](../../tests/application/test_polymarket_checkpoint.py)：原子 intake 与持久 baseline。
+- [Summary delivery](../../tests/application/test_polymarket_summary_delivery.py)：合成十父项覆盖五类、恢复子项与重复 ID 排除，loopback HTTPS 经 durable intake、routing 和 fake Client 核对 Source、持久化与投递正文相等，不是 live Matrix 验收。
+- [Durable checkpoint](../../tests/application/test_polymarket_checkpoint.py)：原子 intake、持久 baseline，以及重启后同 IDs 的价格、kind、日期节点变化不改写既有 pending 正文。
 - [CLI provision](../../tests/application/test_matrix_operator_provision.py)：专用身份、upload 不确定恢复与离线 inspect。
 - [CLI device trust](../../tests/application/test_matrix_operator_devices.py) 与
   [rotation](../../tests/application/test_matrix_operator_rotation.py)：逐设备双 key、真实解密与撤销后再授权。

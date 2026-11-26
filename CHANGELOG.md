@@ -43,8 +43,6 @@
   arrays, normalizes outcome identities, and distinguishes unavailable data from parse defects.
   Malformed child volume only removes ranking metadata; duplicate supplied market IDs are
   retained as exclusion metadata. Direct behavior tests cover recovery and numeric boundaries.
-  The existing source selector and wire schema remain active; no source, checkpoint, storage,
-  configuration or dependency contract changes in this additive slice.
 
 #### Changed
 
@@ -53,12 +51,10 @@
   fallback. The Source captures one UTC time per decoded page, and tracked direct callers use
   fixed aware times. Calendar `by` expires at next midnight and `before` at that day's start;
   timestamp `by` includes equality while `before` excludes it. Domain code reads no clock.
-  Numeric ladder grammar/selection remains unimplemented; v1 identity, stored messages and
-  transport/configuration/dependency contracts are unchanged.
-- Polymarket compact summaries now use topic-independent binary, categorical and unknown
-  structure selection through the independent parser. Each selected market retains its original
-  ordinal, optional ID and one real Decimal quote; unknown summaries show complete questions
-  and explicit outcomes ranked by child volume. Categorical evidence covers every original
+- Polymarket compact summaries now use topic-independent `binary`, `categorical`, `date_ladder`,
+  `numeric_ladder` and `unknown` selection through the independent parser. Each selected market
+  retains its original ordinal, optional ID and one real Decimal quote; unknown summaries show
+  complete questions and explicit outcomes ranked by child volume. Categorical evidence covers every original
   child and requires consistent negative-risk membership, unique option labels, exact question
   substitution and conservative description consistency. Missing quotes do not erase structure.
 - Coordinated generic fixture and source/durable-delivery coverage replaces retired specialist
@@ -66,7 +62,10 @@
   whole-block byte admission and v1 ID-only emission. Recovered child defects still report once
   per parent after cleanup; malformed ranking volume preserves usable quotes. No checkpoint,
   storage, transport, configuration, dependency or Matrix migration is required; stored content
-  is unchanged. Date and numeric ladder recognition are not part of this cutover.
+  is unchanged.
+- Reconciled the operational selection, parsing, fallback and test documentation with the completed
+  five-kind contract, including empty summaries, unsupported grammar and mixed durable delivery.
+  Consolidated this date's entries to describe final behavior; older historical records remain intact.
 
 #### Fixed
 

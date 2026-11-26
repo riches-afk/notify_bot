@@ -146,7 +146,8 @@ Apprise 的 Boolean 失败也不能证明 HTTP 状态、Retry-After 或远端消
 受影响 parent 只保留 rank/title。子 market 缺陷独立恢复，健康兄弟项仍可提供通用详情；
 部分恢复的 parent 仍报告一次原始 ordinal。`unknown` 可展示完整问题与实际结果报价，
 没有可展示项或详情预算不足时才只保留 rank/title。普通分类不确定、metadata disagreement、
-缺少报价与预算省略不是 parse ERROR。具体选择与预算见
+缺少报价、空 `markets`、日期全部过期与预算省略不是 parse ERROR；格式错误的报价、
+数组长度不匹配或非法子项 volume 仍报告，即使其他子项成功恢复。具体选择与预算见
 [Source Contract](decisions/polymarket-matrix-e2ee.md#generic-compact-selection)。
 
 Source 可接收 `on_parse_fallback` callback，只传一个 `int` ordinal，范围 `1..10`，表示该次
