@@ -46,6 +46,10 @@
   one or two usable quotes retain numeric classification; no numeric expiration filter is added.
   Direct grammar, quantity, evidence and selection regressions cover these contracts. Existing
   ordered-ID emission, checkpoint v1, stored messages, transport and dependencies are unchanged.
+- Added default-off, source-local Polymarket `options.debug`: every successful valid poll,
+  including unchanged/empty lists, emits the same summary format with a fresh durable revision ID.
+  Debug uses external-ID dedup for this Source even with `content_window`; normal suppression,
+  poll cadence, checkpoint v1 and delivery retry idempotency remain unchanged.
 - Added deterministic cumulative Polymarket `date_ladder` recognition using bounded occurrence
   questions and explicit absolute deadlines. ISO offset timestamps normalize to UTC; calendar
   dates require trailing UTC or exact description corroboration, with conflicting timezone

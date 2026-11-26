@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from relay_engine.contracts.plugins import SourcePluginCapabilities
 from relay_engine.contracts.polling import PollingReport, PollingReporter
@@ -19,7 +19,7 @@ class PolymarketTop10Factory:
 
     def create(self, config: PolymarketTop10Options) -> PolymarketTop10Source:
         return PolymarketTop10Source(
-            self.settings, on_parse_fallback=self.on_parse_fallback,
+            replace(self.settings, debug=config.debug), on_parse_fallback=self.on_parse_fallback,
             exclude_tag_ids=frozenset(config.exclude_tag_ids),
         )
 

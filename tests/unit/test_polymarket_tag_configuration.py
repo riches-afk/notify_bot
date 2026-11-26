@@ -27,8 +27,8 @@ def test_normalizes_empty_policy_when_options_are_omitted_or_empty(options_line:
     text = "schema_version: 1\nsources:\n  - id: top10\n    plugin: polymarket_top10\n"
     # When the real loader and plugin normalization parse it.
     parsed = parse_configuration(text + options_line, builtin_registry())
-    # Then the effective options always include the empty list.
-    assert parsed.config.sources[0].options == {"exclude_tag_ids": []}
+    # Then the effective options always include empty exclusions and disabled debug.
+    assert parsed.config.sources[0].options == {"debug": False, "exclude_tag_ids": []}
 
 
 @pytest.mark.parametrize("identifiers", (["1", "21", "100639"],
@@ -42,7 +42,9 @@ def test_normalizes_ids_when_canonical_inputs_are_reordered_or_duplicated(
     # When configuration is parsed.
     parsed = source_configuration([source])
     # Then IDs have numeric order without duplicates.
-    assert parsed.config.sources[0].options == {"exclude_tag_ids": ["1", "21", "100639"]}
+    assert parsed.config.sources[0].options == {
+        "debug": False, "exclude_tag_ids": ["1", "21", "100639"],
+    }
 
 
 def test_orders_huge_ids_when_canonical_strings_exceed_integer_conversion_limits() -> None:
@@ -54,7 +56,9 @@ def test_orders_huge_ids_when_canonical_strings_exceed_integer_conversion_limits
     # When the actual configuration boundary normalizes them.
     parsed = source_configuration([source])
     # Then arbitrary canonical lengths retain exact string values and numeric order.
-    assert parsed.config.sources[0].options == {"exclude_tag_ids": ["1", "21", lower, upper]}
+    assert parsed.config.sources[0].options == {
+        "debug": False, "exclude_tag_ids": ["1", "21", lower, upper],
+    }
 
 
 @pytest.mark.parametrize("value", (
@@ -136,11 +140,13 @@ sources:
     parsed = parse_configuration(text, builtin_registry())
     # Then both entries are normalized independently without changing the other list.
     first, second = parsed.config.sources
-    assert first.options == second.options == {"exclude_tag_ids": ["1", "21", "100639"]}
+    assert first.options == second.options == {
+        "debug": False, "exclude_tag_ids": ["1", "21", "100639"],
+    }
     identifiers = first.options["exclude_tag_ids"]
     assert isinstance(identifiers, list)
     identifiers.append("999")
-    assert second.options == {"exclude_tag_ids": ["1", "21", "100639"]}
+    assert second.options == {"debug": False, "exclude_tag_ids": ["1", "21", "100639"]}
 
 
 @pytest.mark.parametrize("index", (0, 1))
@@ -216,5 +222,7 @@ def test_checks_names_only_when_enabled_options_are_checked_without_runtime_io()
         # When the real in-process config check receives names without readable values.
         checked = check_configuration(path, environment=NamesOnlyEnvironment())
         # Then normalization succeeds without executing factories or opening runtime resources.
-        assert checked.config.sources[1].options == {"exclude_tag_ids": ["1", "21"]}
+        assert checked.config.sources[1].options == {
+            "debug": False, "exclude_tag_ids": ["1", "21"],
+        }
         assert not (root / "unused").exists()

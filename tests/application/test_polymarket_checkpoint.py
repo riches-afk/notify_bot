@@ -9,6 +9,7 @@ from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
 from relay_engine.domain.inbox import ContentWindowDedup, DedupPolicy, ExternalIdDedup
 from relay_engine.domain.models import SourceBatch, TextContent
 from relay_engine.domain.polling import PollBinding
+from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.repository import BatchCommit
 from relay_engine.domain.routing_retry import RoutingRetryPolicy
 from relay_engine.infrastructure.config_schema import DedupConfig
@@ -74,15 +75,19 @@ class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
 
     async def test_revises_occurrences_when_changes_cross_real_sqlite_restarts(self) -> None:
         """Given A-B-A in one bucket; When restarting; Then dedup as selected and advance state."""
-        policies: tuple[tuple[DedupConfig, DedupPolicy, tuple[int, int, int]], ...] = (
-            (DedupConfig(), ExternalIdDedup(), (1, 1, 1)),
-            (DedupConfig(mode="content_window", window_seconds=300),
+        policies: tuple[tuple[bool, DedupConfig, DedupPolicy, tuple[int, int, int]], ...] = (
+            (False, DedupConfig(), ExternalIdDedup(), (1, 1, 1)),
+            (False, DedupConfig(mode="content_window", window_seconds=300),
              ContentWindowDedup(300), (1, 1, 0)),
+            (True, DedupConfig(), ExternalIdDedup(), (1, 1, 1)),
+            (True, DedupConfig(mode="content_window", window_seconds=300),
+             ExternalIdDedup(), (1, 1, 1)),
         )
-        for dedup, policy, expected in policies:
-            with self.subTest(dedup=dedup):
+        for debug, dedup, policy, expected in policies:
+            with self.subTest(debug=debug, dedup=dedup):
                 parsed = source_configuration([{
                     **polymarket_config(), "dedup": dedup.model_dump(mode="json"),
+                    "options": {"debug": debug},
                 }])
                 batches: list[SourceBatch] = []
                 with TemporaryDirectory() as directory, https_server() as server:
@@ -93,7 +98,7 @@ class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
                                 settings, routing_retry_policy=RoutingRetryPolicy(),
                                 delivery_retry_policy=DeliveryRetryPolicy(), clock=lambda: 600_000,
                             ) as storage,
-                            polymarket_source(server) as source,
+                            polymarket_source(server, PolymarketSettings(debug=debug)) as source,
                         ):
                             inbox = storage.inbox
                             await inbox.persist_snapshot(parsed.snapshot)

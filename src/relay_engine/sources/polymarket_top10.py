@@ -111,7 +111,7 @@ class PolymarketTop10Source:
                         "Polymarket parse fallback callback failed",
                     ) from None
         return observation_batch(
-            prepared, baseline, self._settings.max_event_bytes,
+            prepared, baseline, self._settings.max_event_bytes, debug=self._settings.debug,
             tag_filter_enabled=bool(self._exclude_tag_ids),
         )
 

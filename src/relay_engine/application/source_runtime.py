@@ -154,6 +154,13 @@ def _require_secrets(options: HttpOptions, secrets: SecretProvider) -> None:
 
 
 def _dedup(source: SourceConfig) -> DedupPolicy:
+    if source.plugin == "polymarket_top10":
+        try:
+            options = PolymarketTop10Options.model_validate(deepcopy(source.options))
+        except ValueError:
+            raise ConfigurationError("sources.options", "invalid source options") from None
+        if options.debug:
+            return ExternalIdDedup()
     match source.dedup.mode:
         case "external_id":
             return ExternalIdDedup()

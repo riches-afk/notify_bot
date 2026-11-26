@@ -21,27 +21,44 @@ integers can still fail during scheduler setup rather than configuration checkin
 
 Each startup waits one full configured interval before its first poll. There's no immediate
 fetch/test-send or history backfill; existing pending deliveries may still run immediately.
-The Source compares only ordered parent event IDs. An unchanged list emits nothing even
-when metadata, exclusion policy or rendered text changes, regardless of interval or dedup
-mode. A valid membership/order change produces one complete digest and a new checkpoint revision.
+With `options.debug: false` (the default), the Source compares only ordered parent event IDs.
+An unchanged list emits nothing even when metadata, exclusion policy or rendered text changes,
+regardless of interval or dedup mode. A valid membership/order change produces one complete
+digest and a new checkpoint revision.
 
 The recommended `external_id` mode keeps distinct A-B-A occurrences through their revision
-IDs. Opt-in `content_window` instead hashes content in fixed receipt-time buckets, ignoring
+IDs. In normal mode, opt-in `content_window` instead hashes content in fixed receipt-time buckets, ignoring
 the external ID. If both A digests are identical and received in the same bucket, the second
 A may be suppressed even though its checkpoint still advances atomically. Cross-bucket
 repetition isn't reliably deduplicated. Switching policies affects later intake only; it
-doesn't rekey existing stored rows, rewrite checkpoints or force an unchanged list to emit.
+doesn't rekey existing stored rows, rewrite checkpoints or force an unchanged list to emit in normal mode.
+
+Set `options.debug: true` to emit one complete digest on every successful valid poll, including
+an unchanged list or a valid empty list. Each emission increments the durable checkpoint
+`revision` and supplies a fresh external ID; summary rendering is unchanged, with no debug marker.
+Default polling/streaming composition uses `external_id` dedup for this Source even when
+`content_window` is configured, keeping identical same-window digests distinct. Other Sources'
+policies and delivery retry idempotency are unchanged. Acquisition failures emit no digest and
+don't advance the checkpoint. Debug keeps the ordinary cadence and full initial interval, with
+no immediate fetch/send; E2EE, backpressure and limits still apply. Emission doesn't guarantee
+remote delivery.
+
+Polymarket options support strict boolean `debug`, default `false`, and `exclude_tag_ids`,
+default `[]`; unknown fields are rejected. The fixed Gamma base query, TLS checks, page
+validation and event limits remain, with configured server tag exclusions described below.
+See the [Source contract](decisions/polymarket-matrix-e2ee.md#source-contract).
 
 ## Polymarket Server Tag Exclusions
 
-`polymarket_top10.options.exclude_tag_ids` defaults to `[]`. Omitting the field, omitting
-`options`, using `options: {}` or setting `exclude_tag_ids: []` preserves the exact legacy
+`polymarket_top10.options.exclude_tag_ids` defaults to `[]`. With `debug: false`, omitting
+the field, omitting `options`, using `options: {}` or setting `exclude_tag_ids: []` preserves the exact legacy
 query, parsing, text, signatures and checkpoint behavior. The
 [tracked profile](../configs/polymarket-matrix.example.yaml) enables this example on `top10`:
 
 ```yaml
 options: &polymarket_options
   exclude_tag_ids: ['1', '21', '100639']
+  debug: false
 ```
 
 Use `options: *polymarket_options` on another existing `polymarket_top10` source entry in
@@ -82,20 +99,21 @@ the ordered-ID signature. Callback defects still propagate. Exact rendering is:
 
 The longer enabled header counts toward both the existing `6000` UTF-8 byte plaintext
 budget and the caller/engine serialized-event budget; no parents or text are truncated.
-Checkpoint v1, revisions, ordered-ID-only compact JSON/UTF-8 SHA-256 signatures and
-`polymarket-top10:v1:{revision}:{signature}` IDs stay unchanged. Enabling, changing,
-reordering or clearing exclusions doesn't reset the baseline or force a header-refresh
-notification. Repeated empty pages remain suppressed across restart; failures don't
+Checkpoint v1, revision increments, ordered-ID-only compact JSON/UTF-8 SHA-256 signatures and
+the `polymarket-top10:v1:{revision}:{signature}` ID format stay unchanged in either mode.
+Enabling, changing, reordering or clearing exclusions doesn't reset the baseline; in normal
+mode, it doesn't force a header-refresh notification. Repeated empty pages remain suppressed
+across restart in normal mode; failures don't
 advance durable state or consume revisions. Retries against the same unadvanced baseline
-retain their identity, and configured inbox dedup still applies.
+retain their identity. In normal mode, configured inbox dedup still applies.
 
 Source options aren't stored in routing snapshots. With unchanged routing and source
 identities, exclusion policies leave `snapshot.rules_json` and `snapshot.config_hash`
 identical. Already persisted pending content and historical bindings aren't rewritten.
 
 On the new binary, roll back the policy with `exclude_tag_ids: []` or omit the field.
-Before returning to an older binary that rejects this option, remove the field and run
-that binary's read-only config check. Preserve the database, source IDs, v1 checkpoints,
+Before returning to an older binary that rejects this option, remove the field and any
+unsupported `debug` option, then run that binary's read-only config check. Preserve the database, source IDs, v1 checkpoints,
 snapshots and current Matrix crypto state; don't restore an old database or reset baselines.
 
 The [Source contract and prior upstream evidence](decisions/polymarket-matrix-e2ee.md#prior-gamma-evidence-2026-11-26)
@@ -123,7 +141,7 @@ backoff. None is a stream-lifetime deadline. See the [WebSocket contract](decisi
 | Dedup and mapping | `content_window` requires a positive `window_seconds`; `external_id` rejects that window and requires an ID mapping for generic HTTP/WS Sources |
 | Cross-field validity | `delivery_lease_seconds > timeout_seconds + 5` for configured delivery transports; retry max delay at least base delay; backlog hard limit at least soft limit; paired cursor fields and proxy authentication references |
 | Scheduling and concurrency | UTC-only engine scheduling; one Router via `workers.routing_concurrency: 1`; serial Matrix sending via `max_concurrency: 1` |
-| Implemented adapter behavior | GET-only HTTP polling; generic WS `resume_supported: false` with no replay/checkpoint; `json_to_text.missing_field: reject`; strict Polymarket `exclude_tag_ids` options with no unknown fields; Apprise `internal_retries: 0` and SDK retries disabled |
+| Implemented adapter behavior | GET-only HTTP polling; generic WS `resume_supported: false` with no replay/checkpoint; `json_to_text.missing_field: reject`; strict Polymarket boolean `debug` (default `false`) and `exclude_tag_ids` options with no unknown fields; Apprise `internal_retries: 0` and SDK retries disabled |
 | Execution and data bounds | Domain limits of `262144` serialized bytes per event and `100` events per batch; caller/engine settings may lower, not raise, those bounds; HTTP decoded-body, WS message and JSON depth/finite-number checks remain |
 | Transport and trust | Verified HTTPS/WSS; existing redirect/credential scopes; Matrix encrypted-only delivery, exact identity, device pins and any required frozen TOFU room baseline; no plaintext or unauthorized key sharing |
 | Secrets and proxy | Secret references rather than YAML credentials; no secret-bearing URLs, query parameters or subscription interpolation; private state/locks; opt-in SOCKS5 with remote target DNS and no direct fallback; enabled proxy rejects Apprise, unsupported bindings and bypassing runtime injections |

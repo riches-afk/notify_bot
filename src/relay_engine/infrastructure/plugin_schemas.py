@@ -30,6 +30,7 @@ PATH_PATTERN: Final = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"
 
 
 class PolymarketTop10Options(StrictModel):
+    debug: bool = Field(default=False, strict=True)
     exclude_tag_ids: list[PolymarketTagId] = Field(default_factory=list, strict=True)
 
     @field_validator("exclude_tag_ids", mode="after")

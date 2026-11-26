@@ -13,7 +13,7 @@
 
 - HTTPS JSON 轮询与 WSS JSON 流采集，支持配置字段映射并保持 TLS 校验。
 - 按配置的正整数 `interval_seconds` 观察 Polymarket 按 `volume24hr` 排序的 parent events，
-  支持服务端按配置的 tag IDs 排除，榜单有序 IDs 变化时生成完整摘要。
+  支持服务端按配置的 tag IDs 排除，默认 `debug: false` 时仅在榜单有序 IDs 变化时生成完整摘要。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
 - 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任；onboarding 新状态默认 SAS、显式选择全 room 一次性 TOFU，另保留独立人工双指纹模式；
@@ -69,12 +69,14 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 其中既有 `top10` 的 `options: &polymarket_options` 示例配置为
 `exclude_tag_ids: ['1', '21', '100639']`，只接受严格 ASCII 正十进制字符串 ID，多个 ID 按 OR 排除；
 另一个既有 `polymarket_top10` source 可用 `options: *polymarket_options` 复用，无需新增来源。
-省略字段或用 `[]` 保留完整 legacy 行为。每轮只保留一次服务端过滤响应中的零至十个 parent events 及原顺序，
+`debug: false` 时，省略 `exclude_tag_ids` 或用 `[]` 保留完整 legacy 行为。
+每轮只保留一次服务端过滤响应中的零至十个 parent events 及原顺序，
 不做本地删项、refill、分页或未过滤 fallback；命中排除 ID 或启用时 tags 格式无效会使整页失败。
 缺失、null 或空 tags 可保留事件，不证明分类完整。精确文本与完整验证顺序见
 [配置校验指南](docs/configuration-validation.md#polymarket-server-tag-exclusions)。
-有序 IDs 不变时，策略或文本变化不会发送或重置 v1 baseline；已持久化 pending 内容保持原样，source options 不进入 snapshot。
-新 binary 可用 `[]` 或省略字段回滚；回退旧 binary 前须移除字段并执行旧版只读 config check，
+正常模式（`debug: false`）下，有序 IDs 不变时，策略或文本变化不会发送或重置 v1 baseline；
+已持久化 pending 内容保持原样，source options 不进入 snapshot。
+新 binary 可用 `[]` 或省略字段回滚排除策略；回退旧 binary 前须移除字段及旧版不支持的 `debug`，并执行旧版只读 config check，
 保留数据库、source IDs、checkpoints、snapshots 与当前 Matrix crypto state。
 [先前 2026-11-26 样本与上游文档](docs/decisions/polymarket-matrix-e2ee.md#prior-gamma-evidence-2026-11-26)
 只是有限依据，不是本次调用、live 验收或永久 OR/filter-before-limit 保证。
@@ -204,6 +206,13 @@ Python `3.12` 及其他平台未验收，现有解释器证据仅限 `3.14.7/Lin
 示例显式使用 `3600` 秒；省略该字段时仍采用通用 `SourceConfig` 默认值 `60` 秒。
 `external_id` 是默认且推荐的去重模式；也可显式选择带正整数 `window_seconds` 的 `content_window`，
 其同桶抑制与策略切换边界见[配置校验指南](docs/configuration-validation.md#polymarket-observation-and-dedup)。
+
+`polymarket_top10.options.debug` 默认 `false`，示例显式关闭；正常模式的榜单不变抑制行为保持原样。
+设为 `true` 后，每次成功且有效的轮询都生成摘要，包括榜单未变或有效空列表，
+并递增 durable checkpoint 的 `revision`、生成新的 external ID。即使该来源配置了 `content_window`，
+debug 模式也仅对该来源采用 `external_id` 去重，摘要正文格式不变，不添加 debug 标记。
+采集失败不生成摘要。轮询仍遵循原有间隔及首轮等待，不触发立即 fetch/send；
+E2EE、积压控制、大小限制与投递重试幂等性保持原样，生成摘要不保证远端发送成功。
 
 ## 使用边界
 

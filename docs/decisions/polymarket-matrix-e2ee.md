@@ -9,7 +9,7 @@ onboarding 已接入新状态默认 SAS、显式选择 TOFU 的双模式入口�
 
 ## Context And Decisions
 
-本 profile 按配置的正整数 `interval_seconds` 检查 Polymarket 的 24 小时交易量榜单，在成员或排序变化时生成供 Matrix 投递的摘要，
+本 profile 按配置的正整数 `interval_seconds` 检查 Polymarket 的 24 小时交易量榜单，默认在成员或排序变化时生成供 Matrix 投递的摘要，
 并且只允许向本地已授权设备执行 E2EE 投递；onboarding 支持默认 SAS 与显式一次性全 room TOFU，
 另保留独立人工双指纹模式。两种 onboarding 不能互作失败 fallback。它不是交易信号、净流入榜、网页 Trending
 抓取器，也不是通用 Matrix 客户端。
@@ -54,8 +54,10 @@ offset=0
 `polymarket_top10` 的 `interval_seconds` 可设为正整数，示例显式使用 `3600` 秒；
 省略该字段时仍采用通用 `SourceConfig` 默认值 `60` 秒，`3600` 不是 schema 默认值。
 `dedup.mode` 默认且推荐为 `external_id`，也可显式选择 `content_window`，但必须提供正整数
-`dedup.window_seconds`。`exclude_tag_ids` 默认 `[]`；省略该字段、`options: {}` 或省略 `options`
+`dedup.window_seconds`。`exclude_tag_ids` 默认 `[]`；`debug: false` 时，省略该字段、`options: {}` 或省略 `options`
 均保留完整 legacy 查询、解析、文本、signature 和 checkpoint 行为。默认 source timeout 仍为 `15` 秒。
+`options` also supports strict boolean `debug`, default `false`, explicitly disabled in the example;
+unknown fields are rejected.
 每次启动后首轮调度等待完整的配置 interval，没有立即 fetch/test-send，也不追补停机期间的榜单。
 轮询不保证每个 interval 都有通知，配置通过也不证明符合上游速率限制。
 
@@ -70,8 +72,8 @@ The exact header and empty-page line are:
 
 Malformed core IDs, titles, list structure, duplicate parent IDs or more than ten parents still
 reject acquisition with `mapping`; invalid JSON/UTF-8 remains `decode`. Network failures aren't
-converted to empty pages or partial digests. Failures don't advance the baseline, and an unknown
-checkpoint version is rejected before fetching.
+converted to empty pages or partial digests. Acquisition failures emit no digest and don't advance
+the baseline in either mode; an unknown checkpoint version is rejected before fetching.
 
 Enabled exclusions require each present non-null `tags` value to be a list of objects with
 canonical string IDs under the same rule as configuration. Invalid containers/entries,
@@ -186,7 +188,8 @@ Naive values, including `tzinfo` with no UTC offset, raise caller `ValueConstrai
 provider parsing/fallback. The Source captures exactly one `datetime.now(UTC)` per decoded page
 and passes it throughout pure preparation/classification. Domain code reads no clock. Direct
 callers must supply their aware observation time; there is no optional-time default or second API.
-Date-node/time-only changes retain the existing ordered-parent-ID suppression and checkpoint v1.
+With debug disabled, date-node/time-only changes retain the existing ordered-parent-ID suppression;
+checkpoint v1 is unchanged in either mode.
 
 ### Explicit Numeric Thresholds
 
@@ -237,7 +240,7 @@ ascending threshold order. Missing quotes do not manufacture neighbors. Keep non
 prices unchanged; no interpolation or expected value is computed. One/two remaining quotes retain
 `numeric_ladder`; no usable quotes retains an empty `numeric_ladder`. Numeric windows have no extra
 time-based expiration filter. Full question headings, one actual quote per market, original counts,
-text budgets and ordered-parent-ID-only emission use the existing generic rendering contract.
+text budgets and normal-mode ordered-parent-ID-only emission use the existing generic rendering contract.
 
 ### Plaintext And Event Budgets
 
@@ -252,7 +255,7 @@ these limits aren't process-memory guarantees.
 The longer enabled header participates in both existing text/event budgets without truncation.
 
 Optional parse failures are reported at most once per affected parent per fetch, after HTTP
-cleanup and before the unchanged-ID short-circuit. Recovered child defects still report the
+cleanup and before normal-mode unchanged-ID suppression. Recovered child defects still report the
 original parent ordinal once; ordinary `unknown`, metadata disagreement or unavailable quotes
 isn't a parse ERROR. The Source's optional `on_parse_fallback(int ordinal)` callback is bound by
 the native application factory to the existing `PollingReporter`; without it, the Source uses
@@ -274,7 +277,7 @@ last_signature: SHA-256 of UTF-8 compact JSON containing the ordered parent even
 revision: positive integer
 ```
 
-The transition is:
+With `options.debug: false`, the transition is:
 
 1. Validate the existing checkpoint before fetching, then validate the complete original core page, including list size, unique IDs and ID/title rules.
 2. Validate the raw record page, then every enabled tag collection. Only after all tag validation succeeds may a valid excluded return reject the page.
@@ -284,23 +287,32 @@ The transition is:
 6. If changed, emit one whole text digest, increment `revision` (initially `1`), and return the new checkpoint.
 7. Apply the configured inbox dedup policy and atomically commit any new event plus the checkpoint through the existing ingestion repository.
 
-标题或 volume 等 metadata 单独变化不会产生新事件，榜单有序 IDs 不变时也不产生事件。
+With `options.debug: true`, step 5 is skipped: every successful valid poll emits one whole digest
+and increments `revision`, including an unchanged ordered-ID list or a valid empty list. Summary
+rendering is unchanged; no debug marker is added. Default polling/streaming composition uses
+`external_id` dedup for this Source even when `content_window` is configured, so each durable
+revision supplies a fresh external ID. Other Sources retain their configured policies. Poll
+cadence, the full first interval, E2EE, backpressure, limits and delivery retry idempotency remain
+unchanged; debug doesn't trigger immediate fetch/send, and emission doesn't guarantee remote delivery.
+
+`debug: false` 时，标题或 volume 等 metadata 单独变化不会产生新事件，榜单有序 IDs 不变时也不产生事件。
 成员或排序变化则生成**完整榜单摘要**，
 不只发送新增项。external ID 形态为 `polymarket-top10:v1:{revision}:{signature}`，
 默认 `external_id` 模式下，revision 区分 A-B-A 的再次出现，不会因旧 A 的 signature 相同而吞掉新 occurrence。
-显式选择 `content_window` 时，inbox 按接收时间的固定桶对摘要内容做弱去重，忽略 external ID；
+正常模式显式选择 `content_window` 时，inbox 按接收时间的固定桶对摘要内容做弱去重，忽略 external ID；
 若 A-B-A 的两次 A 摘要完全相同且落在同一桶，第二次 A 可被抑制，但该次 checkpoint 仍原子推进。
 跨桶不保证去重。切换去重策略只影响之后的 intake，不重算或改写已有 stored rows 的 dedup keys。
-成功提交后 checkpoint 即成为新 baseline，不等 Matrix receipt；重启后相同榜单被抑制，
+成功提交后 checkpoint 即成为新 baseline，不等 Matrix receipt；正常模式重启后相同榜单被抑制，
 原 pending deliveries 仍按 durable 状态续跑。失败发送沿用已有 bounded retry 与 DLQ，
 不把发送成功标志写回来源 checkpoint。
 
-Price-only or other child-market-only changes likewise trigger no new delivery or checkpoint
-advancement when ordered parent IDs are unchanged. Checkpoint v1 and the external-ID format above
-stay unchanged; existing snapshots and stored rows aren't rewritten.
-Enabling, changing, reordering or clearing exclusions likewise preserves the baseline and
-suppresses policy/text-only changes with unchanged IDs; there's no forced header-refresh event.
-Repeated empty pages remain suppressed across restart. Failures consume no revision, and retrying
+With debug disabled, price-only or other child-market-only changes likewise trigger no new
+delivery or checkpoint advancement when ordered parent IDs are unchanged. Checkpoint v1 and
+the external-ID format above stay unchanged in either mode; existing snapshots and stored rows
+aren't rewritten.
+Enabling, changing, reordering or clearing exclusions preserves the baseline. With debug
+disabled, policy/text-only changes with unchanged IDs don't force a header-refresh event,
+and repeated empty pages remain suppressed across restart. Failures consume no revision, and retrying
 against the same unadvanced baseline keeps the same external ID. Previously persisted pending
 notifications retain their original content and historical bindings, including their old header.
 
@@ -314,7 +326,7 @@ client ID 为 `matrix`、plugin 为 `matrix_e2ee`。来源产出 text，路由�
 tracked example 留在 `configs/`。这里只改示例，不迁移既有操作配置或 persisted snapshots，
 不改变 schema/defaults、历史 `crypto_store_path` 默认值或 `destination.url_env` wire format。
 
-示例的 `top10.options: &polymarket_options` 使用 `exclude_tag_ids: ['1', '21', '100639']`。
+示例的 `top10.options: &polymarket_options` 使用 `exclude_tag_ids: ['1', '21', '100639']`，并显式设置 `debug: false`。
 同一 YAML 中另一个既有 `polymarket_top10` source 可用 `options: *polymarket_options` 复用，
 不为演示新增生产 source。每个 source 独立校验/规范化，factory 复制成不可变 policy set。
 Source options 不进入 routing snapshot；routing 与 source identities 相同时，不同排除策略的
@@ -337,10 +349,10 @@ Source options 不进入 routing snapshot；routing 与 source identities 相同
 ### Source Policy Rollback
 
 未来另行授权上线时，按[运行手册](../operating-runbook.md)停止并 drain 后替换代码/配置、执行只读
-config check；正常启动仍须对应授权。新 binary 上用 `exclude_tag_ids: []` 或省略该字段恢复 legacy。
-若退回拒绝该 unknown option 的旧 binary，先移除 `exclude_tag_ids`，再执行旧版 config check。
+config check；正常启动仍须对应授权。新 binary 上在 `debug: false` 时用 `exclude_tag_ids: []` 或省略该字段恢复 legacy。
+若退回拒绝该 unknown option 的旧 binary，先移除 `exclude_tag_ids` 及旧版不支持的 `debug`，再执行旧版 config check。
 保留同一数据库、source IDs、v1 checkpoints、snapshots 与当前 Matrix crypto state。
-首次有效且 ordered IDs 改变的 page 才产生下一个正常 revision；反复 `mapping` 失败仍保留 baseline，
+正常模式下，首次有效且 ordered IDs 改变的 page 才产生下一个 revision；反复 `mapping` 失败仍保留 baseline，
 不能绕过校验、清状态、恢复旧数据库、重写 snapshots 或重置 baseline 来强迫发送。
 回滚配置不改写已持久化 pending 内容，也不修改 Matrix crypto state。
 

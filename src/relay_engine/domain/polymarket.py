@@ -31,6 +31,7 @@ class PolymarketSettings:
     max_event_bytes: int = MAX_EVENT_BYTES
     max_decoded_response_bytes: int = 33_554_432
     proxy: Socks5Proxy | None = field(default=None, repr=False)
+    debug: bool = False
 
     def __post_init__(self) -> None:
         if not isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
@@ -56,12 +57,12 @@ def validate_polymarket_policy(interval_seconds: int) -> None:
 
 def observation_batch(
     page: PreparedPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
-    *, tag_filter_enabled: bool = False,
+    *, debug: bool = False, tag_filter_enabled: bool = False,
 ) -> SourceBatch:
     ordered_ids = json.dumps([event.id for event in page.parents], ensure_ascii=False,
                              separators=(",", ":"))
     signature = sha256(ordered_ids.encode("utf-8")).hexdigest()
-    if baseline is not None and baseline.last_signature == signature:
+    if not debug and baseline is not None and baseline.last_signature == signature:
         return SourceBatch(events=())
     revision = 1 if baseline is None else baseline.revision + 1
     identity = f"polymarket-top10:v1:{revision}:{signature}"

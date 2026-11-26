@@ -51,10 +51,12 @@ sources:
     timeout_seconds: 15
     dedup:
       mode: external_id
-    # Omit exclude_tag_ids or use [] to preserve legacy behavior.
+    # With debug false, omit exclude_tag_ids or use [] to preserve legacy behavior.
     # Reuse with options: *polymarket_options on another existing polymarket_top10 source.
     options: &polymarket_options
       exclude_tag_ids: ['1', '21', '100639']
+      # Set true to emit every successful valid poll, even when the list is unchanged.
+      debug: false
 
 clients:
   - id: matrix
