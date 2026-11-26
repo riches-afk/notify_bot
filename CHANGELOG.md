@@ -10,6 +10,18 @@
 
 #### Added
 
+- Added the fifth generic Polymarket kind, `numeric_ladder`, with complete bounded question
+  grammar, exact Decimal thresholds and literal units/operators. Full-match quantity parsing
+  enforces reserved-suffix precedence, proper comma grouping, multiplier attachment and one
+  currency/unit marker; ambiguous attached text and ranges remain unknown. All original children
+  establish the family independently of quotes/status, using the shared explicit-deadline parser
+  for equal semantic windows. Independent numeric/date/category evidence preserves conflicts,
+  including duplicate or mixed numeric nodes and negative-risk contradictions.
+  Representative selection takes the specified consecutive usable window around the exact
+  closest-to-50% quote, preserving nonmonotonic prices, IDs, ordinals and full questions. Zero,
+  one or two usable quotes retain numeric classification; no numeric expiration filter is added.
+  Direct grammar, quantity, evidence and selection regressions cover these contracts. Existing
+  ordered-ID emission, checkpoint v1, stored messages, transport and dependencies are unchanged.
 - Added deterministic cumulative Polymarket `date_ladder` recognition using bounded occurrence
   questions and explicit absolute deadlines. ISO offset timestamps normalize to UTC; calendar
   dates require trailing UTC or exact description corroboration, with conflicting timezone
@@ -47,6 +59,11 @@
   per parent after cleanup; malformed ranking volume preserves usable quotes. No checkpoint,
   storage, transport, configuration, dependency or Matrix migration is required; stored content
   is unchanged. Date and numeric ladder recognition are not part of this cutover.
+
+#### Fixed
+
+- Categorical quote ordering now compares supplied Decimal values directly, preserving
+  differences beyond the default arithmetic precision and original API order for true ties.
 
 #### Removed
 

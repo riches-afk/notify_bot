@@ -85,3 +85,22 @@ def test_selects_named_other_when_original_group_has_an_actual_other_option() ->
         MarketSummary(2, "other", "Other", ProbabilityQuote("Yes", Decimal("0.8"))),
         MarketSummary(1, "red", "Red", ProbabilityQuote("Yes", Decimal("0.1"))),
     )
+
+
+def test_orders_exact_prices_when_categorical_quotes_exceed_decimal_context_precision() -> None:
+    # Given distinct high-precision quotes and a true tie in original API order.
+    higher = "0.600000000000000000000000000001"
+    document: JsonValue = [categorical_parent([
+        option_market("lower", "Red", ("0.6", "0.4")),
+        option_market("higher", "Blue", (higher, "0.4")),
+        option_market("tied", "Green", (higher, "0.4")),
+    ])]
+    # When the production preparation boundary selects categorical representatives.
+    page = prepare_page(document, now=datetime(2026, 11, 26, tzinfo=UTC))
+    # Then comparison preserves every supplied digit and true ties retain original order.
+    details = page.parents[0].details
+    assert isinstance(details, GenericSummary)
+    assert details.kind == "categorical"
+    assert [(market.id, market.quote.price) for market in details.markets] == [
+        ("higher", Decimal(higher)), ("tied", Decimal(higher)), ("lower", Decimal("0.6")),
+    ]

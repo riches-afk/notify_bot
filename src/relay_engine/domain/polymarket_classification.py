@@ -1,9 +1,11 @@
 import re
 from datetime import datetime
+from decimal import Decimal, localcontext
 from typing import assert_never
 
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.polymarket_dates import date_family
+from relay_engine.domain.polymarket_numeric import numeric_family
 from relay_engine.domain.polymarket_types import (
     GenericSummary,
     MarketSummary,
@@ -79,13 +81,16 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
                 ))
     else:
         dates = date_family(parent)
+        numeric = numeric_family(parent)
         categorical = _categorical(parent)
-        nested_conflict = dates is not None and (
+        nested_conflict = (dates is not None or numeric is not None) and (
             parent.neg_risk is True or any(child.structure is not None
                                           and child.structure.neg_risk is True
                                           for child in parent.markets)
         )
-        if dates is not None and dates.valid and not nested_conflict and not categorical:
+        interpretations = sum((dates is not None, numeric is not None, categorical))
+        unique = interpretations == 1 and not nested_conflict
+        if dates is not None and dates.valid and unique:
             kind = "date_ladder"
             for node in sorted(dates.nodes, key=lambda node: node.deadline.instant):
                 child = node.market
@@ -96,7 +101,32 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
                         child.ordinal, child.id, child.structure.question,
                         child.quotes[child.structure.yes_index],
                     ))
-        elif categorical and dates is None:
+        elif numeric is not None and numeric.valid and unique:
+            kind = "numeric_ladder"
+            thresholds: list[tuple[Decimal, MarketSummary]] = []
+            for numeric_node in numeric.nodes:
+                child = numeric_node.market
+                if child in candidates:
+                    assert child.structure is not None and child.quotes is not None
+                    assert child.structure.yes_index is not None and child.structure.question
+                    thresholds.append((numeric_node.quantity.value, MarketSummary(
+                        child.ordinal, child.id, child.structure.question,
+                        child.quotes[child.structure.yes_index],
+                    )))
+            thresholds.sort(key=lambda pair: (pair[0], pair[1].ordinal))
+            if thresholds:
+                with localcontext() as context:
+                    context.prec = max(len(market.quote.price.as_tuple().digits)
+                                       - market.quote.price.adjusted() + 1
+                                       for _, market in thresholds)
+                    pivot = min(range(len(thresholds)), key=lambda index: (
+                        abs(thresholds[index][1].quote.price - Decimal("0.5")),
+                        thresholds[index][0], thresholds[index][1].ordinal,
+                    ))
+                width = min(3, len(thresholds))
+                start = max(0, min(pivot - 1, len(thresholds) - width))
+                selected.extend(market for _, market in thresholds[start:start + width])
+        elif categorical and unique:
             kind = "categorical"
     match kind:
         case "categorical":
@@ -107,9 +137,9 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
                     child.ordinal, child.id, child.structure.group_item_title,
                     child.quotes[child.structure.yes_index],
                 ))
-            selected.sort(key=lambda market: (-market.quote.price, market.ordinal))
+            selected.sort(key=lambda market: market.quote.price, reverse=True)
             markets = tuple(selected[:3])
-        case "binary" | "date_ladder":
+        case "binary" | "date_ladder" | "numeric_ladder":
             markets = tuple(selected[:3])
         case "unknown":
             ranked = sorted(candidates, key=lambda child: (

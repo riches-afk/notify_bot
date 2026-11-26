@@ -66,8 +66,8 @@ order stay unchanged; classification adds no SDK requests, retries or pagination
 ### Generic Compact Selection
 
 Classification uses one immutable summary with `kind`, selected markets, exact original and
-eligible counts, parent volume and slug. Current kinds are `binary`, `categorical`, `date_ladder`
-and `unknown`.
+eligible counts, parent volume and slug. The five kinds are `binary`, `categorical`, `date_ladder`,
+`numeric_ladder` and `unknown`.
 Every selected record retains its original 1-based ordinal, optional supplied ID, heading and one
 actual `ProbabilityQuote`. All topics use the same structural rules; parent titles provide display
 context only. `sport`, `sportsMarketType`, `electionType`, `groupItemThreshold`, `sortBy` and
@@ -93,8 +93,7 @@ context only. `sport`, `sportsMarketType`, `electionType`, `groupItemThreshold`,
   ranks ahead of missing volume; malformed volume is reported and treated as missing ranking
   metadata while preserving quotes. Yes/No uses the actual Yes quote; other outcome sets use the
   highest supplied price with original outcome-index ties. No event-level probability is inferred.
-  Numeric ladder recognition remains unimplemented; unsupported questions use these same unknown
-  rules, regardless of title or auxiliary ordinal fields.
+  Unsupported questions use these same unknown rules, regardless of title or auxiliary ordinals.
 - `outcomes` and `outcomePrices` accept direct arrays or strings encoding one array. Labels are
   actual nonblank strings with distinct NFC/trim/casefold identities; trimmed spelling is displayed.
   Prices accept decimal strings or numbers, remain `Decimal`, and must be finite within `0..1`;
@@ -135,8 +134,8 @@ UTC instants cannot form distinct ladder nodes.
 
 Child descriptions must all be absent, identical, or identical after replacing only one occurrence
 of the verified deadline span. Partial presence, repeated spans or unexplained differences prevent
-recognition. Date and categorical evidence are evaluated independently. Cumulative evidence with
-parent or any-child `negRisk=true` is contradictory and stays unknown; categorical labels cannot
+recognition. Date, numeric and categorical evidence are evaluated independently. Cumulative evidence
+with parent or any-child `negRisk=true` is contradictory and stays unknown; categorical labels cannot
 hide duplicate dates, mixed scales or unsupported cumulative deadlines.
 
 Select up to three strictly eligible, fully quoted unexpired nodes in ascending semantic deadline
@@ -152,6 +151,55 @@ provider parsing/fallback. The Source captures exactly one `datetime.now(UTC)` p
 and passes it throughout pure preparation/classification. Domain code reads no clock. Direct
 callers must supply their aware observation time; there is no optional-time default or second API.
 Date-node/time-only changes retain the existing ordered-parent-ID suppression and checkpoint v1.
+
+### Explicit Numeric Thresholds
+
+Numeric recognition full-matches exactly these question forms after NFC/whitespace normalization:
+
+```text
+Will <subject> (be|finish|close) <comparison> <quantity> (on|by) <deadline>?
+Will <subject> (exceed|fall below) <quantity> (on|by) <deadline>?
+Will <subject> (reach|hit) (at least|at most) <quantity> by <deadline>?
+```
+
+Comparisons are `above`, `over`, `more than`, `at least`, `below`, `under`, `less than` and
+`at most`. Grammar keywords are case-insensitive, but each normalized verb, comparison and temporal
+operator remains distinct in the family key. Every original child must have Yes/No structure,
+one distinct question-derived threshold, the same literal subject/unit/fixed text and an equal
+explicit common deadline. The shared absolute parser above compares UTC timestamp instants while
+retaining calendar/timestamp scale: equivalent offset timestamps match; equal local times with
+different offsets do not. Titles, ordinal thresholds and `endDate` never repair missing evidence.
+
+Quantities use full-match signed decimal numbers, optional proper three-digit comma grouping and
+optional attached `k`/`m`/`b` decimal multipliers. Arithmetic remains exact `Decimal`, including
+values beyond the default decimal precision. At most one marker is allowed: a leading `$`, `€`,
+`£` or `¥`, or a suffix `%`, `bps`, `basis points` or one alphabetic unit token. Only multiplier
+case is normalized; unit identity/case is preserved and no currency/percent/basis-point conversion
+occurs. Currency-plus-unit combinations, ranges, malformed grouping and unconsumed text are refused.
+
+Complete reserved suffixes `%`, `bps` and `basis points` take precedence over multipliers and may
+attach directly or follow whitespace. Otherwise an attached single `k`/`m`/`b` is a multiplier only
+at end-of-input or before whitespace; every subsequent unit needs whitespace. Generic units need
+whitespace, so separated `m` is a unit. Exact results are `100bps` -> `(100, bps)`, `100m` ->
+`(100000000, no unit)`, `100 ms` -> `(100, ms)` and `100k bps` -> `(100000, bps)`.
+`100ms` and `100kbps` are rejected rather than split into guessed tokens.
+
+Child descriptions must all be absent, identical common rules, or identical after replacing exactly
+one occurrence of the verified quantity span. Partial presence, repeated spans and unexplained
+settlement differences prevent recognition. Numeric grammar evidence survives invalid, duplicate
+or mixed nodes so that category substitution cannot hide contradictory nesting. Multiple date,
+numeric or categorical interpretations, or parent/any-child `negRisk=true` with nested evidence,
+produce `unknown`. Missing/false negative-risk flags alone do not prevent numeric recognition.
+
+Select only strictly eligible, completely quoted nodes. Sort by `(threshold, original_ordinal)`;
+choose the pivot by `(abs(actual_yes - Decimal("0.5")), threshold, original_ordinal)`, with enough
+Decimal precision to retain the supplied quote differences. Set `width = min(3, n)` and
+`start = max(0, min(pivot_index - 1, n - width))`, then take that consecutive usable window in
+ascending threshold order. Missing quotes do not manufacture neighbors. Keep nonmonotonic raw
+prices unchanged; no interpolation or expected value is computed. One/two remaining quotes retain
+`numeric_ladder`; no usable quotes retains an empty `numeric_ladder`. Numeric windows have no extra
+time-based expiration filter. Full question headings, one actual quote per market, original counts,
+text budgets and ordered-parent-ID-only emission use the existing generic rendering contract.
 
 ### Plaintext And Event Budgets
 
@@ -494,6 +542,9 @@ Olm/Megolm 加解密，不是 live provider 或 UI 互通批准。可核对现�
 - [Date ladders](../../tests/sources/test_polymarket_date_ladders.py)、
   [date evidence](../../tests/sources/test_polymarket_date_evidence.py) 与
   [time API](../../tests/sources/test_polymarket_date_time_api.py)：固定 aware 时间的日期语法、时区冲突、边界、原始节点及过期选择。
+- [Numeric ladders](../../tests/sources/test_polymarket_numeric_ladders.py)、
+  [quantities](../../tests/sources/test_polymarket_numeric_quantities.py) 与
+  [numeric evidence](../../tests/sources/test_polymarket_numeric_evidence.py)：精确 Decimal 数值语法、独立家族证据、共同窗口与相邻 pivot 选择。
 - [Summary delivery](../../tests/application/test_polymarket_summary_delivery.py)：loopback HTTPS 经 durable intake、routing 和 fake Client 的 fallback/healthy sibling 契约，不是 live Matrix 验收。
 - [Durable checkpoint](../../tests/application/test_polymarket_checkpoint.py)：原子 intake 与持久 baseline。
 - [CLI provision](../../tests/application/test_matrix_operator_provision.py)：专用身份、upload 不确定恢复与离线 inspect。
