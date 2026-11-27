@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -216,11 +216,19 @@ async def open_llm_service(resolved: ResolvedLlmConfiguration) -> AsyncIterator[
     stack = AsyncExitStack()
     nodes: dict[str, _Node] = {}
     service = _NativeLlmService(resolved.config.default_node, nodes)
+    first_close_failure: BaseException | None = None
+
+    async def close_resource(close: Callable[[], Awaitable[None]]) -> None:
+        nonlocal first_close_failure
+        outcome, = await asyncio.gather(close(), return_exceptions=True)
+        if outcome is not None and first_close_failure is None:
+            first_close_failure = outcome
+
     try:
         with _logging_scope():
             for name, config in resolved.config.nodes.items():
                 owner = AsyncExitStack()
-                stack.push_async_callback(owner.aclose)
+                stack.push_async_callback(close_resource, owner.aclose)
                 http = DefaultAsyncHttpx2Client(
                     trust_env=False, follow_redirects=False, verify=True,
                 )
@@ -245,10 +253,12 @@ async def open_llm_service(resolved: ResolvedLlmConfiguration) -> AsyncIterator[
                 try:
                     await asyncio.shield(collector)
                 except asyncio.CancelledError as interrupted:
-                    if cancellation is None:
+                    if cancellation is None and first_close_failure is None:
                         cancellation = interrupted
             if primary is not None:
                 raise primary
             if cancellation is not None:
                 raise cancellation
             close.result()
+            if first_close_failure is not None:
+                raise first_close_failure

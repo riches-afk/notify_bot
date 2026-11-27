@@ -6,6 +6,21 @@
 
 ## Unreleased
 
+### 2026-11-28
+
+#### Added
+
+- Added `application.llm.open_llm` as an independent async context manager over the
+  shared relay file and LLM credential preflight, without initializing pipeline,
+  registry or SQLite resources. Callers complete or cancel and drain their calls
+  before context exit.
+
+#### Fixed
+
+- LLM cleanup now preserves the first native close failure, including falsy errors,
+  while closing every owned resource. Repeated cancellation drains physical close;
+  an existing body failure or cancellation retains priority. No storage migration.
+
 ### 2026-11-27
 
 #### Added
