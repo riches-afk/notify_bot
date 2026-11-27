@@ -29,6 +29,12 @@
   deadlines and interruption preserve pending shutdown, including repeated stop during real
   interpreter finalization. Recovery never signals or replays; stale identities fail closed,
   reopened exit codes stay unknown, and locked operations support one controller transaction.
+- Added the one-shot `notify_bot_ctrl` entrypoint with an immutable command catalog,
+  workspace-bound selections, credential-isolated local preflight and managed start, complete
+  legacy CLI forwarding, foreground Matrix login/resume, and inherited operation reservations
+  that keep attached runs exclusive through physical process exit. Preserved the existing
+  `relayctl` entrypoint and legacy handler semantics; lifecycle stop/recovery/reload and
+  interactive console integration remain subsequent slices.
 
 ### 2026-11-26
 
