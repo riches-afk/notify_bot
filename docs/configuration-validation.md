@@ -37,7 +37,7 @@ checks environment names. Credential preparation is in the [Matrix runbook](matr
 ## Validity And Safety Relationships
 
 - Use known schemas, plugins and option fields, unique IDs, valid references and
-  compatible route content types. Required intervals, timeouts, counts and windows
+  compatible route content types. Required pipeline intervals, timeouts, counts and windows
   are positive integers; configured rates are finite and positive.
 - Retry `max_delay_seconds >= base_delay_seconds`; backlog hard limits must be at
   least soft limits. `workers.delivery_lease_seconds` defaults to `120` and must be
@@ -62,6 +62,58 @@ URLs, query parameters and subscriptions. Matrix requires E2EE, exact identity,
 authorized devices and any required frozen TOFU room baseline; see the
 [Matrix runbook](matrix-e2ee-runbook.md). Opt-in SOCKS5 uses remote target DNS,
 has no direct fallback and rejects Apprise/unsupported bindings; see the [proxy guide](network-proxy.md).
+
+## Independent LLM Nodes
+
+The same `RelayConfig` with `schema_version: 1` accepts optional top-level `llm`.
+Absent or null means no LLM configuration or key requirements; `open_llm()` requires
+a non-null section. Pipeline `run` checks configured key names but doesn't invoke
+the service. The [general example](../configs/relay.example.yaml) has a fully
+commented two-node block; use actual endpoints/models in your `runtime/` relay file.
+
+The first two fields below belong to `llm`; the rest belong to each `llm.nodes` entry.
+
+| Field | Required/default | Meaning |
+| --- | --- | --- |
+| `nodes` | Required, nonempty mapping | ASCII names matching `^[A-Za-z0-9_-]+$`. |
+| `default_node` | Required | Exact configured node name; no first-entry fallback. |
+| `base_url` | Required | HTTPS API root with host and valid port; no embedded credentials, query, fragment, whitespace or control characters. Preserve the path prefix; the SDK appends the operation path. |
+| `api_key_env` | Required | Bare environment name matching `^[A-Za-z_][A-Za-z0-9_]*$`; no literal key or interpolation. |
+| `model` | Required | Nonblank valid Unicode, preserved exactly. Neither model nor base URL may contain `${`. |
+| `timeout_seconds` | `60` | Finite positive number; outer logical timeout including queueing. |
+| `request_timeout_seconds` | `20` | Finite positive number; native SDK network-phase timeout. |
+| `max_concurrency` | `4` | Strict positive integer; independent permits per node. |
+| `max_retries` | `2` | Strict nonnegative integer; SDK retries after the initial request. `0` disables retries. |
+| `max_output_tokens` | Unset | Optional strict positive integer. |
+| `token_limit_parameter` | `max_completion_tokens` | Choose `max_completion_tokens` or `max_tokens`; send only the selected name when `max_output_tokens` is set. |
+| `temperature` | Unset | Optional finite number, with no local model-specific range; explicit zero is preserved. |
+
+LLM numeric fields reject booleans and numeric strings; integer fields don't coerce
+floats. Unknown fields are rejected. Absent/null `max_output_tokens` and `temperature`
+are omitted from the SDK request rather than sent as null or invented defaults.
+LLM retries are independent of the top-level pipeline `retry` settings.
+
+`config check` checks membership of each configured LLM key name without reading
+its value or constructing an SDK client. A present empty or otherwise unusable
+value passes this names-only stage. The check doesn't inspect `OPENAI_CUSTOM_HEADERS`.
+Cold status/health/queue/DLQ reads validate the shared schema without LLM keys or SDK
+imports; malformed LLM structure can still fail root validation.
+
+`open_llm(config_path, *, environment=None)` validates the entire root document,
+then resolves only LLM keys. It skips unrelated plugin discovery, operational and
+route-reference checks, pipeline secrets and proxy compatibility checks; no pipeline
+or SQLite resources are opened. It reads each distinct configured key value once
+before constructing any client. Keys must be nonblank header-safe ASCII (characters
+`0x20..0x7E`); accepted values are preserved without trimming. `environment=None`
+uses the process environment; an explicit `{}` stays empty. No `.env` is auto-loaded;
+key rotation requires closing and reopening the service.
+
+A nonempty **process** `OPENAI_CUSTOM_HEADERS` is rejected before native construction,
+even with an explicit environment mapping, because the SDK can independently merge
+it into headers. Missing or empty is allowed; the opener never modifies process
+headers or environment. Other optional SDK account settings retain native behavior.
+Read the [LLM decision and API](decisions/llm-openai-compatible.md) for direct-only
+transport, retry/timeout limits, partial replies and caller drain responsibility.
 
 ## Polymarket Observation And Dedup
 

@@ -1,6 +1,6 @@
 # 全局 SOCKS5 网络代理
 
-全局代理仅在显式设置 `network.proxy.enabled: true` 时启用，统一作用于下述受支持的网络绑定。
+pipeline 全局代理仅在显式设置 `network.proxy.enabled: true` 时启用，统一作用于下述受支持的网络绑定。
 `enabled` 默认 `false`；省略代理配置、仅设置 `url` 或设置 `enabled: false` 都不会启用显式代理。
 它不接管其他进程或任意插件的网络访问。
 
@@ -38,11 +38,17 @@ network:
 | `matrix_e2ee` | E2EE 发送通过全局代理。 |
 | `matrix provision`、`matrix devices`、`matrix trust` | 网络运维使用与发送相同的代理。 |
 | `matrix inspect`、`matrix untrust` | 保持离线，不读取或要求代理凭证值；原有本地身份与 Matrix 环境值要求不变。 |
+| 独立 `open_llm` 服务 | 按设计绕过 `network.proxy`，始终直连 HTTPS；不使用 SOCKS5 或环境代理。 |
 
 **当前 Apprise 绑定不支持此显式 SOCKS5 策略。** 启用代理时，只要仍有已启用的 Apprise
 或其他不支持的 Source/Client 插件，启动就会在打开 SQLite、创建运行任务前失败。
 当前也拒绝调用者提供的 Source/Client execution registry 与 `Runtime.session_factory`，
 即使其中使用内置插件名称也一样；全局配置不能约束任意插件代码的网络访问。
+
+上述启动拒绝条件属于 pipeline。独立 `open_llm` 校验整份 relay 文件的根 schema，
+但不执行 pipeline 的代理兼容性检查，也不要求代理凭证；启用 `network.proxy` 本身不会阻止它打开。
+LLM 保持 TLS 校验并禁用重定向，使用 `trust_env=False`、`follow_redirects=False`；
+它不提供 SOCKS5 远端 DNS 保证，详见 [LLM 服务说明](decisions/llm-openai-compatible.md)。
 
 关闭或未配置代理时，上述代理专用拒绝条件不生效，注入入口与 Apprise 保持原有行为。
 第三方 SDK 自身的环境代理行为不属于本指南的显式 SOCKS5 保证范围。
@@ -54,7 +60,7 @@ Matrix 操作要求见 [Matrix 手册](matrix-e2ee-runbook.md)。
 不读取凭证值、不访问代理或 provider、不打开 SQLite。成功不代表代理可达或认证有效。
 实际运行及 Matrix 网络运维才解析所需代理凭证值；命令用法见 [运行手册](operating-runbook.md)。
 
-- 启用后，**目标主机名由代理远端解析**；代理连接、认证或传输失败时，**不回退直连**。
+- 上述受支持的代理绑定启用后，**目标主机名由代理远端解析**；代理连接、认证或传输失败时，**不回退直连**。
   显式模式不自动发现 `HTTP_PROXY`、`ALL_PROXY` 等环境代理，也不修改进程环境或全局 socket 行为。
 - **TLS 证书校验保持开启**。WSS 同源与禁止降级、Matrix 强制 E2EE、逐设备双指纹 pins
   和出口请求限制保持不变；代理不会放宽明文或 key-sharing 限制。

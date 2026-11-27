@@ -19,8 +19,11 @@
 - 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任；onboarding 新状态默认 SAS、显式选择全 room 一次性 TOFU，另保留独立人工双指纹模式；
   不会降级为 Apprise 或明文，也不改变旧 Telegram、飞书的非 E2EE 行为。
 - 全局 SOCKS5 默认关闭，仅显式设置 `network.proxy.enabled: true` 才启用；
-  启用后，支持的网络传输统一使用代理与远端目标 DNS，失败不回退直连。
+  启用后，pipeline 中支持的网络传输统一使用代理与远端目标 DNS，失败不回退直连。
   启用代理时，若仍启用 Apprise 则拒绝启动；配置与兼容边界见[代理指南](docs/network-proxy.md)。
+- 独立异步单轮 LLM 服务，使用同一 relay 文件中的可选 `llm` 配置，支持默认或指定 node；
+  仅直连 HTTPS，不接入 pipeline，也不使用 `network.proxy`。API、SDK 重试与调用方关闭责任见
+  [LLM 服务说明](docs/decisions/llm-openai-compatible.md)。
 - 使用 SQLite 持久化已接收事件、发送状态和尝试历史，支持重启后继续处理待办工作。
 - 按目标独立重试，支持死信队列（DLQ）检查与受控重投。
 - 提供前台运行、状态与队列查看、在线备份、积压控制和历史数据保留策略。
@@ -251,6 +254,7 @@ python3 -m pytest -n 2 --dist=loadfile
 - [配置校验指南](docs/configuration-validation.md)：用户选择、默认值与保留的有效性、能力和安全检查。
 - [日志指南](docs/logging.md)：输出位置、级别、DEBUG 隐私边界与排错步骤。
 - [全局 SOCKS5 代理](docs/network-proxy.md)：可选认证、统一传输、Apprise 限制与拒绝绕过的边界。
+- [独立 LLM 服务](docs/decisions/llm-openai-compatible.md)：原生 SDK 取舍、单轮 API、返回值与资源生命周期。
 - [配置示例](configs/relay.example.yaml)与[环境变量名称示例](.env.example)：了解配置形态与凭证引用。
 - [Polymarket → Matrix 示例](configs/polymarket-matrix.example.yaml)、[专用运行手册](docs/matrix-e2ee-runbook.md)
   与[配置语义](docs/configuration-validation.md#polymarket-observation-and-dedup)：榜单观察、强制 E2EE、信任和恢复边界。

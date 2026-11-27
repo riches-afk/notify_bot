@@ -23,6 +23,10 @@
 - Extended the existing infrastructure-only SDK import policy to `openai`, including
   its public types; application composition continues to depend on the infrastructure
   owner. Configuration serialization and historical snapshot formats are unchanged.
+- Documented the independent LLM API, native SDK and lifecycle choices, configuration
+  and credential boundaries, direct-only transport, partial replies and retry costs.
+  Added a fully commented two-node block to the shared relay example and optional
+  blank key names to `.env.example`, without enabling LLM or changing pipeline defaults.
 
 #### Fixed
 
