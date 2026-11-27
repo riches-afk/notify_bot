@@ -9,9 +9,8 @@ source of truth; in-memory notifications accelerate work, never replace it.
 - `python_message_relay_engine_design.md`: design input; preserve it unless explicitly asked.
 - `README.md`, `configs/relay.example.yaml`, `.env.example`: overview and configuration examples.
 - `CHANGELOG.md`: dated forward change tracking and preserved historical baseline.
-- `docs/decisions/`: detailed subsystem contracts, compatibility decisions and API examples.
+- `docs/README.md`: current architecture, core guarantees and topic navigation.
 - `docs/operating-runbook.md`: startup, monitoring, DLQ, backup, restore and shutdown procedures.
-- `docs/architecture-review.md`: architectural review matrix and contract qualifications.
 - `tests/`: layer-specific coverage; `tests/architecture/`: import policy and policy tests.
 - `tests/manual/README.md`: test-only loopback fixtures and control runners.
 - `docs/commit_msg.md`: commit message guidance; `extra/`: user-provisioned upstream checkouts.

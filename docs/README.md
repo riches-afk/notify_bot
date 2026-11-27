@@ -1,0 +1,117 @@
+# Current Documentation And Core Guarantees
+
+`relay-engine` acquires events, applies configured routing and transformations,
+and delivers notifications to individual targets. Start with the relevant guide:
+
+- [Configuration and validation](configuration-validation.md): supported choices,
+  defaults, credential references and validation boundaries.
+- [Operating runbook](operating-runbook.md): startup, inspection, backlog, DLQ,
+  retention, shutdown, backup and restore.
+- [Matrix E2EE runbook](matrix-e2ee-runbook.md): identity, device trust, onboarding,
+  encrypted delivery and crypto-state recovery boundaries.
+- [Network proxy](network-proxy.md): explicit SOCKS5 configuration, supported
+  transports, remote DNS and rejection of unsupported bindings.
+- [Logging](logging.md): output configuration, diagnostic fields, privacy and
+  interpretation limits.
+
+## Current Architecture
+
+```text
+Source -> durable intake -> routing -> per-target delivery
+```
+
+The current runtime uses one process, `asyncio` orchestration and a SQLite durable
+inbox. Sources acquire events; intake stores admitted batches and checkpoints;
+pure routing and Processors produce delivery intents; Clients perform target I/O.
+The application layer owns composition, scheduling and resource lifetimes.
+
+SQLite is the source of truth for accepted work, routing state, deliveries and
+attempt history. In-memory notifications accelerate durable scans. Logs, runtime
+observations and process counters don't replace that state or prove remote receipt.
+
+Single-process execution, SQLite, SDK choices, defaults, concurrency limits and
+adapter method restrictions describe current mechanisms. They can change through
+deliberate redesign. The guarantees and operator obligations below remain explicit
+compatibility and safety concerns; incompatible changes need migration rather than
+silent reinterpretation of existing data.
+
+## Data And Delivery Guarantees
+
+- **Atomic intake:** persist the routing snapshot before accepting its events.
+  Event inserts and any checkpoint update commit together, including checkpoint
+  progress from valid empty or duplicate-only batches. Cancellation after a queued
+  commit may mean success; recovery reads durable state instead of assuming rollback.
+- **Historical routing:** each event retains its validated, canonical-hash-checked,
+  immutable, secret-free routing snapshot. Routing never substitutes current rules
+  for missing or incompatible historical rules. Route data stays isolated, and the
+  complete fan-out and routing state commit atomically without partial deliveries.
+- **Compatibility:** persisted schemas, wire defaults, field presence, serialization
+  and hashes are contracts. Unknown or incompatible formats fail safely; upgrades
+  must not reset data or rewrite historical snapshots to fit new rules. Pending
+  work depends on compatible Source, Client, target and plugin bindings and stable
+  destination-reference meaning. Snapshots don't pin plugin binaries or secret values.
+- **Independent targets:** deliveries have separate durable attempts and bounded
+  retry cycles. A failed target doesn't resend successful siblings. Retry exhaustion
+  and DLQ transitions are atomic. Requeue validates historical bindings and relevant
+  current secrets, retains IDs and history, and doesn't itself send a notification.
+- **At-least-once delivery:** an uncertain send remains `unknown`; the destination
+  may already have accepted it, so retry or lease recovery can duplicate it. Neither
+  exactly-once delivery nor strict delivery ordering is guaranteed. Routing failures
+  and send failures have separate accounting; storage faults and unexpected plugin
+  faults aren't disguised as ordinary retryable adapter failures.
+- **Honest acquisition limits:** stable upstream IDs support Source-scoped dedup;
+  content-window dedup is weaker and can merge distinct events or admit repeats.
+  Retention ends deleted IDs' dedup protection. Generic `ws_json` has no replay or
+  checkpoint protocol, so reconnecting doesn't recover gaps. Backpressure pauses
+  acquisition while workers drain; thresholds aren't capacity reservations or a
+  guarantee that the upstream retains missed events.
+
+## Safe Operation And Recovery
+
+Stop new admission before teardown. A shutdown grace period requests cancellation
+when it expires; it isn't a hard termination deadline. Physically drain SDK,
+database and logging work through repeated cancellation before closing resources
+or releasing ownership. A logical timeout doesn't prove physical work has stopped
+or that a remote send failed.
+
+Use reliable local storage with working SQLite WAL locks and private database and
+crypto directories owned by the effective runtime user. Current Linux ownership
+coordinates cooperating runtime and migration processes, not arbitrary writers.
+Reject unsafe symlink or hardlink aliases, retain stable ownership locks through
+physical drain, and don't replace live database paths or lock files.
+
+Cold inspection opens existing state read-only. It doesn't create or migrate a
+database, create runtime sidecars, resolve secrets or discover plugins/SDKs.
+Missing or invalid runtime observations must not hide database gauges; a fresh
+heartbeat isn't proof of instantaneous liveness or provider health.
+
+Use SQLite Online Backup, including committed WAL data, to a new destination in
+an existing parent. Copying a live `.db` alone isn't a backup, and a failed backup
+artifact isn't valid. Stop and drain every writer before a restore switch; preserve
+historical bindings and verify that the original pending work actually resumes.
+An inbox backup excludes Matrix crypto state. Preserve current crypto state when
+restoring the inbox; never resume the same device from an old crypto-state backup.
+
+## Credentials, Privacy And Trust
+
+Supply credentials through supported secret references or private credential
+files. Keep secrets out of public configuration literals and historical snapshots;
+validation and hashing aren't arbitrary-secret scanners. Engine logs and inspection
+output exclude credentials, authorization values, complete URLs, payloads and raw
+expected SDK errors. Databases and backups still contain message content and need
+access controls; Matrix E2EE doesn't encrypt the local inbox as a whole.
+
+Keep TLS verification and credential-origin boundaries intact. Don't forward
+credentials across an untrusted origin or TLS downgrade. When explicitly enabled,
+the supported proxy policy uses remote target DNS, rejects unsupported bindings
+and never falls back to direct access. It doesn't sandbox arbitrary plugin traffic.
+
+Matrix delivery requires E2EE and authorized recipient devices, with no silent
+plaintext or Apprise fallback. SAS, explicit TOFU and manual fingerprint trust have
+different evidence and recovery boundaries, detailed in the Matrix runbook. Other
+notification clients don't gain E2EE from the presence of a Matrix client.
+
+Plugins and Entry Points are trusted code, not a sandbox. Discovery can execute
+import-time code, and historical replay depends on compatible trusted plugins.
+Scoped SDK log protection doesn't guarantee that arbitrary plugin logs or
+unexpected tracebacks are secret-free.

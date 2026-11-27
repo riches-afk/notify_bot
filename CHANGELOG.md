@@ -10,6 +10,9 @@
 
 #### Changed
 
+- Added `docs/README.md` as the current documentation entry, separating data,
+  security and compatibility guarantees from revisable implementation choices.
+  Root project guidance now points to this entry.
 - Updated `AGENTS.md` to require automatic local commits as verified task increments
   complete by default, subject to explicit user overrides, restricted to the current
   development branch or worktree without switching branches/worktrees or modifying
