@@ -67,7 +67,7 @@ def imported_modules(tree: ast.AST, package: str) -> Iterator[tuple[int, str]]:
 
 def import_is_allowed(layer: str, dependency: str) -> bool:
     root, _, child = dependency.partition(".")
-    if root in {"nio", "vodozemac"}:
+    if root in {"nio", "vodozemac", "openai"}:
         return layer == "infrastructure"
     if root == "relay_engine":
         dependency_layer = child.partition(".")[0]

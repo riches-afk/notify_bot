@@ -14,6 +14,15 @@
   shared relay file and LLM credential preflight, without initializing pipeline,
   registry or SQLite resources. Callers complete or cancel and drain their calls
   before context exit.
+- Added architecture coverage for OpenAI SDK import forms and injected repository
+  violations, plus fresh-process schema/full/cold/LLM loader imports that validate
+  configured LLM nodes without the SDK or secret preflight, across import orders.
+
+#### Changed
+
+- Extended the existing infrastructure-only SDK import policy to `openai`, including
+  its public types; application composition continues to depend on the infrastructure
+  owner. Configuration serialization and historical snapshot formats are unchanged.
 
 #### Fixed
 
