@@ -35,6 +35,9 @@ class LocalArguments(argparse.Namespace):
     matrix_credentials: Path | None = None
     environment_only: bool = False
     wait_seconds: float | None = None
+    lines: int = 100
+    follow: bool = False
+    stop: bool = False
     path: Path
 
 
@@ -47,7 +50,7 @@ def _path(raw: str) -> Path:
 def outer_arguments(argv: Sequence[str] | None) -> OuterArguments:
     parser = SafeParser(
         prog='notify_bot_ctrl', allow_abbrev=False,
-        description='Workspace-bound one-shot controller commands.',
+        description='Workspace-bound controller commands and interactive console.',
         epilog='Commands:\n' + '\n'.join(' '.join(c.path) + ': ' + c.summary for c in COMMANDS),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -68,6 +71,16 @@ def _seconds(raw: str) -> float:
     return value
 
 
+def _limit(raw: str) -> int:
+    try:
+        value = int(raw)
+    except ValueError:
+        raise CommandUsageError() from None
+    if not 1 <= value <= 1000:
+        raise CommandUsageError()
+    return value
+
+
 def local_arguments(command: Command, argv: tuple[str, ...]) -> LocalArguments:
     parser = SafeParser(prog='notify_bot_ctrl ' + ' '.join(command.path),
                         description=command.summary, allow_abbrev=False,
@@ -83,7 +96,7 @@ def local_arguments(command: Command, argv: tuple[str, ...]) -> LocalArguments:
             case 'seconds':
                 target.add_argument(*option.names, type=_seconds, metavar='N')
             case 'integer':
-                target.add_argument(*option.names, type=int, metavar='N')
+                target.add_argument(*option.names, type=_limit, metavar='N')
             case 'text':
                 target.add_argument(*option.names)
             case 'choice':
@@ -94,7 +107,10 @@ def local_arguments(command: Command, argv: tuple[str, ...]) -> LocalArguments:
                 assert_never(unreachable)
     for operand in command.operands:
         parser.add_argument(operand, type=_path)
-    return parser.parse_args(argv[len(command.path):], namespace=LocalArguments())
+    parsed = parser.parse_args(argv[len(command.path):], namespace=LocalArguments())
+    if command.kind == 'exit' and parsed.wait_seconds is not None and not parsed.stop:
+        raise CommandUsageError()
+    return parsed
 
 
 def safely_validate(validate: Callable[[Sequence[str]], None], argv: tuple[str, ...]) -> None:

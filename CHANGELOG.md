@@ -38,8 +38,7 @@
   workspace-bound selections, credential-isolated local preflight and managed start, complete
   legacy CLI forwarding, foreground Matrix login/resume, and inherited operation reservations
   that keep attached runs exclusive through physical process exit. Preserved the existing
-  `relayctl` entrypoint and legacy handler semantics; lifecycle stop/recovery/reload and
-  interactive console integration remain subsequent slices.
+  `relayctl` entrypoint and legacy handler semantics.
 - Declared `prompt_toolkit==3.0.52` and refreshed the pip-generated Python 3.14/Linux lock
   with `prompt-toolkit` and `wcwidth 0.8.1`, preserving every existing package version and
   artifact record. Other interpreter and platform lock coverage remains unverified.
@@ -51,7 +50,14 @@
   catalog-driven tolerant completion, whole-line filtered private history bounded to 200
   entries with serialized atomic persistence, and bounded launch-pinned foreground logs
   with terminal-control escaping. Added privacy, concurrency, Unicode editing and real PTY
-  coverage; application console integration remains a separate slice.
+  coverage.
+- Completed the source-mode and packaged `notify_bot_ctrl` interactive console with a fixed
+  workspace, catalog-routed help, safe completion/history and foreground launch-log viewing.
+  Explicit config/credential selections and successful onboarding update current session
+  defaults; mutating REPL commands request confirmation without changing one-shot semantics.
+  Default exit/quit/EOF leaves detached Runtime untouched, while `exit --stop` leaves only
+  after physical stop and reservation release. Interrupted or pending observations return to
+  a usable prompt without replay, preserving canonical foreground Matrix/SAS/TOFU handoff.
 
 ### 2026-11-26
 

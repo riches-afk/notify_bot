@@ -70,5 +70,6 @@ def admitted_history(line: str) -> str | None:
                 return None
         supplied.add(option)
         index += 1
-    return line if all(not option.required or option in supplied
-                       for option in command.options) else None
+    names = {name for option in supplied for name in option.names}
+    return line if (all(not option.required or option in supplied for option in command.options)
+                    and all(set(option.requires) <= names for option in supplied)) else None

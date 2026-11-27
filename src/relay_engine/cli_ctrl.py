@@ -2,7 +2,8 @@ import sys
 from collections.abc import Sequence
 
 from relay_engine.application.ctrl_command_reports import command_failure
-from relay_engine.application.ctrl_commands import CommandParsers, invoke_controller
+from relay_engine.application.ctrl_commands import CommandParsers
+from relay_engine.application.ctrl_entrypoint import invoke_controller
 from relay_engine.application.ctrl_syntax import CommandUsageError, syntax_failure
 from relay_engine.application.matrix_onboarding_cli import parse_arguments
 from relay_engine.cli_arguments import Arguments, build_parser

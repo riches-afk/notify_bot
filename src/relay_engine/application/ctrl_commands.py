@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import assert_never
 
@@ -11,23 +11,20 @@ from relay_engine.application.ctrl_forwarding import (
     require_idle,
     selected_defaults,
 )
+from relay_engine.application.ctrl_help import command_help
 from relay_engine.application.ctrl_settings import display_settings, read_settings, save_selection
 from relay_engine.application.ctrl_syntax import (
     CommandUsageError,
     local_arguments,
     option_value,
-    outer_arguments,
     safely_validate,
 )
-from relay_engine.contracts.ctrl_process import ProcessController, ProcessError
+from relay_engine.contracts.ctrl_process import ProcessController
 from relay_engine.domain.ctrl_commands import (
-    COMMANDS,
     Command,
     ForegroundCommand,
-    command_guidance,
-    find_command,
 )
-from relay_engine.infrastructure.ctrl_files import CtrlFiles, open_ctrl_files
+from relay_engine.infrastructure.ctrl_files import CtrlFiles
 from relay_engine.infrastructure.ctrl_foreground import operation_reservation, run_foreground
 
 
@@ -37,43 +34,6 @@ class CommandParsers:
     onboarding: Callable[[Sequence[str]], None]
 
 
-def command_help(argv: tuple[str, ...], parsers: CommandParsers) -> int:
-    if not argv:
-        for root in dict.fromkeys(command.path[0] for command in COMMANDS):
-            print(root + ':')
-            print('\n'.join('  ' + ' '.join(command.path) + ': ' + command.summary
-                            for command in COMMANDS if command.path[0] == root))
-        return 0
-    command = find_command(argv)
-    if command is None:
-        group = tuple(c for c in COMMANDS if c.path[:len(argv)] == argv)
-        if group:
-            print('\n'.join(' '.join(c.path) + ': ' + c.summary for c in group))
-            if any(c.kind == 'legacy' for c in group):
-                safely_validate(parsers.legacy, (*argv, '--help'))
-            return 0
-        raise CommandUsageError()
-    if argv != command.path:
-        raise CommandUsageError()
-    print(command.summary)
-    match command.kind:
-        case 'legacy':
-            print(command_guidance(command))
-            safely_validate(parsers.legacy, (*argv, '--help'))
-        case 'onboarding':
-            print(command_guidance(command))
-            safely_validate(parsers.onboarding, ('--help',))
-        case 'help':
-            print('help [COMMAND ...]: show catalog or existing command usage.')
-        case ('start' | 'preflight' | 'config_use' | 'credentials_use' |
-              'credentials_clear' | 'settings' | 'stop' | 'wait' | 'recover' |
-              'process_status' | 'reload'):
-            local_arguments(command, (*argv, '--help'))
-        case unreachable:
-            assert_never(unreachable)
-    return 0
-
-
 class ControllerCommands:
     def __init__(self, files: CtrlFiles, parsers: CommandParsers,
                  selection: SessionSelection | None = None) -> None:
@@ -81,6 +41,7 @@ class ControllerCommands:
         self.parsers = parsers
         self.selection = SessionSelection() if selection is None else selection
         self._processes: ProcessController | None = None
+        self.confirmation: Callable[[Command, tuple[str, ...]], bool] | None = None
 
     @property
     def processes(self) -> ProcessController:
@@ -95,8 +56,11 @@ class ControllerCommands:
         try:
             return self._execute(command, argv)
         finally:
-            if self._processes is not None:
-                self._processes.reap()
+            self.reap()
+
+    def reap(self) -> None:
+        if self._processes is not None:
+            self._processes.reap()
 
     def _execute(self, command: Command, argv: tuple[str, ...]) -> int:
         match command.kind:
@@ -107,6 +71,10 @@ class ControllerCommands:
                 return asyncio.run(lifecycle.execute(kind, local_arguments(command, argv)))
             case 'help':
                 return command_help(argv[1:], self.parsers)
+            case 'logs' | 'history' | 'history_clear' | 'exit':
+                from relay_engine.application.ctrl_console_actions import ConsoleActions
+
+                return ConsoleActions(self).execute(command, argv).status
             case ('legacy' | 'onboarding' | 'start' | 'preflight' | 'config_use' |
                   'credentials_use' | 'credentials_clear' | 'settings'):
                 return self._selected(command, argv)
@@ -126,10 +94,14 @@ class ControllerCommands:
                 arguments = local_arguments(command, argv)
                 match kind:
                     case 'config_use' | 'credentials_use':
-                        save_selection(self.files, arguments.path,
-                                       credentials=kind == 'credentials_use')
+                        saved = save_selection(self.files, arguments.path,
+                                               credentials=kind == 'credentials_use')
+                        self.selection = (replace(self.selection, credentials=saved)
+                                          if kind == 'credentials_use'
+                                          else replace(self.selection, config=saved))
                     case 'credentials_clear':
-                        save_selection(self.files, None, credentials=True)
+                        saved = save_selection(self.files, None, credentials=True)
+                        self.selection = replace(self.selection, credentials=saved)
                     case 'settings':
                         print(display_settings(settings))
                         return 0
@@ -174,7 +146,8 @@ class ControllerCommands:
                         assert_never(unreachable_local)
                 print('selection saved')
                 return 0
-            case 'stop' | 'wait' | 'recover' | 'process_status' | 'reload':
+            case ('stop' | 'wait' | 'recover' | 'process_status' | 'reload' |
+                  'logs' | 'history' | 'history_clear' | 'exit'):
                 raise CommandUsageError()
             case unreachable:
                 assert_never(unreachable)
@@ -185,6 +158,10 @@ class ControllerCommands:
         if onboarding:
             forwarded = onboarding_arguments(forwarded)
         safely_validate(self.parsers.onboarding if onboarding else self.parsers.legacy, forwarded)
+        if (command.confirm and self.confirmation is not None
+                and not self.confirmation(command, forwarded)):
+            print('operation cancelled')
+            return 1
         workspace = Path(self.files.workspace.path)
         invocation = ForegroundCommand(forwarded, 'onboarding' if onboarding else 'legacy')
         if command.requires_idle:
@@ -196,49 +173,6 @@ class ControllerCommands:
         if onboarding and result == 0:
             output = option_value(forwarded, ('--credentials',))
             assert output is not None
-            save_selection(self.files, Path(output), credentials=True)
+            saved = save_selection(self.files, Path(output), credentials=True)
+            self.selection = replace(self.selection, credentials=saved)
         return result
-
-
-def invoke_controller(argv: Sequence[str] | None, parsers: CommandParsers) -> int:
-    outer = outer_arguments(argv)
-    words = tuple(outer.command)
-    if words[:1] == ('--',):
-        words = words[1:]
-    if not words:
-        raise CommandUsageError()
-    if words[:1] == ('help',):
-        return command_help(words[1:], parsers)
-    command = find_command(words)
-    boundary = words.index('--') if '--' in words else len(words)
-    if any(word in ('--help', '-h') for word in words[:boundary]):
-        if command is None:
-            return command_help(words[:-1], parsers)
-        print(command.summary)
-        match command.kind:
-            case 'legacy':
-                print(command_guidance(command))
-                safely_validate(parsers.legacy, words)
-            case 'onboarding':
-                print(command_guidance(command))
-                safely_validate(parsers.onboarding, words[2:])
-            case 'help':
-                return command_help((), parsers)
-            case ('start' | 'preflight' | 'config_use' | 'credentials_use' |
-                  'credentials_clear' | 'settings' | 'stop' | 'wait' | 'recover' |
-                  'process_status' | 'reload'):
-                local_arguments(command, words)
-            case unreachable:
-                assert_never(unreachable)
-        return 0
-    if command is None:
-        raise CommandUsageError()
-    try:
-        with open_ctrl_files(outer.workspace, create=True) as files:
-            return ControllerCommands(files, parsers, SessionSelection(
-                outer.config, outer.matrix_credentials,
-            )).execute(command, words)
-    except ProcessError as error:
-        from relay_engine.application.ctrl_command_reports import command_failure
-
-        return command_failure(error)

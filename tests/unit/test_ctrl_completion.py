@@ -12,6 +12,7 @@ from relay_engine.infrastructure.ctrl_local_candidates import LocalCandidates
     ('queue list --st', '--status'), ('queue list --status r', 'retry'),
     ('queue list --status=r', '--status=retry'),
     ('matrix login --trust-mode t', 'tofu'),
+    ('history c', 'clear'), ('help history c', 'clear'),
 ])
 def test_completes_context_when_catalog_has_matching_word(
     tmp_path: Path, line: str, expected: str,

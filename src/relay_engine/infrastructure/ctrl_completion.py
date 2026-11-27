@@ -94,7 +94,7 @@ class CtrlCompletion:
                 words = (tuple(name + '=' + item for item in self._values(option, value))
                          if option else ())
             elif prefix.startswith('-') or not command.operands:
-                words = tuple(name for option in command.options for name in option.names)
+                words += tuple(name for option in command.options for name in option.names)
                 words += ('--help',)
             elif operands < len(command.operands) and command.operands[operands] == 'path':
                 words = self._paths(prefix)

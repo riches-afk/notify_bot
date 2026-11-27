@@ -22,6 +22,8 @@ from relay_engine.domain.ctrl_history_policy import admitted_history
     'queue list --limit=20 --status=retry', 'start --wait-seconds 0.25',
     'health', 'dlq list --limit 10', 'process status', 'stop --wait-seconds 1',
     'help', 'help dlq', 'help matrix trust', 'matrix inspect --help',
+    'history', 'history clear', 'logs --lines 100 --follow', 'exit', 'quit --stop',
+    'exit --stop --wait-seconds 1',
 ])
 def test_admits_whole_line_when_all_values_are_catalog_numeric_or_enum(line: str) -> None:
     # Given a recognized command with no free operands.
@@ -39,6 +41,7 @@ def test_admits_whole_line_when_all_values_are_catalog_numeric_or_enum(line: str
     'db backup', 'matrix inspect', 'matrix provision', 'matrix provision --resume',
     'matrix devices', 'matrix trust', 'matrix untrust', 'matrix login', 'matrix resume',
     'matrix login --trust-mode sas',
+    'exit --wait-seconds 1', 'exit --stop --wait-seconds nan', 'logs --lines 1001',
     'help dlq req', 'help matrix unknown', 'help dlq requeue CANARY', 'help status --unknown',
 ])
 def test_omits_entire_line_when_sensitive_unknown_or_invalid_input_exists(line: str) -> None:
@@ -79,7 +82,8 @@ def _parse_forwarded(command: Command, argv: tuple[str, ...], config: Path) -> N
         case 'onboarding':
             parse_arguments(list(onboarding_arguments(forwarded)))
         case ('start' | 'preflight' | 'config_use' | 'credentials_use' | 'credentials_clear' |
-              'settings' | 'help' | 'stop' | 'wait' | 'recover' | 'process_status' | 'reload'):
+              'settings' | 'help' | 'stop' | 'wait' | 'recover' | 'process_status' | 'reload' |
+              'logs' | 'history' | 'history_clear' | 'exit'):
             raise AssertionError('expected an existing forwarded command')
         case unreachable:
             assert_never(unreachable)

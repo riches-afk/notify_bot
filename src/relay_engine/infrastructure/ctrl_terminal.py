@@ -43,6 +43,12 @@ class CtrlTerminal:
     def history_lines(self) -> tuple[str, ...]:
         return self.store.read()
 
+    def confirm(self, prompt: str) -> bool:
+        try:
+            return input(prompt).strip().casefold() in ('y', 'yes')
+        except EOFError:
+            return False
+
     def clear_history(self) -> None:
         if self._history is None:
             self.store.clear()

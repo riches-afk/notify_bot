@@ -39,8 +39,9 @@ def select_reference(files: CtrlFiles, path: Path, *, private: bool) -> Path:
     return selected
 
 
-def save_selection(files: CtrlFiles, path: Path | None, *, credentials: bool) -> None:
-    selected = None if path is None else str(select_reference(files, path, private=credentials))
+def save_selection(files: CtrlFiles, path: Path | None, *, credentials: bool) -> Path | None:
+    selected = None if path is None else select_reference(files, path, private=credentials)
+    reference = None if selected is None else str(selected)
     with files.lock() as lock:
         match lock:
             case CtrlBusy():
@@ -49,13 +50,15 @@ def save_selection(files: CtrlFiles, path: Path | None, *, credentials: bool) ->
                 settings = read_settings(files)
                 files.write(CtrlSettings(
                     version=1, workspace=settings.workspace,
-                    selected_config=settings.selected_config if credentials else selected,
-                    selected_credentials=selected if credentials else settings.selected_credentials,
+                    selected_config=settings.selected_config if credentials else reference,
+                    selected_credentials=(reference if credentials
+                                          else settings.selected_credentials),
                     start_wait_seconds=settings.start_wait_seconds,
                     stop_wait_seconds=settings.stop_wait_seconds,
                 ), lock)
             case unreachable:
                 assert_never(unreachable)
+    return selected
 
 
 def display_settings(settings: CtrlSettings) -> str:

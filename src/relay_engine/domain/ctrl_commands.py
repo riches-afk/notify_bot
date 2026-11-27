@@ -5,6 +5,7 @@ type CommandKind = Literal[
     'legacy', 'start', 'preflight', 'config_use', 'credentials_use',
     'credentials_clear', 'settings', 'onboarding', 'help',
     'stop', 'wait', 'recover', 'process_status', 'reload',
+    'logs', 'history', 'history_clear', 'exit',
 ]
 
 
@@ -22,6 +23,7 @@ class CommandOption:
     value: Literal['path', 'integer', 'seconds', 'text', 'choice'] | None = None
     choices: tuple[str, ...] = ()
     required: bool = False
+    requires: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,12 +34,14 @@ class Command:
     options: tuple[CommandOption, ...] = ()
     operands: tuple[str, ...] = ()
     requires_idle: bool = False
+    confirm: bool = False
 
 
 CONFIG: Final = CommandOption(('-c', '--config'), 'path')
 CREDENTIALS: Final = CommandOption(('--matrix-credentials',), 'path')
 ENVIRONMENT: Final = CommandOption(('--environment-only',))
 WAIT: Final = CommandOption(('--wait-seconds',), 'seconds')
+EXIT_OPTIONS: Final = (CommandOption(('--stop',)), replace(WAIT, requires=('--stop',)))
 LIMIT: Final = CommandOption(('--limit',), 'integer')
 CLIENT: Final = CommandOption(('--client-id',), 'text', required=True)
 TARGET: Final = CommandOption(('--target-id',), 'text', required=True)
@@ -52,6 +56,12 @@ ONBOARDING: Final = (
 )
 COMMANDS: Final = (
     Command(('help',), 'help', 'Show command help without side effects.', operands=('command',)),
+    Command(('history',), 'history', 'Show admitted whole-line command history.'),
+    Command(('history', 'clear'), 'history_clear', 'Clear only owned history and current recall.'),
+    Command(('logs',), 'logs', 'Read captured output of the current recorded launch.',
+            (CommandOption(('--lines',), 'integer'), CommandOption(('--follow',)))),
+    Command(('exit',), 'exit', 'Leave the console; detached Runtime continues.', EXIT_OPTIONS),
+    Command(('quit',), 'exit', 'Leave the console; detached Runtime continues.', EXIT_OPTIONS),
     Command(('start',), 'start', 'Start or observe a detached Runtime.',
             (CONFIG, CREDENTIALS, ENVIRONMENT, WAIT)),
     Command(('stop',), 'stop', 'Gracefully stop recorded launch; stopped is a successful no-op.',
@@ -91,9 +101,9 @@ COMMANDS: Final = (
     Command(('dlq', 'show'), 'legacy', 'Read safe metadata and history.',
             (CONFIG,), ('dead_letter_id',)),
     Command(('dlq', 'requeue'), 'legacy', 'Validate and requeue one origin without sending.',
-            (CONFIG,), ('dead_letter_id',)),
+            (CONFIG,), ('dead_letter_id',), confirm=True),
     Command(('db', 'migrate'), 'legacy', 'Explicitly create or migrate storage.',
-            (CONFIG,), requires_idle=True),
+            (CONFIG,), requires_idle=True, confirm=True),
     Command(('db', 'backup'), 'legacy', 'Back up existing storage online to a new destination.',
             (CONFIG, CommandOption(('--output',), 'path', required=True))),
     Command(('matrix', 'provision'), 'legacy', 'Provision an explicitly selected Matrix identity.',
@@ -105,15 +115,16 @@ COMMANDS: Final = (
     Command(('matrix', 'trust'), 'legacy', 'Pin a device after independent key comparison.',
             (CONFIG, CLIENT, TARGET, USER, DEVICE,
              CommandOption(('--ed25519',), 'text', required=True),
-             CommandOption(('--curve25519',), 'text', required=True)), requires_idle=True),
+             CommandOption(('--curve25519',), 'text', required=True)), requires_idle=True,
+            confirm=True),
     Command(('matrix', 'untrust'), 'legacy', 'Revoke one local device pin.',
-            (CONFIG, CLIENT, USER, DEVICE), requires_idle=True),
+            (CONFIG, CLIENT, USER, DEVICE), requires_idle=True, confirm=True),
 )
 
 
 def find_command(argv: tuple[str, ...]) -> Command | None:
-    return next((command for command in COMMANDS
-                  if argv[:len(command.path)] == command.path), None)
+    return max((command for command in COMMANDS if argv[:len(command.path)] == command.path),
+               key=lambda command: len(command.path), default=None)
 
 
 def command_guidance(command: Command) -> str:
@@ -159,6 +170,15 @@ def command_guidance(command: Command) -> str:
             suffix = ' runtime/matrix/credentials.json'
         case 'onboarding':
             suffix = ' -c runtime/relay.yaml --credentials runtime/matrix/credentials.json'
+        case 'logs':
+            effects = ('Reads only the recorded launch; default last 100 lines, range 1..1000. '
+                       'Follow stays pinned to that launch; Ctrl-C returns to the prompt.')
+            suffix = ' --lines 100 --follow'
+        case 'exit':
+            effects = ('Default exit leaves detached Runtime untouched. --stop exits only after '
+                       'physical stop and reservation release; pending stays at the prompt. '
+                       '--wait-seconds requires --stop; default stop budget: 60 seconds.')
+            suffix = ' --stop --wait-seconds 60'
         case 'legacy':
             if CONFIG in command.options:
                 suffix = ' -c runtime/relay.yaml'
@@ -174,7 +194,7 @@ def command_guidance(command: Command) -> str:
             if any('--output' in option.names for option in command.options):
                 suffix += ' --output runtime/backup.db'
             suffix += ''.join(' ' + operand.upper() for operand in command.operands)
-        case 'credentials_clear' | 'settings' | 'help':
+        case 'credentials_clear' | 'settings' | 'help' | 'history' | 'history_clear':
             suffix = ''
         case unreachable:
             assert_never(unreachable)
