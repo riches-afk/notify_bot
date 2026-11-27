@@ -19,6 +19,10 @@
 - Fixed controller recovery for children that exit between commands, retaining established
   durable exit state across later PID reuse or observation failures while preserving strict
   pidfd signaling and unknown orphan exit codes. Stored formats remain unchanged.
+- Corrected the shared Matrix operator functional fixture to use the product's default
+  operation budget, with real CLI coverage for slow native-store creation, explicit deadline
+  expiry, physical drain and identity-preserving resume. Production timeout and security
+  semantics remain unchanged.
 
 ### 2026-11-27
 
