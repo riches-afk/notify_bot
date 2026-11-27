@@ -93,6 +93,30 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/polymarket-matrix
 
 ## 3. 取得专用设备并 provision
 
+### 控制台 login / resume
+
+也可从 [notify_bot_ctrl 控制台](notify-bot-ctrl.md) 调用同一个 onboarding 流程。
+先停止并 drain 使用当前 inbox/crypto state 的 Runtime，再从固定 workspace 执行：
+
+```bash
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl matrix login -c OPERATOR_CONFIG \
+  --credentials runtime/matrix-onboard/credentials.json
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl matrix resume -c OPERATOR_CONFIG \
+  --matrix-credentials runtime/matrix-onboard/credentials.json
+```
+
+两条命令分别表示新登录或显式恢复，不是一组自动重放步骤。控制台 alias 要求本条命令
+显式提供 `--credentials` 或 `--matrix-credentials` 输出；外层或已选 run 凭证不充当隐式输出。
+可选 target 仍由 `--target-id` 指定，没有 onboarding `--client-id`。既有 `--trust-mode`、
+`--resume --migrate-tofu` 与所有 SAS/TOFU 校验原样保留，下面的脚本入口继续可用。
+
+REPL 先释放 prompt renderer、恢复 canonical terminal，再交给原有隐藏密码输入；
+密码不进入命令 argv 或 history。取消和失败等待 physical drain 后回到可用提示符，
+不自动重登。成功只保存输出文件引用并更新当前会话选择，不复制 token、pickle key 或 crypto state。
+后续 controller `run`/`start`/`config preflight` 可使用该选择；普通 `config check`、cold reads
+不消费它。`reload` 继续沿用 active launch 的记录绑定，只有本条 reload 的显式参数可覆盖。
+控制台不改变 identity/trust/backup 格式，也不把 TOFU 或人工 trust 当作 SAS fallback。
+
 ### 交互式 onboarding
 
 已有账号与已加入、启用 Megolm 的 room 才能使用此流程，不注册账号。先停止并 drain Runtime

@@ -17,6 +17,10 @@ Phase 8 主执行者 source/wheel/manual/full-load QA **PASS**；reviewed candid
 真实 provider、UI 互通与人工设备授权另行验收。
 旧 Apprise、Telegram、飞书配置不因此变为 E2EE。
 
+`notify_bot_ctrl` 的当前入口、全部命令和私有状态见[控制台指南](notify-bot-ctrl.md)。
+它复用本文的 engine/storage/Matrix 合同，新增控制平面不改变单进程数据面。
+本页历史 Phase 8 PASS 不覆盖控制台；最终集成 QA 结果须单独绑定实际源码和执行记录。
+
 ## 1. 执行环境与占位符
 
 Python `>=3.12` is required. Recorded verification is limited to Python `3.14.7/Linux`;
@@ -123,6 +127,30 @@ snapshot and runs HTTP/WS acquisition, routing and dispatch in the foreground.
 Don't run these two commands concurrently. Naked `run` is a usage error, not a no-op.
 Clean stop/drain exits `0`; fatal failure exits `1`; usage errors exit `2`.
 
+### 控制台管理的后台 Runtime
+
+从本 checkout 根目录执行 `PYTHONPATH=src python3 -m relay_engine.cli_ctrl` 打开 TTY prompt，
+或在该入口后附加命令执行一次；只有使用者已安装预期版本后才改用 `notify_bot_ctrl`。
+固定 invocation cwd 或显式 `--workspace DIR`，相对 DB 路径按这个 workspace 解析。
+选定操作配置后，`config check` 保持环境名称校验，`config preflight` 使用所选 ready 凭证
+做本地启动检查，两者均不证明 provider 可达。`--environment-only` 显式跳过所选凭证文件。
+
+`run` 附着终端，Ctrl-C 等待 drain；`start` 才是独立 session、stdin DEVNULL、
+私有捕获日志的后台启动。普通 quit/EOF 不停后台任务，`exit --stop` 等到物理退出及
+launch reservation 释放才退出，pending 时保留提示符。startup 默认观察 30 秒，
+stop/reload/wait 默认 60 秒；期限只结束观察，不重置 engine grace 或升级信号。
+
+重新打开同一 workspace 后用 `process status`、`wait`、`recover`、`stop` 管理记录的进程。
+旧 YAML/凭证删除或默认选择变化不使旧进程失管；这些管理命令不从当前 YAML 重定向 DB。
+控制器只通过精确身份核验的 Linux pidfd 停止自己登记的 launch，外部 Runtime 由原 owner 管理。
+`recover` 只核对记录，不 signal/start/replay。engine stopped 或 owner 释放不足以证明进程退出。
+不要删除、替换 controller/foreground/launch/engine locks；cooperative engine owner 仍是最终仲裁。
+
+controller-launched `db migrate` 在 managed/attached/未解决任务活跃时拒绝；
+Matrix login/resume/provision/trust/untrust 要求 safely idle reservation，不能自动停启旧任务。
+`db backup` 继续使用本手册第 7 节的 existing-only cold source 与新目标语义。
+Cold DB 读取和离线 Matrix inspect 不消费 run 凭证；Matrix devices 仍是 provider 查询。
+
 ## 4. 日常监控与健康判断
 
 ```bash
@@ -145,6 +173,8 @@ inclusive heartbeat age `0..15s` on `CLOCK_BOOTTIME`; negative ages fail. Otherw
 验证还绑定 boot/PID/start ticks、PID/time namespaces 和 DB device/inode，PID 存在本身不够。
 The event loop publishes every `5s`. A fresh observation isn't instant liveness or
 provider health. A quiet WebSocket isn't itself a fault.
+managed readiness 另要求精确 registered child/process、DB identity 和一次绑定的 engine run_id，
+再通过同一个 fresh cold probe/freshness 合同；单独新鲜 sidecar 或另一个健康进程不够。
 Source `last_success_at_ms` starts unknown after restart and advances only on acknowledged
 `poll_ok` / `stream_ok`, including valid empty/duplicate batches, not handshakes or checkpoints.
 Stale/invalid sidecars don't hide SQL gauges. Compare SQL `as_of_ms` separately from
@@ -193,6 +223,11 @@ report `diagnostic_records_dropped_total`; each encoded diagnostic record is at 
 including its newline. These diagnostic-specific fields and bounds don't apply to every DEBUG log.
 See the [logging guide](logging.md) for configuration, stage/ACK semantics,
 timing, privacy limits and the troubleshooting workflow.
+
+控制台 `logs --lines N [--follow]` 只查看当前记录 launch 的捕获输出，默认 100 行、
+范围 `1..1000`，固定 launch/inode 并转义终端控制字符。follow 是前台操作，
+Ctrl-C 不停后台 Runtime，也不随 reload 自动切换。若设置 `engine.log_file`，
+engine JSON 仍只写该文件，捕获输出不是其副本；两者均无自动轮转或大小上限。
 
 ## 5. 排错顺序与隐私
 
@@ -310,6 +345,9 @@ Stop fresh admission and wait for drain/exit. Repeated signals share the first g
 they don't reset it. The default `engine.shutdown_grace_seconds` is `30`.
 Grace expiry requests cancellation, not hard thread termination. Native SDK/DB/log physical
 tails may outlast it; ownership remains held until all physical drain completes.
+controller-managed Runtime 使用 `stop` 请求 shutdown；观察超时后请求仍有效，
+继续 wait 或显式 stop，直到 OS 进程退出及 reservation 释放，包括解释器 finalization。
+不要用 numeric PID、fresh heartbeat 或进程名称绕过控制器的 verified pidfd 合同。
 不要因为超过 30 秒就删除锁、替换 DB 或把 unfinished send 标成 succeeded。
 After clean exit expect cold health `1`; DB gauges and remaining durable work remain inspectable.
 
@@ -342,6 +380,12 @@ Newly ingested events bind the active routing snapshot hash; old work keeps its 
 not rewritten old work. Secret-value rotation alone doesn't change that hash.
 Snapshots don't pin plugin distribution versions or isolate code. Missing/incompatible old
 plugins or changed Client/target/reference meaning require drain or a separately approved migration.
+
+控制台 `reload` 是 preflight、完整 stop/drain/physical exit、fresh child，不是 hot reload。
+默认候选沿用 active launch 的配置引用与凭证策略；新选 credentials 不会自动生效，
+必须在该条 reload 显式覆盖。候选完整文件 digest 在 stop 前和 replacement 前再次核验；
+要求同 DB，默认 60 秒预算覆盖全过程。停止后文件变化、超时或替换失败可以留下 stopped，
+没有 rollback/自动 replay/force kill。recover/wait 不自动执行中断的后半段。
 
 ## 11. Retention 与空间管理
 
@@ -380,3 +424,9 @@ verdict-doc commit 后重建、审计最终 README-bearing wheel，并执行 API
 `../../tmp/opencode/phase8-execution-20261109.md`；candidate PASS 不代替最终工件结果，不预填 final PASS/hash。
 协调者最终审计不是新独立批准。此手册不提供 Docker、完整安全审计、真实 provider、生产、跨平台或 24-hour 保证。
 旧外部证据未在本阶段恢复核验，不能从历史 ADR 的 PASS 推定当前恢复演练或新工件通过。
+
+控制台本地 detached/session/PTY 证据不验证目标 SSH 的 logout/cgroup 策略；
+`KillUserProcesses` 等主机策略可结束独立 session，须在授权目标主机实测，当前未验证。
+raw PTY 行为记录不等于像素验收；缺少 `puppeteer-core`/browser，未取得截图。
+Python 3.12、其他平台和真实 provider 不因文档或 Python 3.14/Linux 本地证据得到验收。
+控制台最终 repository gates 与独立 review 归属另记，不从本页历史 test 数量推定通过。

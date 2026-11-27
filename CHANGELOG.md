@@ -58,6 +58,12 @@
   Default exit/quit/EOF leaves detached Runtime untouched, while `exit --stop` leaves only
   after physical stop and reservation release. Interrupted or pending observations return to
   a usable prompt without replay, preserving canonical foreground Matrix/SAS/TOFU handoff.
+- Added the controller operator guide and updated overview, operating/Matrix runbooks,
+  architecture, fixture and agent guidance for recorded lifecycle management, terminal
+  privacy, explicit onboarding output and current host/interpreter/provider limits.
+- Added deterministic reload acceptance proving persisted pending inbox work resumes after
+  physical old-process exit while historical snapshots, checkpoints and current local
+  Matrix identity, dual-key pins and SDK trust remain preserved.
 
 ### 2026-11-26
 

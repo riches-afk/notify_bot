@@ -24,6 +24,8 @@
 - 使用 SQLite 持久化已接收事件、发送状态和尝试历史，支持重启后继续处理待办工作。
 - 按目标独立重试，支持死信队列（DLQ）检查与受控重投。
 - 提供前台运行、状态与队列查看、在线备份、积压控制和历史数据保留策略。
+- `notify_bot_ctrl` 提供命令补全、受限安全历史、统一帮助及后台 start/stop/reload；
+  旧 `relayctl` 与源码命令继续可用，详见[控制台指南](docs/notify-bot-ctrl.md)。
 
 ## 使用要求
 
@@ -31,6 +33,8 @@
   不代表其他 Python 版本或平台已验证。
 - 依赖由使用者预先准备，具体要求以 [pyproject.toml](pyproject.toml) 为准。
   当前 [pylock.toml](pylock.toml) 仅记录 Python 3.14/Linux 的依赖解析结果。
+  控制台使用已提供的 `prompt_toolkit==3.0.52` 与 `wcwidth==0.8.1`；
+  managed lifecycle 需要可工作的 Linux pidfd。
 - 数据库父目录须由运行用户拥有、私有且可写，位于支持 SQLite WAL 锁的可靠本地存储上。
   权限与存储准备详见[运行手册](docs/operating-runbook.md)。
 
@@ -121,6 +125,37 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 `requeue` 本身不发送，但正在运行的 workers 可能立即处理重投工作。
 不要并行执行 `run` 与 `db migrate`；具体启停、排错和退出码见[运行手册](docs/operating-runbook.md)。
 
+### 交互控制台与后台任务
+
+从源码查看帮助、打开 TTY 控制台，或只执行一条命令：
+
+```bash
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl --help
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl help reload
+```
+
+只有使用者已安装本项目到预期环境后，才使用元数据入口 `notify_bot_ctrl`。
+控制台固定调用 cwd，或用 `--workspace DIR` 显式选择；所有相对路径按该 workspace 解析。
+先在 `runtime/relay.yaml` 另行准备授权操作配置，再逐行输入：
+
+```text
+config use runtime/relay.yaml
+config preflight --environment-only
+start --environment-only
+process status
+logs --lines 100
+```
+
+采用 ready Matrix 文件时，用 `credentials use` 选择其引用，preflight/start 可省略
+`--environment-only`。普通 `config check` 不消费该文件，local preflight 也不证明
+provider 可达。`run` 保持前台；`start` 创建 stdin DEVNULL、私有输出和独立 session 的后台进程。
+普通 quit/EOF 留它运行，`exit --stop` 等待物理退出，超时仍留在提示符。
+reload 默认沿用 active launch 绑定，共用默认 60 秒观察预算，完全停止旧进程后启动新进程；
+不做 live reload、自动重放或 force kill。配置/凭证删除后仍可按记录 stop/recover。
+本地 PTY/session 证据不证明目标 SSH/logind/cgroup 注销存活，该主机验收仍未验证；
+完整命令、Matrix 显式输出选择和恢复限制见[控制台指南](docs/notify-bot-ctrl.md)。
+
 ### Matrix 专用运维
 
 使用已有 MXID 和已加入的加密 room，不注册账号。先准备 `runtime/` 下的操作配置，
@@ -187,7 +222,7 @@ Python `3.12` 及其他平台未验收，现有解释器证据仅限 `3.14.7/Lin
 
 原有 environment-only `run -c PATH` 与下面的人工双指纹运维模式仍可独立使用，
 但不能扩充 TOFU room 的冻结 roster，也不能通过手工 retrust 使变更后的 baseline keys 合法。
-**人工 trust 不是 onboarding 的 fallback 或完成替代方式**。`--matrix-credentials` 仅用于 `run`；
+**人工 trust 不是 onboarding 的 fallback 或完成替代方式**。在旧 `relayctl` 入口中，`--matrix-credentials` 仅用于 `run`；
 `config check` 仍只检查环境名称，不读取该文件，cold reads 也不依赖它。
 
 `PYTHONPATH=src python3 -m relay_engine matrix --help` 列出以下操作；
@@ -248,6 +283,7 @@ python3 -m pytest -n 2 --dist=loadfile
 
 ## 文档入口
 
+- [控制台指南](docs/notify-bot-ctrl.md)：workspace、选择、前后台任务、完整命令、私有状态与显式恢复。
 - [运行手册](docs/operating-runbook.md)：配置准备、监控、DLQ、备份恢复与启停。
 - [配置校验指南](docs/configuration-validation.md)：用户选择、默认值与保留的有效性、能力和安全检查。
 - [日志指南](docs/logging.md)：输出位置、级别、DEBUG 隐私边界与排错步骤。

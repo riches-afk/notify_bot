@@ -553,3 +553,79 @@ interpreter/platform evidence is limited to Python `3.14.7/Linux`.
 The original manual fingerprint-trust runner above is a separate scenario and cannot stand
 in for onboarding completion. TOFU runners don't prove SAS completion either, and no
 load acceptance is claimed by these small scenarios.
+
+## Controller Fixtures And Terminal Evidence
+
+The controller's operator surface is documented in
+[notify_bot_ctrl](../../docs/notify-bot-ctrl.md). The following are implemented
+test fixtures and assertion definitions, not a report of a new acceptance run.
+Keep controller QA separate from the historical Phase 7 and Matrix runner results above.
+
+| Fixture | Isolation and cleanup contract |
+| --- | --- |
+| [ctrl_command_fixture.py](../application/ctrl_command_fixture.py) | `ControllerCase` creates an owned temporary workspace under `TMPDIR` or `runtime/`, a private runtime directory and minimal local config. `invoke()` uses the real source-mode `relay_engine.cli_ctrl` in a subprocess with explicit workspace and a bounded timeout; cleanup removes its owned temporary directory. |
+| [ctrl_start_fixture.py](../application/ctrl_start_fixture.py) | `minimal_config()` has no provider bindings. `prepared_launch()` writes actual version-1 intent/state through controller storage for registration/readiness tests. It does not represent a production launch or a provider acceptance configuration. |
+| [ctrl_gated_fixture.py](../application/ctrl_gated_fixture.py) and [ctrl_gated_child.py](../application/ctrl_gated_child.py) | `gated_start()` replaces only the spawned module with the test child at the OS boundary, retaining the actual controller/Runtime startup path and inherited reservation. An owned AF_UNIX `gate.sock` channel controls registration and interpreter finalization. Cleanup persists a stop request, uses a verified handle when registered, releases gates, closes sockets and requires child exit. |
+| [ctrl_stop_fixture.py](../application/ctrl_stop_fixture.py) | `ready_gate()` releases registration with `R`; finalizer entry is `F`, `Q`/`A` proves it remains responsive, and `X` releases it. This distinguishes Runtime stopped/owner release from physical child exit and reservation release. The gated fixture owns final cleanup. |
+| [ctrl_foreground_child.py](../application/ctrl_foreground_child.py) and [ctrl_foreground_harness.py](../application/ctrl_foreground_harness.py) | The test-only foreground finalizer waits for `release` on stdin. The attached-run tests use that explicit release before reaping; a controller returning from Runtime cleanup alone cannot release the operation reservation. |
+| [ctrl_pty_fixture.py](../application/ctrl_pty_fixture.py) | `controller_pty()` connects all three child descriptors to an owned PTY, optionally selects the foreground harness, requests SIGTERM on cleanup and waits for exit before closing master/slave. `controller_onboarding_scenario()` reuses the existing verified loopback TLS/native-peer Matrix fixture in a unique runtime temporary root. |
+| [ctrl_terminal_pty.py](../infrastructure/ctrl_terminal_pty.py) and [ctrl_terminal_harness.py](../infrastructure/ctrl_terminal_harness.py) | The real prompt adapter runs at 80/120 columns, accepts resize/key input and emits receipts for canonical mode, echo and event-loop release. Context exit waits/reaps, closes both PTY descriptors and writes raw `.ansi` plus JSON cleanup evidence under `CTRL_T7A_EVIDENCE` or the owned workspace. |
+| [ctrl_console_fixture.py](../application/ctrl_console_fixture.py) | `ConsoleProcess` drives the actual source entrypoint, retaining raw PTY streams and canonical/echo/owned-process cleanup receipts. The console tests cover source and packaged entrypoints, session selection, lifecycle, foreground onboarding and private history. |
+| [ctrl_console_watch.py](../application/ctrl_console_watch.py) | A test-only bounded inotify subscription observes real file opens before releasing the existing finalizer gate or interrupting wait. It adds no production timing mode or simulated controller behavior and closes its descriptor on exit. |
+| [ctrl_acceptance_fixture.py](ctrl_acceptance_fixture.py), [ctrl_acceptance_state.py](ctrl_acceptance_state.py) and [ctrl_acceptance_matrix.py](ctrl_acceptance_matrix.py) | The real reload acceptance commits an explicit historical snapshot and pending event/checkpoint through the public inbox port while the old Runtime is drained in its finalizer. Independent cold SQLite and WAL events prove the fixed production replacement routes the same event; local real Matrix credentials, crypto identity, dual-key pins and SDK trust are compared without a remote login or provider claim. |
+| [ctrl_process_fixture.py](../infrastructure/ctrl_process_fixture.py) | `running_child()` uses an owned AF_UNIX socket and actual reserved spawn. It checks detached session/stdin/import/descriptor receipts; cleanup sends the test-only `X` release, closes the channel, waits for the child and checks parent descriptors are restored. |
+| [ctrl_log_follow_harness.py](../infrastructure/ctrl_log_follow_harness.py) | The foreground reader uses the production launch-pinned log adapter. [test_ctrl_log_follow.py](../infrastructure/test_ctrl_log_follow.py) sends SIGINT only to the follower, proves the independent writer remains alive, then releases the writer through its owned stdin and reaps it. |
+
+Use a unique per-run directory below repository `runtime/` for `TMPDIR`, pytest
+basetemp/cache and retained PTY evidence. Give each independent writer its own workspace,
+database and output names. Keep temporary metadata and loopback contexts alive until
+their children exit; never point these fixtures at operator config, credentials or DBs.
+Socket messages and stdin releases above are test cleanup channels, not controller IPC
+or operator force-stop commands. Don't remove stable controller/foreground/reservation
+or engine owner locks to make cleanup pass.
+
+The real source entrypoint, local lifecycle and foreground onboarding definitions are in
+`tests/application/test_ctrl_commands.py`, `test_ctrl_command_lifecycle.py`,
+`test_ctrl_attached.py`, `test_ctrl_onboarding.py`, `test_ctrl_credentials.py`,
+`test_ctrl_start.py`, `test_ctrl_stop.py` and the `test_ctrl_reload*.py` modules there.
+Adapter PTY assertions are in `tests/infrastructure/test_ctrl_terminal.py`;
+history/privacy and log provenance/follow assertions use `test_ctrl_history.py`,
+`test_ctrl_logs.py` and `test_ctrl_log_follow.py` in that directory. These component and
+one-shot definitions do not by themselves prove the final integrated REPL journey or
+persisted pending-work acceptance. The `test_ctrl_console*.py` modules in `tests/application/`
+exercise the actual REPL, including packaged-entrypoint startup, leave/reopen, pending-stop
+behavior, hidden-password SAS/TOFU handoff, selection changes and concurrent history clear.
+[test_ctrl_acceptance.py](../application/test_ctrl_acceptance.py) separately covers persisted
+pending work across physical stop/replacement, immutable historical snapshot/checkpoint
+rows and unchanged current local Matrix files. Its empty fanout proves routing progress,
+not external delivery. The actual source CLI performs reload; the spawn observer calls
+the original fixed-module spawn after requiring old physical exit. It adds no production seam.
+
+Run its focused unittest from the repository root with provisioned dependencies and a
+prepared private `runtime/` parent:
+
+```bash
+PYTHONPATH=src:. python3 -m unittest tests.application.test_ctrl_acceptance -v
+```
+
+By default its owned synthetic workspace is removed. To retain evidence, the caller must
+provide an existing private parent under `runtime/` through `CTRL_T8_EVIDENCE`.
+Old/replacement children are gracefully stopped and reaped, console contexts restore and
+close their PTYs, and the test compares the parent's descriptor baseline. Final controller
+QA must bind the actual integrated source and executed evidence; these fixture definitions
+do not prefill gate counts or PASS.
+
+Matrix login/resume continues to use the existing hidden canonical-terminal password
+input, SAS default, explicit TOFU, retained identity/store and loopback peer fixtures.
+The controller aliases require explicit `--credentials`/`--matrix-credentials` output;
+there is no onboarding `--client-id`. Don't substitute a manual fingerprint-trust run
+for onboarding completion or a TOFU run for SAS evidence.
+
+Only Python 3.14/Linux has actual executed-environment evidence; the project's minimum
+`>=3.12` is unchanged, with Python 3.12 and other platforms unverified. Dependencies,
+including `prompt_toolkit==3.0.52` and `wcwidth==0.8.1`, are user-provisioned.
+Local detached-session/PTY results cannot establish target SSH logout survival under
+systemd-logind `KillUserProcesses` or cgroup cleanup; that target-host acceptance remains
+unverified until an authorized host test. Pixel screenshots are unavailable without
+`puppeteer-core`/browser. Raw PTY key/terminal receipts are behavioral evidence, not image
+verification, provider acceptance or an overall repository verdict.

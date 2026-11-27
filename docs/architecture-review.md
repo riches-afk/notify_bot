@@ -38,6 +38,37 @@ Phase 7 ADR 的 `1377` tests、source/wheel `10000/20000`、独立 `APPROVE / HI
 环境边界为已有 **Python 3.14.7/Linux**；`requires-python >=3.12` 是要求，
 不是 Python 3.12、其他解释器或跨平台验证。
 
+## Controller Contracts And Verification Scope
+
+`notify_bot_ctrl` 的操作合同见[控制台指南](notify-bot-ctrl.md)。以下为控制平面 source/fixture
+追踪，不继承本文历史 Phase 8 的 PASS、test 数量、wheel 身份或独立批准，
+也不预判最终 T8 集成 gate/review 结果。它保持单进程 asyncio 数据面、原 inbox schema、
+snapshot/checkpoint、at-least-once 和 Matrix SAS/TOFU durable contracts。
+
+| 合同 | 当前 source 与 evidence definition |
+| --- | --- |
+| 入口、共享目录与旧命令复用 | [cli_ctrl](../src/relay_engine/cli_ctrl.py)、[command catalog](../src/relay_engine/domain/ctrl_commands.py)、[forwarding](../src/relay_engine/application/ctrl_forwarding.py)；CLI 负责 composition，application 不回调 root CLI，toolkit 仅 infrastructure。 |
+| 实际 REPL 与前台交接 | [console](../src/relay_engine/application/ctrl_console.py)、[actions](../src/relay_engine/application/ctrl_console_actions.py)、[entrypoint](../src/relay_engine/application/ctrl_entrypoint.py)；一个同步会话保留 dispatcher/process adapter，prompt 返回后才执行前台命令，外层没有活动 asyncio loop。默认退出保留 detached child，pending `exit --stop` 留在提示符。 |
+| 私有记录与稳定锁 | [record publication](../src/relay_engine/infrastructure/ctrl_records.py)、[files](../src/relay_engine/infrastructure/ctrl_files.py)、[foreground reservation](../src/relay_engine/infrastructure/ctrl_foreground.py)；version-1 bounded metadata、0700/0600、atomic fsync、身份/ownership 校验，损坏记录拒绝 mutation。 |
+| 精确进程与启动登记 | [spawn](../src/relay_engine/infrastructure/ctrl_spawn.py)、[pidfd](../src/relay_engine/infrastructure/ctrl_process.py)、[child registration](../src/relay_engine/application/ctrl_child.py)；inherited reservation 到物理退出，不使用 numeric signaling，不 adopt external Runtime。 |
+| readiness 与 cold DB 读取 | [readiness](../src/relay_engine/application/ctrl_readiness.py)、[database-bound status](../src/relay_engine/application/operations.py)；精确 child/process/run_id/DB 加 successful fresh cold probe，sidecar 新鲜度不证明 provider 健康。 |
+| stop/reload/recover | [stop](../src/relay_engine/application/ctrl_stop.py)、[reload](../src/relay_engine/application/ctrl_reload.py)、[recovery](../src/relay_engine/application/ctrl_recovery.py)；recorded binding、完整文件 digest、同 DB、旧 child 退出/reservation 释放后 fresh start、一个观察预算，无 replay/rollback/force kill。 |
+| 凭证与 Matrix | [local preparation](../src/relay_engine/application/ctrl_preparation.py)、[onboarding forwarding](../src/relay_engine/application/ctrl_forwarding.py)、[credential tests](../tests/application/test_ctrl_credentials.py)、[onboarding PTY tests](../tests/application/test_ctrl_onboarding.py)；reference-only settings、局部环境、explicit output/resume，保留原信任与 cold-read 边界。 |
+| 编辑、历史与日志 | [terminal](../src/relay_engine/infrastructure/ctrl_terminal.py)、[history policy](../src/relay_engine/domain/ctrl_history_policy.py)、[logs](../src/relay_engine/infrastructure/ctrl_logs.py)、[real PTY definitions](../tests/infrastructure/test_ctrl_terminal.py)；safe whole-line history 最多 200、日志固定 launch/inode、控制文字转义。 |
+
+上述链接定义可审查路径，不表示本次文档执行了测试。真实 local-child、finalizer、
+PTY/onboarding fixtures 与清理通道见 [manual 说明](../tests/manual/README.md)。
+cooperative engine owner 仍最终仲裁 DB 归属，控制器锁不隔离任意 writer。
+attached run 的 terminal/drain 与 detached start 的 session/DEVNULL/output 合同分开保持；
+控制台不是 supervisor，不增加 hot reload、autorestart、systemd 或 multiworker engine。
+
+实际运行环境证据限 Python 3.14/Linux，最低 `>=3.12` 未改；Python 3.12/跨平台未验。
+user-provisioned `prompt_toolkit==3.0.52`/`wcwidth==0.8.1` 与现有 pip lock 的 64 项旧
+package/artifact 记录保留，lock 范围仍是 3.14/Linux，不代表旧 Matrix fixed build 被替代。
+目标 SSH/logind `KillUserProcesses`/cgroup logout 存活未验证，不能由本地 session/PTY 推断。
+缺少 `puppeteer-core`/browser，只有 raw PTY 行为证据，没有像素截图验收。
+真实 provider、目标主机及最终集成 gate 的结果必须按实际执行另行归属。
+
 ## Primary QA Evidence
 
 以下结果均来自当前 ledger 的主执行者实际 runs，不继承 Phase 7 verdict。

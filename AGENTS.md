@@ -11,6 +11,7 @@ source of truth; in-memory notifications accelerate work, never replace it.
 - `CHANGELOG.md`: dated forward change tracking and preserved historical baseline.
 - `docs/decisions/`: detailed subsystem contracts, compatibility decisions and API examples.
 - `docs/operating-runbook.md`: startup, monitoring, DLQ, backup, restore and shutdown procedures.
+- `docs/notify-bot-ctrl.md`: controller entrypoints, selections, managed lifecycle and recovery.
 - `docs/architecture-review.md`: architectural review matrix and contract qualifications.
 - `tests/`: layer-specific coverage; `tests/architecture/`: import policy and policy tests.
 - `tests/manual/README.md`: test-only loopback fixtures and control runners.
@@ -31,6 +32,7 @@ Package paths below are relative to `src/relay_engine/`.
 | `application/` | Sole runtime orchestration/DI layer; workers, Runtime and operations; all project layers, standard library; no I/O-driver imports. |
 | `bootstrap.py` | Foreground startup/signals; application and standard library; no business algorithms. |
 | `cli.py`, `cli_arguments.py`, `cli_operations.py` | Parsing/dispatch; CLI siblings, application, bootstrap, domain, standard library. |
+| `cli_ctrl.py`, `cli_ctrl_child.py` | Exact controller composition/closed-child entrypoints; preserve CLI layer rules and keep orchestration in application. |
 
 `sources`, `processing` and `clients` must not import one another or
 `application`/`infrastructure`. Sources and Clients must not import DB/scheduling APIs.
@@ -38,6 +40,11 @@ Processing must not import network, DB, scheduling or Apprise APIs.
 Keep package initializers free of implementation re-exports. Don't bypass boundaries
 with dynamic imports, service locators, global Runtime access or direct SQLite access.
 AST checks aren't proof that indirect I/O is absent; review actual execution paths.
+Controller catalog, lexing, history admission and records belong in domain; sequencing,
+preflight and lifecycle orchestration belong in application. Terminal toolkit, files,
+processes, completion, history and log adapters belong in infrastructure. Keep public
+`prompt_toolkit` imports lazy and restricted to infrastructure. Do not grant `cli_*`
+wildcard exemptions or import root CLI modules from application.
 
 - `domain/inbox.py`: `RoutingSnapshot`, dedup policies and storage errors.
 - `contracts/routing.py`: `CompiledRoutingConfig`; `contracts/repository.py`: repository ports.
@@ -138,6 +145,13 @@ Delivery/acquisition preflight precedes SQLite. Acquisition entry persists the o
 - Use SQLite Online Backup on reliable local WAL storage; never copy a live `.db` alone.
   CLI backup needs a new destination in an existing parent; failed artifacts aren't valid backups.
   Stop/drain every writer before restore switching and verify original pending work actually resumes.
+- Controller management uses recorded workspace/config/credential/DB bindings and verified Linux
+  pidfds, never numeric signaling or automatic external adoption. Readiness binds exact child,
+  process, run_id and DB plus fresh cold status. Stop requires physical exit and launch reservation
+  release; retain graceful handlers and stable locks through interpreter finalization. Observation
+  deadlines remain pending, without force kill or reset of engine grace. Reload preflights and
+  rechecks the full-file digest, fully stops old, then starts fresh on the same DB with one budget;
+  defaults come from the active launch. Recover only reconciles and never signals/starts/replays.
 - Keep credentials, authorization values, complete URLs, payloads and raw expected SDK errors
   out of logs/inspection output. Use safe typed reports; process counters aren't durable totals.
   Plugins/Entry Points are trusted code, not sandboxed. Preserve SDK logger scopes and the
@@ -187,6 +201,33 @@ PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
 - Usage errors exit 2, including missing `-c` or invalid limits. Queue/DLQ limits default
   to 50, range `1..1000`; queue status filters are `pending`, `sending`, `retry`.
 
+### Controller Entrypoint
+
+```bash
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl --help
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl help reload
+```
+
+Bare entry requires a usable TTY; a command executes once. Installed `notify_bot_ctrl`
+maps to `relay_engine.cli_ctrl:main` only after user installation. Pin invocation cwd or
+explicit `--workspace`; all child cwd and relative operational paths use that workspace.
+Outer `-c`/`--matrix-credentials` are session overrides; explicit `config use` and
+`credentials use/clear` persist references only under private `runtime/notify_bot_ctrl/`.
+Ordinary config check and cold inspections don't consume selected run credentials;
+credential-aware local preflight doesn't establish provider reachability. Explicit
+`--environment-only` skips selected credentials without changing global environment.
+
+`run` remains attached and drains before the next prompt. `start` detaches with private
+output, DEVNULL stdin and an independent session. Normal quit/EOF leaves it running;
+`exit --stop` waits for physical exit and remains at the prompt while pending. Launch-pinned
+logs follow is foreground; Ctrl-C leaves the engine untouched. History admits at most 200
+safe executable whole lines, no paths/IDs/free text; clear removes memory and disk history.
+Matrix login/resume require explicit `--credentials`/`--matrix-credentials` output, never
+an onboarding `--client-id`; preserve existing hidden terminal input and SAS/TOFU contracts.
+Mutating identity operations and migration require safely idle foreground reservations.
+See the controller guide for full syntax, private state layout and interrupted operations.
+
 ## Development And Verification
 
 - Develop in the current checkout by default; do not use Git worktrees unless the user
@@ -226,6 +267,12 @@ PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
   public APIs and compatibility after user provisioning; don't add speculative requirements.
 - `pylock.toml` is scoped to Python 3.14/Linux, not proof of Python 3.12/cross-platform support.
   Refresh for approved dependency changes after verification; don't add competing lockfiles.
+- Controller dependencies `prompt_toolkit==3.0.52` and `wcwidth==0.8.1` are user-provisioned;
+  its pip lock update retains the 64 pre-existing package/artifact records. Local session/PTY
+  evidence doesn't prove SSH/logind/cgroup logout survival on the intended host. Keep that
+  acceptance unverified without an authorized target-host test. Raw PTY records aren't pixel
+  verification; missing `puppeteer-core`/browser prevents screenshots. Report final integrated
+  gates and review separately from historical results; do not prefill passing counts.
 
 With dependencies already available, run relevant focused checks and repository gates:
 
