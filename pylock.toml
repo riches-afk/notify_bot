@@ -442,6 +442,17 @@ url = "https://files.pythonhosted.org/packages/40/9e/2b38731e0fc536806f16490e1a1
 sha256 = "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec"
 
 [[packages]]
+name = "prompt-toolkit"
+version = "3.0.52"
+
+[[packages.wheels]]
+name = "prompt_toolkit-3.0.52-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/84/03/0d3ce49e2505ae70cf43bc5bb3033955d2fc9f932163e84dc0779cc47f48/prompt_toolkit-3.0.52-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "9aac639a3bbd33284347de5ad8d68ecc044b91a762dc39b7c21095fcd6a19955"
+
+[[packages]]
 name = "propcache"
 version = "0.5.4"
 
@@ -678,6 +689,17 @@ url = "https://files.pythonhosted.org/packages/6b/43/c42e3e034824b513e7abdd998d9
 
 [packages.wheels.hashes]
 sha256 = "6239beee1d363663a836b7bae257400bf36963471c81e28eff6d1304c4ef2abc"
+
+[[packages]]
+name = "wcwidth"
+version = "0.8.1"
+
+[[packages.wheels]]
+name = "wcwidth-0.8.1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/bd/6e/95b0e537de1f4d4301f76f944642c6da50d1511cc7b3d64dc418a66c7509/wcwidth-0.8.1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "f453740b1e4a4f3291faa37944c555d71056c4da08d59809b307ef4feba695c8"
 
 [[packages]]
 name = "websockets"

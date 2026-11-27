@@ -40,6 +40,9 @@
   that keep attached runs exclusive through physical process exit. Preserved the existing
   `relayctl` entrypoint and legacy handler semantics; lifecycle stop/recovery/reload and
   interactive console integration remain subsequent slices.
+- Declared `prompt_toolkit==3.0.52` and refreshed the pip-generated Python 3.14/Linux lock
+  with `prompt-toolkit` and `wcwidth 0.8.1`, preserving every existing package version and
+  artifact record. Other interpreter and platform lock coverage remains unverified.
 
 ### 2026-11-26
 
