@@ -41,8 +41,8 @@ Phase 7 ADR 的 `1377` tests、source/wheel `10000/20000`、独立 `APPROVE / HI
 ## Controller Contracts And Verification Scope
 
 `notify_bot_ctrl` 的操作合同见[控制台指南](notify-bot-ctrl.md)。以下为控制平面 source/fixture
-追踪，不继承本文历史 Phase 8 的 PASS、test 数量、wheel 身份或独立批准，
-也不预判最终 T8 集成 gate/review 结果。它保持单进程 asyncio 数据面、原 inbox schema、
+追踪，不继承本文历史 Phase 8 的 PASS、test 数量、wheel 身份或独立批准。
+它保持单进程 asyncio 数据面、原 inbox schema、
 snapshot/checkpoint、at-least-once 和 Matrix SAS/TOFU durable contracts。
 
 | 合同 | 当前 source 与 evidence definition |
@@ -63,11 +63,10 @@ attached run 的 terminal/drain 与 detached start 的 session/DEVNULL/output �
 控制台不是 supervisor，不增加 hot reload、autorestart、systemd 或 multiworker engine。
 
 实际运行环境证据限 Python 3.14/Linux，最低 `>=3.12` 未改；Python 3.12/跨平台未验。
-user-provisioned `prompt_toolkit==3.0.52`/`wcwidth==0.8.1` 与现有 pip lock 的 64 项旧
-package/artifact 记录保留，lock 范围仍是 3.14/Linux，不代表旧 Matrix fixed build 被替代。
+`prompt_toolkit==3.0.52` 由使用者准备，当前 pip lock 包含 `wcwidth==0.8.1`，
+lock 范围仍是 3.14/Linux，不代表旧 Matrix fixed build 被替代。
 目标 SSH/logind `KillUserProcesses`/cgroup logout 存活未验证，不能由本地 session/PTY 推断。
-缺少 `puppeteer-core`/browser，只有 raw PTY 行为证据，没有像素截图验收。
-真实 provider、目标主机及最终集成 gate 的结果必须按实际执行另行归属。
+真实 provider、目标主机及集成 gate 的结果必须按实际执行另行归属。
 
 ## Primary QA Evidence
 

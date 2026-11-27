@@ -325,14 +325,13 @@ DLQ、pin 或备份等前台副作用中断后，按原命令检查持久结果�
 ## 9. 验证与支持边界
 
 实际执行环境证据仅限 Python `3.14/Linux`；项目最低 `>=3.12` 未改，Python 3.12 与
-其他平台未验证。使用者已提供 `prompt_toolkit==3.0.52` 和 `wcwidth==0.8.1`，
-agents 不安装依赖。现有 pip 生成的 `pylock.toml` 保留此前 64 项 package/artifact 记录，
-新增这两项，解析覆盖仍仅为 Python 3.14/Linux；lock 不能证明 Matrix SAS fixed build 内容。
+其他平台未验证。依赖由使用者预先准备，直接依赖固定 `prompt_toolkit==3.0.52`，
+当前 pip lock 记录其 `wcwidth==0.8.1` 依赖。解析覆盖仅为 Python 3.14/Linux；
+lock 不能证明 Matrix SAS fixed build 内容。
 
 本地 detached/session/PTY 检查不能证明目标 SSH 主机注销后仍存活。
 systemd-logind 的 `KillUserProcesses` 或登录 cgroup 清理可以结束独立 session，
 操作员须在授权的实际目标主机验证，当前该主机验收仍未验证。
-现有 raw PTY 行为证据不等于图像验收；缺少 `puppeteer-core`/browser，未取得像素截图。
 门禁和实际操作验收须绑定对应源码与执行记录，不能从历史文档中的批准推定通过。
 可复查 fixtures 与隔离要求见 [manual 说明](../tests/manual/README.md)。
 

@@ -427,6 +427,5 @@ verdict-doc commit 后重建、审计最终 README-bearing wheel，并执行 API
 
 控制台本地 detached/session/PTY 证据不验证目标 SSH 的 logout/cgroup 策略；
 `KillUserProcesses` 等主机策略可结束独立 session，须在授权目标主机实测，当前未验证。
-raw PTY 行为记录不等于像素验收；缺少 `puppeteer-core`/browser，未取得截图。
 Python 3.12、其他平台和真实 provider 不因文档或 Python 3.14/Linux 本地证据得到验收。
 控制台最终 repository gates 与独立 review 归属另记，不从本页历史 test 数量推定通过。

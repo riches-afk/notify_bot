@@ -61,6 +61,7 @@
 - Added the controller operator guide and updated overview, operating/Matrix runbooks,
   architecture, fixture and agent guidance for recorded lifecycle management, terminal
   privacy, explicit onboarding output and current host/interpreter/provider limits.
+  Run-specific verification details remain outside operator guides.
 - Added deterministic reload acceptance proving persisted pending inbox work resumes after
   physical old-process exit while historical snapshots, checkpoints and current local
   Matrix identity, dual-key pins and SDK trust remain preserved.

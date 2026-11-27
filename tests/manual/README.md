@@ -626,6 +626,7 @@ Only Python 3.14/Linux has actual executed-environment evidence; the project's m
 including `prompt_toolkit==3.0.52` and `wcwidth==0.8.1`, are user-provisioned.
 Local detached-session/PTY results cannot establish target SSH logout survival under
 systemd-logind `KillUserProcesses` or cgroup cleanup; that target-host acceptance remains
-unverified until an authorized host test. Pixel screenshots are unavailable without
-`puppeteer-core`/browser. Raw PTY key/terminal receipts are behavioral evidence, not image
-verification, provider acceptance or an overall repository verdict.
+unverified until an authorized host test. For color/layout claims, render the real PTY
+through an already provisioned browser terminal and capture it. If tooling is unavailable,
+report pixel verification as unverified; raw PTY key/terminal receipts prove behavior,
+not images, provider acceptance or an overall repository verdict.

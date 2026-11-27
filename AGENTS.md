@@ -267,12 +267,11 @@ See the controller guide for full syntax, private state layout and interrupted o
   public APIs and compatibility after user provisioning; don't add speculative requirements.
 - `pylock.toml` is scoped to Python 3.14/Linux, not proof of Python 3.12/cross-platform support.
   Refresh for approved dependency changes after verification; don't add competing lockfiles.
-- Controller dependencies `prompt_toolkit==3.0.52` and `wcwidth==0.8.1` are user-provisioned;
-  its pip lock update retains the 64 pre-existing package/artifact records. Local session/PTY
-  evidence doesn't prove SSH/logind/cgroup logout survival on the intended host. Keep that
-  acceptance unverified without an authorized target-host test. Raw PTY records aren't pixel
-  verification; missing `puppeteer-core`/browser prevents screenshots. Report final integrated
-  gates and review separately from historical results; do not prefill passing counts.
+- Verify controller dependencies against `pyproject.toml` and the existing pip lock after user
+  provisioning. Local session/PTY evidence doesn't prove SSH/logind/cgroup logout survival;
+  keep that acceptance unverified without an authorized target-host test. Raw PTY records
+  prove terminal behavior, not pixels; use a provisioned browser terminal for visual claims
+  and report missing tooling in the handoff. Keep task results and evidence out of guides.
 
 With dependencies already available, run relevant focused checks and repository gates:
 
