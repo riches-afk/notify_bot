@@ -4,29 +4,17 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
 
 from relay_engine.contracts.ctrl_process import ProcessError, ProcessExit
-from relay_engine.domain.ctrl_state import CtrlChild
+from relay_engine.domain.ctrl_state import CtrlChild, CtrlIntent
 from relay_engine.domain.ctrl_values import CtrlBusy
 from relay_engine.domain.runtime_status import ProcessIdentity, RuntimeStateError
 from relay_engine.infrastructure import ctrl_pidfd, ctrl_spawn
-from relay_engine.infrastructure.ctrl_files import CtrlFiles
+from relay_engine.infrastructure.ctrl_files import CtrlFiles, CtrlLock
+from relay_engine.infrastructure.ctrl_pidfd import effective_uid as _effective_uid
 from relay_engine.infrastructure.ctrl_security import private_descriptor, require_identity
 from relay_engine.infrastructure.runtime_files import file_identity
 from relay_engine.infrastructure.runtime_identity import process_identity
-
-
-def _effective_uid(pid: int) -> int:
-    with Path(f'/proc/{pid}/status').open('rb') as stream:
-        raw = stream.read(65536)
-    for line in raw.splitlines():
-        if line.startswith(b'Uid:'):
-            fields = line.split()
-            if len(fields) == 5 and fields[2].isdigit():
-                return int(fields[2])
-            break
-    raise ProcessError('identity')
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,20 +96,35 @@ class CtrlProcesses:
         for child in self._children.values():
             child._process.poll()
 
-    def _registration(self, launch_id: str) -> CtrlChild:
+    def _registration(self, launch_id: str, *, released: bool = False) -> CtrlChild:
         record = self.files.read(CtrlChild, launch_id=launch_id)
-        if record is None or record.effective_uid != os.geteuid():
+        intent = self.files.read(CtrlIntent, launch_id=launch_id)
+        if (record is None or intent is None or record.effective_uid != os.geteuid()
+                or record.identity.boot_id != intent.boot_id):
             raise ProcessError('identity')
         try:
             with (self.files._directory(launch_id) as directory,
                   private_descriptor(directory, 'reservation.lock') as descriptor):
                 require_identity(descriptor, record.reservation)
             with self.files.lock('reservation', launch_id=launch_id) as reservation:
-                if reservation != CtrlBusy('reservation'):
+                if (reservation == CtrlBusy('reservation')) == released:
+                    raise ProcessError('identity')
+                if isinstance(reservation, CtrlLock) and reservation.identity != record.reservation:
                     raise ProcessError('identity')
         except OSError:
             raise ProcessError('identity') from None
         return record
+
+    def observe_exit(self, launch_id: str) -> ProcessExit | None:
+        record = self._registration(launch_id, released=True)
+        if not ctrl_pidfd.physical_exit(record.identity, record.effective_uid):
+            return None
+        owned = self._children.get(launch_id)
+        if owned is None:
+            return ProcessExit(None)
+        if owned.pid != record.identity.pid:
+            raise ProcessError('identity')
+        return owned.wait(0)
 
     @contextmanager
     def open(self, launch_id: str) -> Iterator[VerifiedProcess]:

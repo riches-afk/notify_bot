@@ -317,6 +317,11 @@ engine cooperative `owner.lock` 仍是跨 workspace、外部 Runtime 与 migrati
 | replacement intent 已存在 | 按普通启动证据观察，不另建 replacement。 |
 | PID reuse、旧 boot、namespace 不符或 metadata 损坏 | 不 signal 不明进程；保留证据并按安全类别排错，不能删锁绕过。 |
 
+已登记的原进程若在两次命令之间退出，recover/wait 在验证记录、reservation release 和只读
+OS 退出证据后收敛到 `exited`。没有 wait ownership 时退出码仍为 unknown，但不阻止显式
+start。已经持久确认的 `exited` 不因旧 PID 后来复用或无法观察而降回 unknown；尚未确认的
+身份、namespace、provenance 或 reservation 不匹配仍 fail closed。
+
 recover 只核对，不通知、不重投、不登录、不 signal、不启动。启动/停止 timeout 是 pending
 观察结果，不证明服务已失败或停止；wait 不继续已中断 reload。
 DLQ、pin 或备份等前台副作用中断后，按原命令检查持久结果，onboarding 用显式 resume，

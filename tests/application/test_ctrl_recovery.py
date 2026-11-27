@@ -125,7 +125,7 @@ def test_preserves_evidence_when_metadata_or_provenance_is_corrupt(
         assert {path: path.read_bytes() for path in root.rglob('*.json')} == before
 
 
-def test_keeps_exit_unknown_when_registered_child_was_already_gone(tmp_path: Path) -> None:
+def test_settles_exit_when_registered_child_was_already_gone(tmp_path: Path) -> None:
     # Given registration outlives physical exit, with no pidfd retained by this controller.
     with open_ctrl_files(tmp_path, create=True) as files, ready_gate(files) as gate:
         with gate.starter.processes.open(gate.result.state.launch_id) as handle:
@@ -133,9 +133,11 @@ def test_keeps_exit_unknown_when_registered_child_was_already_gone(tmp_path: Pat
             assert gate.channel.recv(1) == b'F'
             gate.channel.sendall(b'X')
             assert handle.wait(15) == ProcessExit(0)
-        # When a new controller cannot reopen exact live identity; Then it fails closed.
+        # When a fresh controller observes physical absence with the original reservation free.
         result = asyncio.run(ManagedRecovery(files).recover())
-        assert result.phase == 'unknown' and result.exit is None and not result.stopped
+        # Then lifecycle exit is known, but another controller's OS wait status stays unknown.
+        assert result.phase == 'exited' and result.exit == ProcessExit(None) and result.stopped
+        assert result.state is not None and result.state.phase == 'exited'
 
 
 def test_keeps_stop_pending_when_runtime_cleanup_and_owner_release_are_complete(

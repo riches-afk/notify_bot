@@ -7,13 +7,14 @@ from relay_engine.infrastructure.runtime_codec import physical_io
 from relay_engine.infrastructure.runtime_files import database_at, parent_directory
 
 
-def start_ticks(raw: bytes, pid: int) -> int:
-    """Parse Linux stat after the last comm delimiter, rejecting zombies and malformed data."""
+def start_ticks(raw: bytes, pid: int, *, include_exited: bool = False) -> int:
+    """Parse Linux birth ticks; exited tasks are accepted only for physical-exit observation."""
     opening, closing = raw.find(b'('), raw.rfind(b')')
     fields = raw[closing + 1:].split()
     if (opening < 0 or closing <= opening or raw[:opening] != f'{pid} '.encode()
             or raw[closing + 1:closing + 2] != b' '
-            or len(fields) < 20 or fields[0] not in tuple(bytes([state]) for state in b'RSDTtWKPI')
+            or len(fields) < 20 or fields[0] not in tuple(
+                bytes([state]) for state in (b'RSDTtWKPIZXx' if include_exited else b'RSDTtWKPI'))
             or not fields[19].isdigit()
             or any(not field.removeprefix(b'-').isdigit() for field in fields[1:19])):
         raise RuntimeStateError('identity')

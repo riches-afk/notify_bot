@@ -14,6 +14,12 @@
   survives controller termination, is recovered with the same process/run/database identity,
   and stops gracefully through verified pidfds with complete process and descriptor cleanup.
 
+#### Fixed
+
+- Fixed controller recovery for children that exit between commands, retaining established
+  durable exit state across later PID reuse or observation failures while preserving strict
+  pidfd signaling and unknown orphan exit codes. Stored formats remain unchanged.
+
 ### 2026-11-27
 
 #### Added

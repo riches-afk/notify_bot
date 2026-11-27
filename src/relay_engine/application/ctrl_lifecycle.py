@@ -1,6 +1,7 @@
 from contextlib import ExitStack
 from dataclasses import dataclass
 from time import time_ns
+from typing import assert_never
 
 from relay_engine.application.ctrl_readiness import matching_runtime
 from relay_engine.contracts.ctrl_process import (
@@ -118,12 +119,17 @@ class LockedLifecycle:
         if self.intent is None or self.child.identity.boot_id != self.intent.boot_id:
             return self.result('unknown')
         if self.handle is None:
-            if released:
-                if self.state.phase == 'exited':
-                    self.exit = ProcessExit(None)
-                    return self.result('exited')
-                return self.result('unknown')
             try:
+                if released:
+                    match self.state.phase:
+                        case 'exited':
+                            self.exit = ProcessExit(None)
+                        case ('prepared' | 'registering' | 'starting' | 'running' | 'stopping'
+                              | 'interrupted' | 'unknown'):
+                            self.exit = self.processes.observe_exit(self.state.launch_id)
+                        case unreachable:
+                            assert_never(unreachable)
+                    return self.result('exited' if self.exit is not None else 'unknown')
                 self.handle = self.handles.enter_context(self.processes.open(self.state.launch_id))
             except ProcessError as error:
                 if error.category not in ('identity', 'exited'):

@@ -600,6 +600,12 @@ behavior, hidden-password SAS/TOFU handoff, selection changes and concurrent his
 controlling-terminal disconnection, actual controller SIGHUP, recovery of the same live
 managed launch and graceful stop through a fresh CLI. It checks terminal/session ownership
 before hangup rather than treating ordinary exit/EOF as a terminal-disconnection test.
+[test_ctrl_exit_recovery.py](../application/test_ctrl_exit_recovery.py) exercises actual
+source commands after an original process exits between observations or after a pending
+stop. Its kernel observation tests in `tests/infrastructure/test_ctrl_exit_observation.py`
+distinguish reaped absence, unreaped zombies and unavailable evidence without granting a
+signal capability. Durable completed exit stays settled across later observation refusal;
+unknown orphan wait status is not an unknown lifecycle.
 [test_ctrl_acceptance.py](../application/test_ctrl_acceptance.py) separately covers persisted
 pending work across physical stop/replacement, immutable historical snapshot/checkpoint
 rows and unchanged current local Matrix files. Its empty fanout proves routing progress,
