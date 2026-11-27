@@ -56,7 +56,7 @@ durable state 是事实来源，in-memory notifications 只加速工作，不能
 | `AGENTS.md`, `README.md` | 当前开发约束、架构边界、入口与声明的能力；仍须核对代码 |
 | `pyproject.toml`, `pylock.toml` | 依赖与 Python 要求；lock 只覆盖 Python 3.14/Linux，不证明其他环境支持 |
 | `configs/`, `.env.example` | 配置形态、示例和环境名称，不含操作授权或有效凭证证明 |
-| `docs/decisions/` | 契约与设计理由；区分仍有效契约和已被替代的历史决定 |
+| `docs/README.md` | 当前架构与核心约束；具体行为仍须核对源码和测试 |
 | `docs/configuration-validation.md` | 默认值、用户选择与有效性、能力、安全边界的区别 |
 | `docs/network-proxy.md` | SOCKS5 传输约束和支持范围 |
 | `docs/matrix-e2ee-runbook.md` | E2EE、onboarding、信任和 crypto state 恢复边界 |

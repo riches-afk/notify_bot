@@ -23,8 +23,9 @@
   retained-identity resume and crypto-state recovery, removing historical QA material.
 - Reduced the operating runbook to current startup, inspection, DLQ, backup,
   restore and maintenance procedures without historical acceptance requirements.
-- Updated root documentation navigation and Matrix anchors, removing links to
-  retired phase and evidence pages while preserving historical changelog claims.
+- Updated root navigation, Matrix anchors and analysis/design template references
+  to current documentation, removing retired page links without changing historical
+  changelog claims.
 - Updated `AGENTS.md` to require automatic local commits as verified task increments
   complete by default, subject to explicit user overrides, restricted to the current
   development branch or worktree without switching branches/worktrees or modifying

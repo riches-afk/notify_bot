@@ -38,7 +38,7 @@
 ## 1. 分析基线与导航
 
 - 先读适用的 `AGENTS.md`、`README.md`、`pyproject.toml`，再按需求阅读相关配置示例、
-  `docs/decisions/`、运行手册或子系统文档，建立术语与查找方向，然后核实真实源码和测试。
+  `docs/README.md`、运行手册或子系统文档，建立术语与查找方向，然后核实真实源码和测试。
 - 文档、注释、设计输入和历史记录表示意图或历史证据，不证明当前 working tree 的行为。
   不一致时分别引用并说明差异；依赖声明、lockfile 或旧验收记录不等于当前环境已验证。
 - 记录完整 `HEAD`，相关 staged、unstaged、untracked 文件及其与需求有关的差异摘要。
