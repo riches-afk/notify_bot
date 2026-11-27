@@ -5,8 +5,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from relay_engine.application.config_check import check_configuration
+from relay_engine.application.ctrl_preparation import prepare_start
 from relay_engine.application.runtime import Runtime
 from relay_engine.infrastructure.config import parse_configuration
+from relay_engine.infrastructure.ctrl_files import open_ctrl_files
 from relay_engine.infrastructure.matrix_onboarding_files import read_matrix_credentials
 from relay_engine.infrastructure.registry import builtin_registry
 from tests.application.matrix_credentials_fixture import MatrixCredentialsFixture
@@ -14,6 +16,35 @@ from tests.unit.matrix_config_fixture import NamesOnlyEnvironment
 
 
 class MatrixCredentialsRuntimeTests(MatrixCredentialsFixture):
+    async def test_preflights_local_overlay_when_workspace_differs_from_cwd(self) -> None:
+        """Given v1/v2 ready files; When preparing another cwd; Then use its store without I/O."""
+        self.persist('ready')
+        self.config = self.config.model_copy(update={'clients': (
+            self.config.clients[0].model_copy(update={'options': {
+                **self.config.clients[0].options, 'crypto_store_path': 'matrix',
+            }}),
+        )})
+        self.write_config()
+        for version in (1, 2):
+            with self.subTest(version=version):
+                self.raw_file(self.payload('ready', schema_version=version))
+                before = self.path.read_bytes()
+                with (patch.dict(os.environ, self.environment, clear=True),
+                      patch('relay_engine.clients.matrix_e2ee.MatrixClient.__init__',
+                            side_effect=AssertionError('live client constructed')),
+                      patch('relay_engine.infrastructure.sqlite_connection.sqlite3.connect',
+                            side_effect=AssertionError('SQLite opened')),
+                      open_ctrl_files(self.root, create=True) as files):
+                    ambient = dict(os.environ)
+
+                    intent = prepare_start(files, self.config_path, matrix_credentials=self.path)
+
+                    self.assertEqual(dict(os.environ), ambient)
+                self.assertEqual(intent.database_path, str(self.root / 'inbox.db'))
+                self.assertEqual(self.path.read_bytes(), before)
+                self.assertFalse(self.crypto.exists())
+                self.assertFalse((self.root / 'inbox.db').exists())
+
     async def test_consumes_ready_when_matrix_environment_is_unset(self) -> None:
         """Given ready file only; When running a real session; Then retain secrets and snapshot."""
         self.persist("ready")

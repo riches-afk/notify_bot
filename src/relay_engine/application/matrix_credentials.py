@@ -19,7 +19,7 @@ class MatrixCredentialsContext:
 
 
 def matrix_credentials_context(
-    config_path: Path, credentials_path: Path,
+    config_path: Path, credentials_path: Path, *, working_directory: Path | None = None,
 ) -> MatrixCredentialsContext:
     try:
         ready = read_matrix_credentials(credentials_path)
@@ -29,8 +29,10 @@ def matrix_credentials_context(
         ) from None
     binding = select_matrix_onboarding_target(config_path, ready.target_id)
     options = binding.options
+    store = ((Path.cwd() if working_directory is None else working_directory)
+             / options.crypto_store_path)
     if (ready.client_id != binding.client_id
-            or ready.crypto_store_path != os.path.abspath(options.crypto_store_path)):
+            or ready.crypto_store_path != os.path.abspath(store)):
         raise ConfigurationError("matrix_credentials", "credentials do not match configuration")
     connection = ready.connection()
     environment = dict(os.environ)

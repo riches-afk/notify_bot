@@ -19,6 +19,11 @@
 - Added a fixed-child process adapter with verified pidfd identities, inherited launch
   reservations held until physical exit, graceful `SIGTERM` and owned-child reaping;
   exit status remains unknown without child wait ownership.
+- Added managed-start application APIs and a closed Runtime child entrypoint with durable
+  startup phases, full-file configuration/database binding guards and exact child/run/database
+  readiness. Startup timeouts remain pending; managed handlers and reservations last through
+  physical process exit. Existing bootstrap/Runtime defaults and config-based cold status
+  reads remain compatible, with a shared database-bound status reader.
 
 ### 2026-11-26
 

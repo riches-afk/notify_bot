@@ -17,6 +17,11 @@ def read_operation_settings(config_path: Path) -> SqliteSettings:
 
 async def read_status(config_path: Path) -> StatusReport:
     settings = read_operation_settings(config_path)
+    return await read_database_status(settings.database, busy_timeout_ms=settings.busy_timeout_ms)
+
+
+async def read_database_status(database: Path, *, busy_timeout_ms: int = 5000) -> StatusReport:
+    settings = SqliteSettings(database, busy_timeout_ms=busy_timeout_ms)
     async with open_operations_reader(settings) as reader:
         sample = await reader.sample(time_ns() // 1_000_000)
         await reader.probe()

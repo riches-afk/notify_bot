@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from relay_engine.application.config_check import check_configuration
 from relay_engine.application.network_runtime import preflight_network
 from relay_engine.application.polling_tasks import collect
+from relay_engine.application.runtime_hooks import ManagedPublisher, ManagedRuntimeHooks
 from relay_engine.application.runtime_support import (
     RuntimeSettings,
     bind_streaming_session,
@@ -28,9 +29,11 @@ class Runtime:
     def __init__(
         self, config_path: Path, *, session_factory: SessionFactory | None = None,
         matrix_credentials: Path | None = None,
+        managed: ManagedRuntimeHooks | None = None,
     ) -> None:
         self._config_path = config_path
         self._matrix_credentials = matrix_credentials
+        self._managed = managed
         self._factory = streaming_session if session_factory is None else session_factory
         self._supplied_factory = session_factory is not None
         self._stopped = asyncio.Event()
@@ -110,10 +113,19 @@ class Runtime:
             max_event_bytes=config.engine.max_event_bytes,
             max_batch_events=config.engine.max_batch_events,
         )
+        if self._managed is not None:
+            from relay_engine.infrastructure.database_binding import verify_database_binding
+
+            self._managed.verify_configuration()
+            verify_database_binding(settings.database, self._managed.expected_database)
+        if self._stop_requested:
+            return
         resources = AsyncExitStack()
         completed = False
         try:
             publisher = await resources.enter_async_context(open_runtime_owner(settings.database))
+            if self._managed is not None:
+                publisher = ManagedPublisher(publisher, self._managed)
             if not self._stop_requested:
                 self._services = RuntimeServices(
                     parsed, settings, publisher=publisher, tasks=self._tasks,
