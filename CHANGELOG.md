@@ -6,6 +6,14 @@
 
 ## Unreleased
 
+### 2026-11-28
+
+#### Added
+
+- Added a real controlling-PTY hangup regression proving that a detached managed launch
+  survives controller termination, is recovered with the same process/run/database identity,
+  and stops gracefully through verified pidfds with complete process and descriptor cleanup.
+
 ### 2026-11-27
 
 #### Added
