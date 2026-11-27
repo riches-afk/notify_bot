@@ -31,9 +31,9 @@
 
 #### Removed
 
-- Removed superseded configuration, durable-inbox, routing, delivery, polling
-  and streaming phase documents after consolidating their core guarantees into
-  current documentation.
+- Removed the seven superseded phase documents and the combined Polymarket/Matrix
+  decision record after consolidating their current guarantees and operations into
+  the topic guides.
 
 ### 2026-11-26
 
@@ -625,7 +625,7 @@ reviewed candidate 的唯一串行独立 gate 已 **APPROVE / HIGH，无 blocker
   stderr JSON logs and fixed process-observed aggregate counts, separate from SQL gauges.
 - Hourly retention protects active children, open family DLQ and unfinished history;
   all DLQ markers, historical snapshots and checkpoints remain retained.
-  See the [Runtime and operations contract](docs/decisions/phase-7-runtime.md).
+  See the Runtime and operations contract.
 - Test-only [loopback fixtures](tests/manual/README.md) and real-CLI controls cover
   recovery, failed-target-only requeue and shared-grace drain. The acceptance harness
   supports `10,000` unique inputs and `20,000` successful deliveries with durable-state,
