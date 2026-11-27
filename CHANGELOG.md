@@ -17,6 +17,8 @@
   limits and troubleshooting; operational file examples now use `runtime/`.
 - Simplified SOCKS5 guidance to configuration, current binding support and
   credential, DNS, TLS and no-direct-fallback guarantees.
+- Consolidated configuration guidance and Polymarket observation, dedup, debug
+  and tag-filter semantics, distinguishing supported choices from safety checks.
 - Updated `AGENTS.md` to require automatic local commits as verified task increments
   complete by default, subject to explicit user overrides, restricted to the current
   development branch or worktree without switching branches/worktrees or modifying
