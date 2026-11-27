@@ -10,6 +10,9 @@
 
 #### Changed
 
+- Added documentation policy to keep docs concise and current, store task evidence
+  under `runtime/`, and prevent transient decisions from becoming permanent
+  development restrictions.
 - Added `docs/README.md` as the current documentation entry, separating data,
   security and compatibility guarantees from revisable implementation choices.
   Root project guidance now points to this entry.

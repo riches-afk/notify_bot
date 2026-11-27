@@ -193,6 +193,27 @@ PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
 - Keep all runtime files and state under `runtime/` at the repository root, including
   databases and their sidecars, operational configuration, logs, lock files and backups.
   Tracked configuration examples remain in `configs/`; actual runtime configuration belongs in `runtime/`.
+- Keep `docs/` concise and current. Document core behavior, public interfaces,
+  configuration semantics, data/security/compatibility guarantees and essential
+  operations. Prefer updating an existing topic; add a page only for a lasting
+  documentation need, not for an individual task or development phase.
+- Do not store task plans, progress reports, review/QA reports, verification
+  evidence, test results/counts/timings, execution logs, artifact hashes or
+  task-specific acceptance checklists under `docs/`. This also applies to
+  appendices, archives and additions to existing guides.
+- Store temporary task outputs and verification evidence in an isolated
+  task/run directory under `runtime/`. Report actual checks and outcomes in the
+  task handoff; do not commit temporary evidence or copy it into project docs.
+- Update documentation with brief explanations of the resulting core logic
+  and necessary rationale. Avoid duplicating source code, test cases, exhaustive
+  validation inventories or internal implementation details.
+- Record completed changes briefly in `CHANGELOG.md`; do not add execution
+  reports or test-result narratives. Preserve existing historical records.
+- Describe defaults, supported capabilities and implementation choices as
+  current behavior. Do not turn temporary decisions, task-specific commands,
+  test time budgets or SDK mechanisms into permanent development restrictions.
+  Keep reusable development/test procedures in `AGENTS.md` or the relevant
+  test guide, separate from task execution records.
 - Read existing code and applicable guidance before changing it; verify APIs and affected callers.
   Keep edits scoped/minimal and update callers/tests/docs together. Preserve unrelated work.
 - Update `CHANGELOG.md` in the same change for substantial tasks: new features,
