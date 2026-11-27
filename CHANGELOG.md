@@ -8,6 +8,16 @@
 
 ### 2026-11-27
 
+#### Added
+
+- Added SDK-independent single-turn LLM reply/usage values, safe typed errors and
+  an asynchronous completion protocol.
+- Added optional named LLM nodes to the shared relay configuration, with strict
+  schema validation, names-only full configuration checks and an independent
+  credential preflight that captures only configured keys. Cold reads remain
+  secret/SDK-free; absent/null serialization and historical routing snapshot
+  bytes/hashes remain compatible without a storage migration.
+
 #### Changed
 
 - Added documentation policy to keep docs concise and current, store task evidence

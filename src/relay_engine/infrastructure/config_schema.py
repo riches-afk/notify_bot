@@ -13,11 +13,11 @@ from pydantic import (
 )
 
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.infrastructure.llm_schema import LlmConfig
 from relay_engine.infrastructure.proxy_endpoint import parse_proxy_endpoint
 
 ENV_REFERENCE: Final = re.compile(r"^\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\}$")
 SECRET_VARIABLE: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -225,3 +225,11 @@ class RelayConfig(StrictModel):
     targets: tuple[TargetConfig, ...] = ()
     routes: tuple[RouteConfig, ...] = ()
     network: NetworkConfig = Field(default_factory=NetworkConfig)
+    llm: LlmConfig | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_llm(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        serialized: dict[str, object] = handler(self)
+        if self.llm is None:
+            serialized.pop("llm", None)
+        return serialized
