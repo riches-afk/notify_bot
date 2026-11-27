@@ -10,6 +10,9 @@
 
 #### Changed
 
+- Consolidated `AGENTS.md` guidance, removing duplicated API and operation details
+  and making the current architecture explicitly revisable while retaining workflow
+  and safety rules.
 - Added documentation policy to keep docs concise and current, store task evidence
   under `runtime/`, and prevent transient decisions from becoming permanent
   development restrictions.

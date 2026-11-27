@@ -1,21 +1,20 @@
 # Project Guidance
 
-## Project And References
+## Project And Navigation
 
-`relay-engine` requires Python `>=3.12` and uses the `src/relay_engine` layout.
-Keep the single-process `asyncio` architecture and SQLite durable inbox as the
-source of truth; in-memory notifications accelerate work, never replace it.
+`relay-engine` requires Python `>=3.12` and uses `src/relay_engine`. Its current architecture is
+single-process `asyncio` with a SQLite durable inbox. Deliberate redesign may evolve it with explicit
+compatibility/migration analysis; durable state remains authoritative, never replaced by in-memory notifications.
 
-- `python_message_relay_engine_design.md`: design input; preserve it unless explicitly asked.
+- `python_message_relay_engine_design.md`: design input; preserve unless explicitly asked to change it.
 - `README.md`, `configs/relay.example.yaml`, `.env.example`: overview and configuration examples.
-- `CHANGELOG.md`: dated forward change tracking and preserved historical baseline.
 - `docs/README.md`: current architecture, core guarantees and topic navigation.
-- `docs/operating-runbook.md`: startup, monitoring, DLQ, backup, restore and shutdown procedures.
-- `tests/`: layer-specific coverage; `tests/architecture/`: import policy and policy tests.
-- `tests/manual/README.md`: test-only loopback fixtures and control runners.
-- `docs/commit_msg.md`: commit message guidance; `extra/`: user-provisioned upstream checkouts.
+- `docs/configuration-validation.md`: configuration semantics, supported choices and safety checks.
+- `docs/operating-runbook.md`: startup, inspection, DLQ, maintenance, shutdown, backup and recovery.
+- `tests/`, `tests/architecture/`, `tests/manual/README.md`: layer coverage, import policy and loopback fixtures.
+- `CHANGELOG.md`: completed changes and preserved history; `docs/commit_msg.md`: commit conventions.
 
-## Architecture And File Responsibilities
+## Architecture Boundaries
 
 Package paths below are relative to `src/relay_engine/`.
 
@@ -38,250 +37,125 @@ Keep package initializers free of implementation re-exports. Don't bypass bounda
 with dynamic imports, service locators, global Runtime access or direct SQLite access.
 AST checks aren't proof that indirect I/O is absent; review actual execution paths.
 
-- `domain/inbox.py`: `RoutingSnapshot`, dedup policies and storage errors.
-- `contracts/routing.py`: `CompiledRoutingConfig`; `contracts/repository.py`: repository ports.
-- `infrastructure/`: `config.py`, `config_schema.py`, `routing_snapshot.py` own configuration/wire models.
-- `infrastructure/sqlite_*.py`, `infrastructure/migrations/0001_initial.sql`: storage implementations/schema.
+Implement adapters against their `contracts/` ports and `PluginFactory`, supplying typed
+`options_schema`, `api_version`, `distribution_version`, `capabilities` and `create`.
+Keep behavior in adapter layers, not CLI/bootstrap/composition. `builtin_registry()` is schema-only;
+supplied registries must provide every required executable factory.
 
-## Extension And Composition Entrypoints
+Context entry starts no acquisition/routing/delivery tasks; callers own run tasks, signals and lifetimes.
+Acquisition/delivery preflight precedes SQLite. Persist the original `parsed.snapshot`, without slicing
+configuration or replacing that snapshot; drain before close.
 
-Implement adapters against `contracts/source.py`, `contracts/processing.py` or
-`contracts/client.py`; factories implement `PluginFactory` from `contracts/plugins.py`.
-Supply typed `options_schema`, `api_version`, `distribution_version`, `capabilities`
-and `create`. Put adapter behavior in its layer, not CLI/bootstrap or composition code.
-Register factories with `Registry.register()` in `infrastructure/registry.py`, or use
-`Registry.discover()` with entrypoint groups `relay_engine.sources`,
-`relay_engine.processors` and `relay_engine.clients`.
+## Core Safety And Compatibility
 
-All `builtin_registry()` entries are schema-only, not executable adapters.
-Discovery starts in `application/source_registry.py`. Default runtime bindings are in
-`application/source_runtime.py` (HTTP) and `application/streaming_source_runtime.py` (HTTP/WS).
-Executable Processor/Client registries are `application/processor_registry.py` and
-`application/client_registry.py`. Supplied registries must provide every required executable factory.
+- Serialize same-connection reads/writes and preserve transactional durability. Persist snapshots before
+  intake; commit events/checkpoints atomically, including empty/duplicate-only progress. Cancellation after
+  queued `COMMIT` may mean success; recover from durable state/checkpoints. Repository ports expose no connection.
+- Keep historical routing snapshots validated, canonical-hash-checked, immutable and secret-free.
+  Public ports, wire defaults, field presence, serialization, hashes and stored formats are compatibility
+  contracts. Reject unknown formats; incompatible changes need explicit migration, never data resets or rewritten history.
+- Route using each event's historical snapshot, never current-rule fallback. Isolate route data; commit
+  complete fan-out/state and retry-exhaustion/DLQ transitions atomically. Keep routing/send failures distinct;
+  storage, cancellation and unexpected plugin faults propagate.
+- Targets have independent durable attempts and bounded retry cycles; don't resend successful siblings.
+  Delivery is at-least-once: uncertain sends remain `unknown` and may duplicate. Never invent success or
+  remote receipt from logs, process counters or a logical timeout. Requeue retains IDs/history and validates bindings/secrets.
+- Generic `ws_json` has no replay/checkpoint; custom replay needs an explicit typed policy and real upstream
+  protocol. Never fabricate replay, IDs or cursors; `gap_risk` means possible loss. Content-window dedup is
+  weaker than stable Source-scoped IDs; retention ends deleted IDs' dedup protection.
+- Stop admission before teardown. Grace expiry requests cancellation, not hard termination. Physically drain
+  SDK/DB/log work through repeated cancellation before closing resources or releasing stable ownership locks;
+  preserve the first owned fatal error's identity, even if falsy.
+- Use private effective-UID-owned DB/crypto directories on reliable local WAL storage; reject symlink/hardlink
+  aliases. Cooperative ownership doesn't cover arbitrary writers. Never unlink/replace `owner.lock` or its
+  stable inode, swap live paths or fork ownership.
+- Use SQLite Online Backup to a new destination in an existing parent; a live `.db` copy alone or failed
+  artifact isn't a backup. Stop/drain every writer before restore switching; verify original pending work
+  resumes. Preserve current Matrix crypto state; never resume the same device from an old crypto-state backup.
+- Cold inspection opens existing state read-only, without secret resolution, plugin/SDK discovery or
+  DB/sidecar creation/migration. Invalid observations must not hide SQL gauges; freshness isn't provider health.
+- Keep credentials out of YAML literals; exclude credentials, authorization values, complete URLs, payloads
+  and raw expected SDK errors from logs/inspection. Use safe typed reports. Preserve SDK logger scopes and
+  global shared-`aiosqlite` suppression while owned storage is active. Plugins/Entry Points are trusted, not sandboxed.
+- Keep TLS verification and credential-origin boundaries; don't forward credentials across untrusted origins
+  or downgrades. Preserve required E2EE/device trust and documented proxy remote-DNS/no-direct-fallback safety.
 
-Module names below are relative to `relay_engine`. Storage settings use
-`infrastructure.sqlite_connection.SqliteSettings` with the intended database `Path`.
+## Development And Verification
 
-| Public Surface | Result Or Ownership |
-| --- | --- |
-| `infrastructure.sqlite_inbox.open_inbox` | Async context manager yielding `DurableInboxRepository`; storage only. |
-| `infrastructure.sqlite_routing.open_routing_inbox` | Yields `InboxRepository` with routing ports. |
-| `infrastructure.sqlite_delivery.open_delivery_inbox` | Yields `DeliveryRepository`. |
-| `application.routing.open_routing` | Yields `RoutingSession(repository, worker)`; routing only. |
-| `application.delivery.open_delivery` | Yields `DeliverySession(repository, dispatcher)`; sending only. |
-| `application.polling.open_polling` | Yields `PollingSession`; HTTP-only, rejects enabled `ws_json`. |
-| `application.streaming.open_streaming` | Yields `PollingSession`; HTTP/WS with one storage set, Router and Dispatcher. |
-| `application.runtime.Runtime` | Construct with configuration `Path`; optional `session_factory` injection. |
-| `bootstrap.run` | Synchronous foreground entrypoint owning `SIGINT`/`SIGTERM`. |
+- Use the current checkout; only create worktrees when explicitly requested, under root `.worktree/`.
+  Keep all runtime state/files under root `runtime/`: DBs/sidecars, actual configuration, credentials,
+  logs, locks, backups and QA outputs. Tracked examples stay in `configs/`.
+- Read existing code/guidance before edits; verify APIs and affected callers. Keep changes minimal/scoped,
+  preserve unrelated work, and synchronize affected callers/tests/docs.
+- Use English code/comments; modules stay under 250 nonblank, non-comment lines. No `Any`, `cast`,
+  `type: ignore`, broad or empty catches. Keep traceback-bearing `ValueConstraintError`/`ConfigurationError` mutable.
+- Use `test_*_when_*`, explicit Given/When/Then and real command/public surfaces. Import-boundary coverage
+  includes allowed/forbidden `import` and `from ... import ...`, relative/root forms; an injected forbidden
+  source-to-client import must fail the repository-wide architecture check.
+- Keep docs concise/current: core logic and rationale, public interfaces, configuration semantics,
+  data/security/compatibility guarantees and essential operations. Prefer existing topics; new pages need
+  lasting purpose, never a task/phase. Avoid duplicating code, test cases, validation inventories or implementation detail.
+- No task plans, progress, review/QA reports, verification evidence, test results/counts/timings, execution
+  logs, hashes or task acceptance checklists in `docs/`, including current guides, appendices and archives.
+  Put temporary outputs/evidence in isolated `runtime/` task/run directories; don't commit them or copy them
+  into docs. Report actual checks/outcomes in the handoff.
+- Describe defaults, capabilities and implementation choices as current behavior. Don't make temporary
+  decisions, task commands, test time budgets or SDK mechanisms permanent restrictions. Keep reusable
+  development/test procedures in `AGENTS.md` or test guides, separate from task records.
+- Update `CHANGELOG.md` in the same change for every substantial task, including test-only and major
+  documentation/workflow changes; only trivial edits are exempt. Use newest-first `YYYY-MM-DD` headings under
+  `Unreleased` and relevant `Added`/`Changed`/`Fixed`/`Removed`/`Security` categories. Briefly record completed
+  changes and compatibility/migration implications; preserve history, omit plans, unverified results, secrets,
+  execution reports/logs and test-result narratives.
+- Task instructions authorize scoped local staging and automatic commits of verified increments by default,
+  unless explicitly overridden; approved plans authorize covered changes. Stage only task changes;
+  authorization isn't proof a commit occurred.
+- Commit only on the current development branch/current worktree; never switch or modify other branches/worktrees.
+  The coordinator alone owns Git with parallel workers. No push/history rewriting. Follow `docs/commit_msg.md`;
+  report actual commit IDs and verification.
+- For behavior changes, write and run a failing behavior test first. Implement, review the diff, run focused
+  tests/diagnostics/checks, then immediately commit verified behavior with its direct tests BEFORE the next slice,
+  subject to explicit user overrides. Order slices by dependencies on already committed work; NEVER defer all
+  commits until task completion. Report blocked checks/commits instead of accumulating work.
+- DURING development, run ONLY task-relevant focused tests; full suites are prohibited. ONLY AFTER development,
+  run the full suite and overall review together in the final verification phase.
+- Users provision dependencies/tools and upstream checkouts under `extra/`; agents must not install or clone.
+  Exclude upstream checkouts from commits. `pyproject.toml` is authoritative: report new dependencies and verify
+  provisioned availability, versions, public APIs and compatibility; no speculative requirements.
+- `pylock.toml` covers Python 3.14/Linux, not verified Python 3.12/cross-platform support. Refresh only for
+  approved dependency changes after verification; no competing lockfiles.
 
-Context entry starts no acquisition, routing or delivery tasks. Explicit callers own
-their tasks/signals and await worker/dispatcher `run_once()` or `run()`.
-Routing `run_once()` counts visited events; delivery `run_once()` counts claims, not successes.
-`PollingSession` exposes `repository`, `deliveries`, `run()`, `stop()` and `aclose()`.
-Acquisition sessions and Runtime reject overlapping/repeated runs and restart.
-For Runtime, await `run()`, request `stop()`, and await `aclose()` to drain.
-Delivery/acquisition preflight precedes SQLite. Acquisition entry persists the original
-`parsed.snapshot`; never slice configuration or replace that snapshot. Exit drains before close.
+## Verification Entrypoints
 
-## Essential Persistent And Runtime Contracts
-
-- Serialize same-connection reads/writes. Keep `BEGIN IMMEDIATE`, `foreign_keys=ON`,
-  `busy_timeout` and `WAL + FULL`. Respect versioned migrations; never reset existing data
-  or silently accept unknown schemas. Public repository ports expose no SQLite connection.
-- Persist snapshots before ingestion; event inserts and checkpoint changes commit atomically.
-  `has_checkpoint=False` leaves state unchanged; `True` with `None` stores JSON null.
-  Cancellation after queued `COMMIT` may mean success; recover from durable state/checkpoints.
-- `ExternalIdDedup` uses NFC/trimmed IDs, preserving case and Source namespaces.
-  `ContentWindowDedup` is weak receipt-time-bucket dedup, not cross-bucket idempotency.
-- Snapshots are secret-free, canonical-hash-validated and immutable under the UPDATE trigger.
-  Treat public ports, wire defaults, serialization and stored formats as compatibility contracts;
-  incompatible changes need explicit migration, not rewritten historical snapshots.
-- Route against each event's validated historical snapshot, never current-rule fallback.
-  Isolate per-route data; commit fan-out/state and retry-exhaustion/DLQ transitions atomically.
-  Keep routing/send failures distinct; storage, cancellation and unexpected plugin faults propagate.
-- Stop admission before teardown and share the first grace budget, default 30 seconds.
-  Grace requests cancellation, not hard termination. Physically drain SDK/DB/log work through
-  repeated cancellation before closing resources; preserve first owned fatal identity, even if falsy.
-- Reserve global/client/target admission before claim and debit rate budgets at send entry.
-  Keep permits through settlement/drain; token CAS rejects stale results. Default lease is
-  120 seconds; require `lease_seconds > timeout_seconds + 5`, without recovering active local claims.
-- Targets attempt independently with durable history and bounded retry cycles; succeeded siblings
-  aren't resent. Delivery is at-least-once: uncertain sends remain `unknown` and may duplicate.
-  Timeout settles after physical drain; shutdown cancellation leaves started sends for lease recovery.
-- Apprise uses one public synchronous `NotifyBase.notify` per attempt in the bounded executor,
-  SDK retries disabled. Boolean failure doesn't reveal HTTP status, Retry-After or remote IDs.
-- Requeue validates historical bindings and relevant current secrets, retains IDs/history,
-  and resets only the retry cycle. Old requeued DLQ IDs remain no-ops. Requeue itself sends
-  nothing, but running workers may pick it up immediately; incompatible bindings require drain/migration.
-- HTTP polling uses one verified HTTPS GET page per tick, redirects off, no hidden retry/pagination.
-  Enforce the smaller caller/engine event/batch caps for all Sources, including custom adapters;
-  commit each admitted streaming batch before advancing the iterator. Limits aren't process-memory bounds.
-- WSS keeps TLS verification, Ping/Pong and bounded subscription/close. Allow only bounded
-  same-origin redirects; reject cross-origin/downgrade handoff before forwarding credentials.
-- Only `WebSocketSupervisor` reconnects indefinitely. Use per-establishment timeout, not a
-  stream-lifetime deadline; final jittered backoff is bounded by the configured cap (default 60 seconds), reset by durable progress.
-- Generic `ws_json` has no replay/checkpoint. Custom replay needs an explicit typed policy
-  and real upstream protocol; never fabricate IDs/cursors. `gap_risk` means possible loss, not recovery.
-- Backlog includes pending events and pending/retry/sending deliveries, including future retries.
-  At/above soft, pause acquisition or close/drain streams; report hard pressure; resume below soft
-  while workers drain. Thresholds aren't capacity reservations.
-- Retention prunes eligible parent families atomically, protecting open family DLQ, active children,
-  recent/missing completion times and unfinished histories. Keep all DLQ markers, snapshots and
-  checkpoints; pruning ends deleted IDs' dedup protection. No manual retention or automatic `VACUUM`.
-- Linux cooperative ownership covers Runtime/`db migrate`, not explicit openers or arbitrary writers.
-  Require a private effective-UID-owned DB parent; reject symlink paths/hardlinked DBs. Never
-  unlink/replace `owner.lock`; keep its stable inode through physical drain. No live path swaps/forks.
-- Cold status/queue/DLQ reads use existing-only `mode=ro` / `query_only`, without secrets,
-  plugin/SDK discovery, create/migrate or sidecar creation. Verify sidecar provenance/freshness;
-  invalid observations must not hide SQL gauges. Freshness isn't instant liveness/provider health.
-- Use SQLite Online Backup on reliable local WAL storage; never copy a live `.db` alone.
-  CLI backup needs a new destination in an existing parent; failed artifacts aren't valid backups.
-  Stop/drain every writer before restore switching and verify original pending work actually resumes.
-- Keep credentials, authorization values, complete URLs, payloads and raw expected SDK errors
-  out of logs/inspection output. Use safe typed reports; process counters aren't durable totals.
-  Plugins/Entry Points are trusted code, not sandboxed. Preserve SDK logger scopes and the
-  documented global shared-`aiosqlite` suppression while owned storage is active.
-
-## Usage
-
-Run from the repository root with user-provisioned dependencies. Installed `relayctl`
-exposes the same entrypoint, `relay_engine.cli:main`.
+Run source commands from the repository root with provisioned dependencies; relative storage/crypto paths
+use the working directory, not the YAML directory. Installed `relayctl` uses `relay_engine.cli:main`.
 
 ```bash
 PYTHONPATH=src python3 -m relay_engine --help
-PYTHONPATH=src python3 -m relay_engine run --help
-PYTHONPATH=src python3 -m relay_engine dlq --help
 MARKET_API_AUTH=placeholder STREAM_AUTH=placeholder \
 TELEGRAM_APPRISE_URL=placeholder FEISHU_APPRISE_URL=placeholder \
 PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yaml
 ```
 
-Placeholders are for read-only `config check` only, never provider `run`.
-Checking validates YAML/schemas/references and required environment names without resolving
-secret values, calling factories, SQLite writes or network I/O; trusted Entry Points may import.
+Placeholders are ONLY for offline `config check`, NEVER provider `run`; provider operations require authorized
+operator configuration. Checking validates YAML/schemas/references/required environment names without automatic
+`.env` loading, secret resolution, factory calls, SQLite or network I/O; trusted Entry Points may import.
+Success doesn't prove executable bindings, credentials or provider health. Operations belong in the runbook.
 
-Use an authorized operator configuration for operation. `PATH`, `DEST`, `DEAD_LETTER_ID`
-are substitution tokens, not prepared files or shell variable assignments. Quote substituted
-filenames as needed. Relative storage paths use the working directory, not the YAML directory.
-
-```bash
-PYTHONPATH=src python3 -m relay_engine run -c PATH
-PYTHONPATH=src python3 -m relay_engine status -c PATH
-PYTHONPATH=src python3 -m relay_engine health -c PATH
-PYTHONPATH=src python3 -m relay_engine queue list -c PATH --limit 50 --status retry
-PYTHONPATH=src python3 -m relay_engine db migrate -c PATH
-PYTHONPATH=src python3 -m relay_engine db backup -c PATH --output DEST
-PYTHONPATH=src python3 -m relay_engine dlq list -c PATH --limit 50
-PYTHONPATH=src python3 -m relay_engine dlq show -c PATH DEAD_LETTER_ID
-PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
-```
-
-- `run` requires `-c PATH`, may create/migrate SQLite and starts the foreground pipeline.
-  Clean stop/drain exits 0; fatal failure exits 1.
-- `status` exits 0 for a valid DB read. `health` exits 0 only for verified `running`,
-  inclusive `0..15s` `CLOCK_BOOTTIME` heartbeat age and a successful read-only DB probe; otherwise 1.
-- `config check`, queue/DLQ reads and DB operations exit 0 on success, 1 for known failures;
-  DLQ show not-found exits 1. `db migrate` explicitly writes; backup never creates/migrates its source.
-- DLQ requeue exits 0 for `requeued`/`already_requeued`, 1 for not-found/conflict/known errors.
-- Usage errors exit 2, including missing `-c` or invalid limits. Queue/DLQ limits default
-  to 50, range `1..1000`; queue status filters are `pending`, `sending`, `retry`.
-
-## Development And Verification
-
-- Develop in the current checkout by default; do not use Git worktrees unless the user
-  explicitly requests them. When requested, create worktrees under `.worktree/` at the repository root.
-- Keep all runtime files and state under `runtime/` at the repository root, including
-  databases and their sidecars, operational configuration, logs, lock files and backups.
-  Tracked configuration examples remain in `configs/`; actual runtime configuration belongs in `runtime/`.
-- Keep `docs/` concise and current. Document core behavior, public interfaces,
-  configuration semantics, data/security/compatibility guarantees and essential
-  operations. Prefer updating an existing topic; add a page only for a lasting
-  documentation need, not for an individual task or development phase.
-- Do not store task plans, progress reports, review/QA reports, verification
-  evidence, test results/counts/timings, execution logs, artifact hashes or
-  task-specific acceptance checklists under `docs/`. This also applies to
-  appendices, archives and additions to existing guides.
-- Store temporary task outputs and verification evidence in an isolated
-  task/run directory under `runtime/`. Report actual checks and outcomes in the
-  task handoff; do not commit temporary evidence or copy it into project docs.
-- Update documentation with brief explanations of the resulting core logic
-  and necessary rationale. Avoid duplicating source code, test cases, exhaustive
-  validation inventories or internal implementation details.
-- Record completed changes briefly in `CHANGELOG.md`; do not add execution
-  reports or test-result narratives. Preserve existing historical records.
-- Describe defaults, supported capabilities and implementation choices as
-  current behavior. Do not turn temporary decisions, task-specific commands,
-  test time budgets or SDK mechanisms into permanent development restrictions.
-  Keep reusable development/test procedures in `AGENTS.md` or the relevant
-  test guide, separate from task execution records.
-- Read existing code and applicable guidance before changing it; verify APIs and affected callers.
-  Keep edits scoped/minimal and update callers/tests/docs together. Preserve unrelated work.
-- Update `CHANGELOG.md` in the same change for substantial tasks: new features,
-  behavior/compatibility changes, nontrivial fixes/refactors or test coverage changes,
-  architecture/configuration/CLI/dependency/support/security changes, and major
-  documentation/workflow changes. Only typo/format-only or similarly trivial edits
-  are exempt; substantial test-only work still requires an entry. Use dated `YYYY-MM-DD`
-  headings under `Unreleased`, newest first, with relevant `Added`/`Changed`/`Fixed`/
-  `Removed`/`Security` categories. Record meaningful completed changes and relevant
-  compatibility/migration implications. Preserve existing records; don't record plans,
-  unverified results, secrets or transient execution logs.
-- By default, task instructions authorize scoped local staging and automatic commits as
-  verified task increments complete, unless the user explicitly overrides this workflow.
-  Approved implementation plans authorize their covered changes. Stage only task-scoped
-  changes; authorization isn't evidence that a commit was executed.
-- Automatic staging and commits are restricted to the current development branch or
-  current worktree. Never switch branches/worktrees or modify other branches as part
-  of this workflow.
-- For behavior changes, write and run a failing behavior test first. Then implement, review
-  the diff, run focused tests/diagnostics/checks, and immediately commit the verified behavior
-  with its direct tests before starting the next slice, subject to explicit user overrides.
-- Use dependency-ordered behavior slices; each commit depends only on already committed work.
-  Don't defer all commits until the entire task is finished. Report blocked checks/commits
-  instead of accumulating work.
-- During development, run only tests relevant to the current task; full-suite tests are
-  prohibited. After development, run the full test suite and perform an overall review
-  together in the final verification phase.
-- With parallel workers, the coordinator alone owns Git. No push or history rewriting.
-  Follow `docs/commit_msg.md`; report actual commit identities and verification when commits occur.
-- Use English code/comments. Keep modules under 250 nonblank, non-comment lines.
-  Don't use `Any`, `cast`, `type: ignore`, broad catches or empty catches.
-- Use `test_*_when_*` names and explicit Given/When/Then structure; cover real command surfaces.
-  Keep traceback-bearing `ValueConstraintError` and `ConfigurationError` mutable.
-- Import-boundary tests cover `import` and `from ... import ...`, including relative/root forms.
-  An injected forbidden source-to-client import must fail the repository-wide architecture check.
-- Agents must not install libraries/tools or clone repositories. The user provisions dependencies
-  and upstream checkouts under `extra/`; exclude those checkouts from task commits.
-- `pyproject.toml` is authoritative. Report new dependencies and verify availability, versions,
-  public APIs and compatibility after user provisioning; don't add speculative requirements.
-- `pylock.toml` is scoped to Python 3.14/Linux, not proof of Python 3.12/cross-platform support.
-  Refresh for approved dependency changes after verification; don't add competing lockfiles.
-
-With dependencies already available, use task-relevant focused checks during development.
-The full-suite examples below are reserved for final verification after development,
-alongside the overall review:
+Full-suite pytest is for the final phase above; Ruff/mypy also support task-scoped development checks:
 
 ```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -t . -v
 python3 -m pytest
-# Optional parallel alternative; requires user-provisioned pytest-xdist.
-python3 -m pytest -n 2 --dist=loadfile
-python3 -m pytest tests/architecture
 python3 -m ruff check .
 python3 -m mypy
-python3 -m pip check
 ```
 
-Pytest stays serial by default. The opt-in parallel command needs user-provisioned development
-dependencies, including `pytest-xdist`. It uses two separate worker processes and groups each
-test file on one worker; it doesn't guarantee cross-file order or global resource exclusivity.
-Don't start with `-n auto`: nested CLI processes and loopback services add CPU, memory and
-process load. Measure runtime before claiming a speedup.
+Pytest is serial by default. Optional `python3 -m pytest -n 2 --dist=loadfile` requires provisioned
+`pytest-xdist`: two worker processes, each test file on one worker, no cross-file order/global exclusivity.
+Don't start with `-n auto`; account for nested CLI/loopback resource load and measure before claiming speedups.
+Run one pytest invocation at a time. Use unique per-run `runtime/` paths for state/evidence and explicitly
+selected temporary/cache directories, with per-worker isolation for independent writers and no fixed shared artifacts.
 
-Run only one pytest invocation at a time; xdist workers inside it are intentional.
-Use unique per-run `runtime/` paths for runtime state, evidence and explicitly selected
-temporary/cache directories, with per-worker isolation for independent writers;
-don't share fixed artifact filenames.
-
-Use temporary SQLite, loopback TLS and fake Clients; see `tests/manual/README.md`. Verify the actual surface.
-Report actual commands/results and missing tools; don't claim unrun QA or untested interpreter/platform/provider support.
-If Markdown LSP isn't configured, inspect Markdown manually without installing a server.
+Use temporary SQLite, loopback TLS and fake Clients; see `tests/manual/README.md`. Exercise the actual surface;
+report actual commands/results, missing tools and unrun checks without claiming untested interpreter/platform/provider
+support. If Markdown LSP isn't configured, inspect manually; don't install a server.
