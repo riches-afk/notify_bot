@@ -6,6 +6,17 @@
 
 ## Unreleased
 
+### 2026-11-27
+
+#### Added
+
+- Added strict, secret-free version-1 controller records with pinned workspace bindings,
+  private storage, durable atomic publication and stable controller, history and launch
+  reservation locks. Existing runtime and Matrix formats remain unchanged.
+- Added architecture checks for the exact `cli_ctrl` and `cli_ctrl_child` module boundaries,
+  including nested and type-only imports and business-loop rejection, with `prompt_toolkit`
+  imports restricted to infrastructure.
+
 ### 2026-11-26
 
 #### Added

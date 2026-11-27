@@ -27,6 +27,7 @@ PROJECT_LAYERS = {
 }
 CLI_MODULE_LAYERS = {
     "cli": "cli", "cli_arguments": "cli", "cli_operations": "cli", "cli_matrix": "cli",
+    "cli_ctrl": "cli", "cli_ctrl_child": "cli",
 }
 STORAGE_AND_SCHEDULING = frozenset({"sqlite3", "aiosqlite", "sqlalchemy", "apscheduler", "peewee"})
 EXTERNAL_IO = STORAGE_AND_SCHEDULING | {
@@ -67,7 +68,7 @@ def imported_modules(tree: ast.AST, package: str) -> Iterator[tuple[int, str]]:
 
 def import_is_allowed(layer: str, dependency: str) -> bool:
     root, _, child = dependency.partition(".")
-    if root in {"nio", "vodozemac"}:
+    if root in {"nio", "vodozemac", "prompt_toolkit"}:
         return layer == "infrastructure"
     if root == "relay_engine":
         dependency_layer = child.partition(".")[0]

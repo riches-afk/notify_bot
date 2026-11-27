@@ -38,7 +38,7 @@ class ProxyBoundaries(TestCase):
         """Given non-driver layers; When importing proxy APIs; Then preserve their restrictions."""
         modules = (
             "domain.network", "contracts.source", "application.runtime", "bootstrap", "cli",
-            "cli_arguments", "cli_operations", "cli_matrix",
+            "cli_arguments", "cli_operations", "cli_matrix", "cli_ctrl", "cli_ctrl_child",
         )
         for module in modules:
             for dependency in PROXY_MODULES:
