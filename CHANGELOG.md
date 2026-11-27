@@ -16,6 +16,9 @@
 - Added architecture checks for the exact `cli_ctrl` and `cli_ctrl_child` module boundaries,
   including nested and type-only imports and business-loop rejection, with `prompt_toolkit`
   imports restricted to infrastructure.
+- Added a fixed-child process adapter with verified pidfd identities, inherited launch
+  reservations held until physical exit, graceful `SIGTERM` and owned-child reaping;
+  exit status remains unknown without child wait ownership.
 
 ### 2026-11-26
 
