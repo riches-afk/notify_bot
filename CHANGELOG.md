@@ -15,6 +15,8 @@
   Root project guidance now points to this entry.
 - Condensed the logging guide around output configuration, privacy, observation
   limits and troubleshooting; operational file examples now use `runtime/`.
+- Simplified SOCKS5 guidance to configuration, current binding support and
+  credential, DNS, TLS and no-direct-fallback guarantees.
 - Updated `AGENTS.md` to require automatic local commits as verified task increments
   complete by default, subject to explicit user overrides, restricted to the current
   development branch or worktree without switching branches/worktrees or modifying
