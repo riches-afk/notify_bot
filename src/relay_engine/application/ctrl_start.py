@@ -1,5 +1,6 @@
 import asyncio
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
@@ -70,9 +71,11 @@ class ManagedStart:
         with self.files.lock('reservation', launch_id=state.launch_id):
             return
 
-    def _settle(self, state: CtrlState, phase: CtrlPhase) -> CtrlState:
-        with self.files.lock() as lock:
-            if isinstance(lock, CtrlBusy):
+    def _settle(
+        self, state: CtrlState, phase: CtrlPhase, lock: CtrlLock | None = None,
+    ) -> CtrlState:
+        with nullcontext(lock) if lock is not None else self.files.lock() as held:
+            if isinstance(held, CtrlBusy):
                 return state
             current = self.files.read(CtrlState)
             if current is None or current.launch_id != state.launch_id:
@@ -81,46 +84,93 @@ class ManagedStart:
                 return current
             if self.files.read(CtrlStopRequest, launch_id=state.launch_id) is not None:
                 return current
-            return self._phase(current, phase, lock)
+            return self._phase(current, phase, held)
 
-    def _interrupt(self, state: CtrlState) -> None:
-        with self.files.lock() as lock:
-            if isinstance(lock, CtrlBusy):
+    def _interrupt(self, state: CtrlState, lock: CtrlLock | None = None) -> None:
+        with nullcontext(lock) if lock is not None else self.files.lock() as held:
+            if isinstance(held, CtrlBusy):
                 return
             current = self.files.read(CtrlState)
             if (current is not None and current.launch_id == state.launch_id
                     and current.operation_id == state.operation_id
                     and current.phase != 'interrupted'):
-                self._phase(current, 'interrupted', lock)
+                self._phase(current, 'interrupted', held)
 
     async def _observe(
-        self, state: CtrlState, request: StartRequest, owned: ChildProcess | None,
+        self, state: CtrlState, owned: ChildProcess | None, *, deadline: float,
+        lock: CtrlLock | None = None,
     ) -> StartResult:
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + request.wait_seconds
         while True:
             if owned is not None:
                 exited = owned.wait(0)
                 if exited is not None:
                     with self.files.lock('reservation', launch_id=state.launch_id) as reservation:
                         if not isinstance(reservation, CtrlBusy):
-                            return StartResult(self._settle(state, 'exited'), exit=exited)
+                            return StartResult(self._settle(state, 'exited', lock), exit=exited)
             try:
                 child = await read_start_readiness(self.files, self.processes, state.launch_id)
             except ProcessError as error:
                 if error.category not in ('identity', 'exited'):
                     raise
                 child = None
-            if child is not None:
-                observed = state if owned is None else self._settle(state, 'running')
-                if self.files.read(CtrlStopRequest, launch_id=state.launch_id) is None:
-                    return StartResult(observed, True, child)
             remaining = deadline - loop.time()
             if remaining <= 0:
                 return StartResult(
                     state, child=self.files.read(CtrlChild, launch_id=state.launch_id),
                 )
+            if child is not None:
+                observed = state if owned is None else self._settle(state, 'running', lock)
+                if self.files.read(CtrlStopRequest, launch_id=state.launch_id) is None:
+                    return StartResult(observed, True, child)
             await asyncio.sleep(min(remaining, 0.05))
+
+    def _launch_locked(
+        self, lock: CtrlLock, intent: CtrlIntent, *, previous_launch_id: str | None = None,
+    ) -> tuple[CtrlState, ChildProcess]:
+        state = CtrlState(
+            version=1, workspace=self.files.workspace, launch_id=intent.launch_id,
+            operation_id=intent.operation_id,
+            operation='start' if previous_launch_id is None else 'reload', phase='prepared',
+            updated_at_ms=time_ns() // 1_000_000, previous_launch_id=previous_launch_id,
+        )
+        completed = False
+        try:
+            self.files.create_launch(intent.launch_id, lock)
+            self.files.write(intent, lock)
+            self.files.write(state, lock)
+            state = self._phase(state, 'registering', lock)
+            owned = self.processes.spawn(intent.launch_id)
+            state = self._phase(state, 'starting', lock)
+            completed = True
+            return state, owned
+        finally:
+            if not completed:
+                primary = sys.exception()
+                try:
+                    self._interrupt(state, lock)
+                finally:
+                    if primary is not None:
+                        raise primary
+
+    async def start_prepared_locked(
+        self, lock: CtrlLock, intent: CtrlIntent, *, deadline: float, previous_launch_id: str,
+    ) -> StartResult:
+        """Launch an already preflighted replacement under the retained transaction lock."""
+        state, owned = self._launch_locked(lock, intent, previous_launch_id=previous_launch_id)
+        completed = False
+        try:
+            result = await self._observe(state, owned, deadline=deadline, lock=lock)
+            completed = True
+            return result
+        finally:
+            if not completed:
+                primary = sys.exception()
+                try:
+                    self._interrupt(state, lock)
+                finally:
+                    if primary is not None:
+                        raise primary
 
     async def start(self, request: StartRequest) -> StartResult:
         state: CtrlState | None = None
@@ -143,19 +193,11 @@ class ManagedStart:
                     self.processes.preflight()
                     intent = prepare_start(self.files, request.config_path,
                                            matrix_credentials=request.matrix_credentials)
-                    self.files.create_launch(intent.launch_id, lock)
-                    self.files.write(intent, lock)
-                    state = CtrlState(
-                        version=1, workspace=self.files.workspace, launch_id=intent.launch_id,
-                        operation_id=intent.operation_id, operation='start', phase='prepared',
-                        updated_at_ms=time_ns() // 1_000_000,
-                    )
+                    state, owned = self._launch_locked(lock, intent)
                     created = True
-                    self.files.write(state, lock)
-                    state = self._phase(state, 'registering', lock)
-                    owned = self.processes.spawn(intent.launch_id)
-                    state = self._phase(state, 'starting', lock)
-            result = await self._observe(state, request, owned)
+            result = await self._observe(
+                state, owned, deadline=asyncio.get_running_loop().time() + request.wait_seconds,
+            )
             completed = True
             return result
         finally:

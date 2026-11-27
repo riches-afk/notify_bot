@@ -29,6 +29,11 @@
   deadlines and interruption preserve pending shutdown, including repeated stop during real
   interpreter finalization. Recovery never signals or replays; stale identities fail closed,
   reopened exit codes stay unknown, and locked operations support one controller transaction.
+- Added an explicit reload transaction using recorded launch defaults and credential overrides,
+  provider-free candidate preflight, pinned full-file digests and unchanged database bindings.
+  One stable controller lock and observation deadline cover graceful old-process exit,
+  reservation release and the shared normal replacement startup. Interrupted, expired or failed
+  replacements never roll back or replay; inbox and Matrix formats remain unchanged.
 - Added the one-shot `notify_bot_ctrl` entrypoint with an immutable command catalog,
   workspace-bound selections, credential-isolated local preflight and managed start, complete
   legacy CLI forwarding, foreground Matrix login/resume, and inherited operation reservations
