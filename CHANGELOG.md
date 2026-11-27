@@ -34,6 +34,8 @@
 - Removed the seven superseded phase documents and the combined Polymarket/Matrix
   decision record after consolidating their current guarantees and operations into
   the topic guides.
+- Removed historical architecture-review and test-suite-slimming reports and their
+  task-specific validation and evidence instructions; changelog history is retained.
 
 ### 2026-11-26
 
@@ -640,7 +642,7 @@ reviewed candidate 的唯一串行独立 gate 已 **APPROVE / HIGH，无 blocker
   real `show/requeue` commands, requiring safe `not_found`, no echo and no logical DB/schema
   changes for every invocation. E44 is source-only: its fixture hardcodes checkout `src`.
   No production SQL or validation change, wheel-case claim or full security audit is included.
-- [架构审查矩阵](docs/architecture-review.md) 追踪设计故障、不变量、限定证据、实际独立 verdict 与交付契约；
+- 架构审查矩阵 追踪设计故障、不变量、限定证据、实际独立 verdict 与交付契约；
   [运行手册](docs/operating-runbook.md) 说明检查、启停、排错、备份恢复与升级边界。
 
 ### Changed
@@ -660,7 +662,7 @@ reviewed candidate 的唯一串行独立 gate 已 **APPROVE / HIGH，无 blocker
 
 本节只汇总主执行者已完成的当前 runs，准确命令、退出码、logs 和七个实际 commit identities
 见 repository-root-relative `../../tmp/opencode/phase8-execution-20261109.md` 及
-[架构审查证据](docs/architecture-review.md#primary-qa-evidence)。本次文档更新没有重跑 QA。
+架构审查证据。本次文档更新没有重跑 QA。
 
 - Full source gates after both test-only commits: Pytest `1378 passed in 347.13s`,
   unittest `1378 OK in 339.872s`, architecture `30 passed / 598 subtests in 0.65s`;
@@ -685,7 +687,7 @@ reviewed candidate 的唯一串行独立 gate 已 **APPROVE / HIGH，无 blocker
 原样 verdict 为 repository-root-relative `../../tmp/opencode/phase8-independent-gate-verdict.md`，
 SHA-256 `b1f2685d599fa35be6d0c0cc6e59fc73972de962533001b577e55eadf9494f6b`。
 精确 reviewed HEAD/tree、449-file manifest、code/test/config inventory 和 candidate wheel 身份见
-[独立审查记录](docs/architecture-review.md#independent-gate-status)，不是最终交付身份。
+独立审查记录，不是最终交付身份。
 
 - Reviewer independently reran Pytest `1378 passed in 354.03s`, architecture
   `30 passed / 598 subtests in 0.68s`, Ruff, strict Mypy `426` files and `pip check`, all clean.
@@ -711,7 +713,7 @@ wheel/metadata，核对 package/RECORD/entrypoint、依赖/Python metadata 和 e
 执行最终 API/CLI/PTY/runtime/origin checks 与 fresh full `10000/20000` load。
 最终交付仅在当前外部 execution ledger 绑定实际 committed docs/tree/wheel、exact README parity、
 成功的运行/完整负载结果、执行者及实际 commit identities 后成立，见
-[G04/G07](docs/architecture-review.md#gate-status-and-delivery-contract)。
+G04/G07。
 Candidate approval 不覆盖本次新文档或新 wheel，candidate full-load PASS 不能代替最终工件 fresh load。
 不在文档内写自引用 final hash，不预填未来 audit/load PASS；协调者最终审计不是新独立 verdict，
 本次 verdict-only refresh 不重开 gate。这些最终交付要求不是早期切片提交的前置条件。

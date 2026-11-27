@@ -63,7 +63,7 @@ durable state 是事实来源，in-memory notifications 只加速工作，不能
 | `docs/operating-runbook.md` | 生命周期、cold operations、DLQ、备份与恢复 |
 | `tests/architecture/`, `tests/manual/README.md` | import policy、真实 CLI 与 loopback 验证入口，不代表已执行 |
 | `python_message_relay_engine_design.md` | 可选历史设计输入；仅在用户已提供时读取，缺失则标记不可用，不补造、覆盖或当作当前实现证明 |
-| `CHANGELOG.md`, `docs/architecture-review.md` | 历史变更与审查证据，不能继承当前能力或 QA PASS |
+| `CHANGELOG.md` | 历史变更记录，不能继承当前能力或 QA PASS |
 
 # 架构约束与适用性
 
