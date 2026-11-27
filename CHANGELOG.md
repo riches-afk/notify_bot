@@ -31,8 +31,9 @@
 
 #### Removed
 
-- Removed superseded configuration, durable-inbox and routing phase documents
-  after consolidating their core guarantees into current documentation.
+- Removed superseded configuration, durable-inbox, routing, delivery, polling
+  and streaming phase documents after consolidating their core guarantees into
+  current documentation.
 
 ### 2026-11-26
 
@@ -602,14 +603,14 @@ reviewed candidate 的唯一串行独立 gate 已 **APPROVE / HIGH，无 blocker
   history, plus separate routing/delivery DLQ records. `dlq list`, `dlq show` and
   `dlq requeue` support safe inspection and historical-binding checks; requeue itself
   sends nothing and doesn't resend succeeded siblings.
-  See the [delivery contract](docs/decisions/phase-4-delivery.md).
+  See the delivery contract.
 - TLS-verified HTTPS polling through `application.polling.open_polling`, with
   interval scheduling, one-page fetches, atomic cursor persistence and backlog gating.
-  See the [polling contract](docs/decisions/phase-5-polling.md).
+  See the polling contract.
 - TLS-verified WSS and mixed HTTP/WS acquisition through
   `application.streaming.open_streaming`, sharing one storage set, Router and Dispatcher.
   Streaming commits each admitted batch before advancing; its supervisor owns reconnects.
-  See the [streaming contract](docs/decisions/phase-6-websocket.md).
+  See the streaming contract.
 - Foreground `application.runtime.Runtime` and `relayctl run -c PATH`, with
   preflight, acquisition, routing, dispatch and physical shutdown drain. CLI bootstrap
   owns foreground signals; direct API callers retain task/signal ownership.
