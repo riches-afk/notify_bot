@@ -205,13 +205,22 @@ PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
   `Removed`/`Security` categories. Record meaningful completed changes and relevant
   compatibility/migration implications. Preserve existing records; don't record plans,
   unverified results, secrets or transient execution logs.
-- Approved implementation plans authorize their covered changes and scoped local staging/commits.
-  Stage/commit only when authorized; authorization isn't evidence that a commit was executed.
+- By default, task instructions authorize scoped local staging and automatic commits as
+  verified task increments complete, unless the user explicitly overrides this workflow.
+  Approved implementation plans authorize their covered changes. Stage only task-scoped
+  changes; authorization isn't evidence that a commit was executed.
+- Automatic staging and commits are restricted to the current development branch or
+  current worktree. Never switch branches/worktrees or modify other branches as part
+  of this workflow.
 - For behavior changes, write and run a failing behavior test first. Then implement, review
   the diff, run focused tests/diagnostics/checks, and immediately commit the verified behavior
-  with its direct tests when authorized, before starting the next slice.
+  with its direct tests before starting the next slice, subject to explicit user overrides.
 - Use dependency-ordered behavior slices; each commit depends only on already committed work.
-  Don't defer all commits to final QA. Report blocked checks/commits instead of accumulating work.
+  Don't defer all commits until the entire task is finished. Report blocked checks/commits
+  instead of accumulating work.
+- During development, run only tests relevant to the current task; full-suite tests are
+  prohibited. After development, run the full test suite and perform an overall review
+  together in the final verification phase.
 - With parallel workers, the coordinator alone owns Git. No push or history rewriting.
   Follow `docs/commit_msg.md`; report actual commit identities and verification when commits occur.
 - Use English code/comments. Keep modules under 250 nonblank, non-comment lines.
@@ -227,7 +236,9 @@ PYTHONPATH=src python3 -m relay_engine dlq requeue -c PATH DEAD_LETTER_ID
 - `pylock.toml` is scoped to Python 3.14/Linux, not proof of Python 3.12/cross-platform support.
   Refresh for approved dependency changes after verification; don't add competing lockfiles.
 
-With dependencies already available, run relevant focused checks and repository gates:
+With dependencies already available, use task-relevant focused checks during development.
+The full-suite examples below are reserved for final verification after development,
+alongside the overall review:
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -t . -v

@@ -6,6 +6,16 @@
 
 ## Unreleased
 
+### 2026-11-27
+
+#### Changed
+
+- Updated `AGENTS.md` to require automatic local commits as verified task increments
+  complete by default, subject to explicit user overrides, restricted to the current
+  development branch or worktree without switching branches/worktrees or modifying
+  other branches. Development runs only task-relevant tests; the full test suite and
+  overall review are reserved together for final verification after development.
+
 ### 2026-11-26
 
 #### Added
