@@ -2,6 +2,29 @@ from tests.application.ctrl_command_fixture import ControllerCase
 
 
 class CtrlCliTests(ControllerCase):
+    def test_reports_capability_when_real_pidfd_preflight_is_unavailable(self) -> None:
+        # Given a failed operating-system capability probe with private raw error text.
+        import json
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+
+        from relay_engine.cli_ctrl import main
+
+        output = StringIO()
+        canary = 'https://private.invalid/capability-token'
+        with (redirect_stdout(output), redirect_stderr(output),
+              patch('os.pidfd_open', side_effect=OSError(canary))):
+            # When the actual application preflight rejects managed startup before spawn.
+            result = main(('--workspace', str(self.workspace), 'start', '-c', str(self.config)))
+
+        # Then retain the typed category and safe next action, with no launch or raw OS output.
+        self.assertEqual(result, 1)
+        self.assertEqual(json.loads(output.getvalue())['category'], 'process_capability')
+        self.assertNotIn(canary, output.getvalue())
+        self.assertFalse((self.workspace / 'runtime/inbox.db').exists())
+        self.assertEqual(tuple((self.workspace / 'runtime/notify_bot_ctrl/launches').iterdir()), ())
+
     def test_keeps_help_cold_when_workspace_has_no_controller_state(self) -> None:
         """Given no settings; When help is requested; Then no runtime state is created."""
         result = self.invoke('--help')
@@ -10,8 +33,8 @@ class CtrlCliTests(ControllerCase):
         self.assertIn('start', result.stdout)
         self.assertFalse((self.workspace / 'runtime/notify_bot_ctrl').exists())
 
-    def test_requires_command_when_repl_is_not_implemented(self) -> None:
-        """Given a one-shot increment; When no command is supplied; Then return usage 2."""
+    def test_requires_command_when_input_is_not_a_terminal(self) -> None:
+        # Given non-TTY input; When no command is supplied; Then return usage 2.
         result = self.invoke()
 
         self.assertEqual(result.returncode, 2, result.stderr)
@@ -48,9 +71,12 @@ class CtrlCliTests(ControllerCase):
                 self.assertIn('--config', result.stdout)
                 self.assertFalse((self.workspace / 'runtime/notify_bot_ctrl').exists())
 
-    def test_keeps_lifecycle_unadvertised_when_only_t6a_is_available(self) -> None:
-        """Given T4/T5 are unwired; When calling reload; Then reject without a stub handler."""
+    def test_requires_start_when_reload_has_no_active_launch(self) -> None:
+        # Given no launch/defaults; When reloading; Then return action start without engine I/O.
+        import json
+
         result = self.invoke('reload')
 
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertFalse((self.workspace / 'runtime/notify_bot_ctrl').exists())
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['next_action'], 'start')
+        self.assertFalse((self.workspace / 'runtime/inbox.db').exists())

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import NoReturn, assert_never
 from unicodedata import category
 
-from relay_engine.domain.ctrl_commands import COMMANDS, Command
+from relay_engine.domain.ctrl_commands import COMMANDS, Command, command_guidance
 
 
 @dataclass(slots=True)
@@ -47,7 +47,7 @@ def _path(raw: str) -> Path:
 def outer_arguments(argv: Sequence[str] | None) -> OuterArguments:
     parser = SafeParser(
         prog='notify_bot_ctrl', allow_abbrev=False,
-        description='One-shot controller commands. Interactive console integration follows later.',
+        description='Workspace-bound one-shot controller commands.',
         epilog='Commands:\n' + '\n'.join(' '.join(c.path) + ': ' + c.summary for c in COMMANDS),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -70,7 +70,9 @@ def _seconds(raw: str) -> float:
 
 def local_arguments(command: Command, argv: tuple[str, ...]) -> LocalArguments:
     parser = SafeParser(prog='notify_bot_ctrl ' + ' '.join(command.path),
-                        description=command.summary, allow_abbrev=False)
+                        description=command.summary, allow_abbrev=False,
+                        epilog=command_guidance(command),
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
     selection = parser.add_mutually_exclusive_group()
     for option in command.options:
         target = (selection if option.names[0] in ('--matrix-credentials', '--environment-only')

@@ -43,6 +43,10 @@
 - Declared `prompt_toolkit==3.0.52` and refreshed the pip-generated Python 3.14/Linux lock
   with `prompt-toolkit` and `wcwidth 0.8.1`, preserving every existing package version and
   artifact record. Other interpreter and platform lock coverage remains unverified.
+- Completed one-shot `stop`, `wait`, `recover`, `process status` and `reload` with recorded
+  launch bindings, shared foreground exclusion and retained session-owned child reaping.
+  Added safe process/failure reports and lifecycle help; start/reload succeed only after
+  readiness, reopened exit codes remain unknown, and legacy cold reads remain unchanged.
 
 ### 2026-11-26
 

@@ -1,6 +1,7 @@
 import sys
 from collections.abc import Sequence
 
+from relay_engine.application.ctrl_command_reports import command_failure
 from relay_engine.application.ctrl_commands import CommandParsers, invoke_controller
 from relay_engine.application.ctrl_syntax import CommandUsageError, syntax_failure
 from relay_engine.application.matrix_onboarding_cli import parse_arguments
@@ -24,10 +25,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return syntax_failure()
     except SystemExit as error:
         return error.code if isinstance(error.code, int) else 1
-    except (CtrlError, ConfigurationError, ValueConstraintError):
-        print('controller operation failed; check local bindings, private files and reservations',
-              file=sys.stderr)
-        return 1
+    except (CtrlError, ConfigurationError, ValueConstraintError) as error:
+        return command_failure(error)
     except KeyboardInterrupt:
         print('controller observation interrupted; no command was replayed', file=sys.stderr)
         return 1

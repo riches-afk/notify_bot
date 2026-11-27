@@ -19,9 +19,14 @@ from relay_engine.application.ctrl_syntax import (
     outer_arguments,
     safely_validate,
 )
-from relay_engine.contracts.ctrl_process import ProcessError
-from relay_engine.domain.ctrl_commands import COMMANDS, Command, ForegroundCommand, find_command
-from relay_engine.domain.ctrl_values import CtrlError
+from relay_engine.contracts.ctrl_process import ProcessController, ProcessError
+from relay_engine.domain.ctrl_commands import (
+    COMMANDS,
+    Command,
+    ForegroundCommand,
+    command_guidance,
+    find_command,
+)
 from relay_engine.infrastructure.ctrl_files import CtrlFiles, open_ctrl_files
 from relay_engine.infrastructure.ctrl_foreground import operation_reservation, run_foreground
 
@@ -34,7 +39,10 @@ class CommandParsers:
 
 def command_help(argv: tuple[str, ...], parsers: CommandParsers) -> int:
     if not argv:
-        print('\n'.join(' '.join(command.path) + ': ' + command.summary for command in COMMANDS))
+        for root in dict.fromkeys(command.path[0] for command in COMMANDS):
+            print(root + ':')
+            print('\n'.join('  ' + ' '.join(command.path) + ': ' + command.summary
+                            for command in COMMANDS if command.path[0] == root))
         return 0
     command = find_command(argv)
     if command is None:
@@ -50,13 +58,16 @@ def command_help(argv: tuple[str, ...], parsers: CommandParsers) -> int:
     print(command.summary)
     match command.kind:
         case 'legacy':
+            print(command_guidance(command))
             safely_validate(parsers.legacy, (*argv, '--help'))
         case 'onboarding':
+            print(command_guidance(command))
             safely_validate(parsers.onboarding, ('--help',))
         case 'help':
             print('help [COMMAND ...]: show catalog or existing command usage.')
         case ('start' | 'preflight' | 'config_use' | 'credentials_use' |
-              'credentials_clear' | 'settings'):
+              'credentials_clear' | 'settings' | 'stop' | 'wait' | 'recover' |
+              'process_status' | 'reload'):
             local_arguments(command, (*argv, '--help'))
         case unreachable:
             assert_never(unreachable)
@@ -69,8 +80,40 @@ class ControllerCommands:
         self.files = files
         self.parsers = parsers
         self.selection = SessionSelection() if selection is None else selection
+        self._processes: ProcessController | None = None
+
+    @property
+    def processes(self) -> ProcessController:
+        """Retain owned wait statuses; cold commands need not load the process implementation."""
+        if self._processes is None:
+            from relay_engine.infrastructure.ctrl_process import CtrlProcesses
+
+            self._processes = CtrlProcesses(self.files)
+        return self._processes
 
     def execute(self, command: Command, argv: tuple[str, ...]) -> int:
+        try:
+            return self._execute(command, argv)
+        finally:
+            if self._processes is not None:
+                self._processes.reap()
+
+    def _execute(self, command: Command, argv: tuple[str, ...]) -> int:
+        match command.kind:
+            case 'stop' | 'wait' | 'recover' | 'process_status' | 'reload' as kind:
+                from relay_engine.application.ctrl_command_lifecycle import CommandLifecycle
+
+                lifecycle = CommandLifecycle(self.files, self.processes, self.selection)
+                return asyncio.run(lifecycle.execute(kind, local_arguments(command, argv)))
+            case 'help':
+                return command_help(argv[1:], self.parsers)
+            case ('legacy' | 'onboarding' | 'start' | 'preflight' | 'config_use' |
+                  'credentials_use' | 'credentials_clear' | 'settings'):
+                return self._selected(command, argv)
+            case unreachable:
+                assert_never(unreachable)
+
+    def _selected(self, command: Command, argv: tuple[str, ...]) -> int:
         settings = read_settings(self.files)
         defaults = selected_defaults(settings, self.selection)
         match command.kind:
@@ -106,6 +149,10 @@ class ControllerCommands:
                                 print('local preflight passed; provider startup is unverified')
                                 return 0
                             case 'start':
+                                from relay_engine.application.ctrl_command_reports import (
+                                    print_process_report,
+                                    start_report,
+                                )
                                 from relay_engine.application.ctrl_start import (
                                     ManagedStart,
                                     StartRequest,
@@ -116,9 +163,10 @@ class ControllerCommands:
                                     arguments.wait_seconds or settings.start_wait_seconds,
                                 )
                                 with operation_reservation(self.files):
-                                    result = asyncio.run(ManagedStart(self.files).start(request))
-                                print('runtime ready' if result.ready else
-                                      'startup pending or exited; preserve the recorded launch')
+                                    result = asyncio.run(ManagedStart(
+                                        self.files, self.processes,
+                                    ).start(request))
+                                print_process_report(start_report(result))
                                 return 0 if result.ready else 1
                             case unreachable_start:
                                 assert_never(unreachable_start)
@@ -126,6 +174,8 @@ class ControllerCommands:
                         assert_never(unreachable_local)
                 print('selection saved')
                 return 0
+            case 'stop' | 'wait' | 'recover' | 'process_status' | 'reload':
+                raise CommandUsageError()
             case unreachable:
                 assert_never(unreachable)
 
@@ -167,13 +217,16 @@ def invoke_controller(argv: Sequence[str] | None, parsers: CommandParsers) -> in
         print(command.summary)
         match command.kind:
             case 'legacy':
+                print(command_guidance(command))
                 safely_validate(parsers.legacy, words)
             case 'onboarding':
+                print(command_guidance(command))
                 safely_validate(parsers.onboarding, words[2:])
             case 'help':
                 return command_help((), parsers)
             case ('start' | 'preflight' | 'config_use' | 'credentials_use' |
-                  'credentials_clear' | 'settings'):
+                  'credentials_clear' | 'settings' | 'stop' | 'wait' | 'recover' |
+                  'process_status' | 'reload'):
                 local_arguments(command, words)
             case unreachable:
                 assert_never(unreachable)
@@ -185,5 +238,7 @@ def invoke_controller(argv: Sequence[str] | None, parsers: CommandParsers) -> in
             return ControllerCommands(files, parsers, SessionSelection(
                 outer.config, outer.matrix_credentials,
             )).execute(command, words)
-    except ProcessError:
-        raise CtrlError('binding') from None
+    except ProcessError as error:
+        from relay_engine.application.ctrl_command_reports import command_failure
+
+        return command_failure(error)

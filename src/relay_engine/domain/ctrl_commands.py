@@ -1,9 +1,10 @@
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Final, Literal, assert_never
 
 type CommandKind = Literal[
     'legacy', 'start', 'preflight', 'config_use', 'credentials_use',
     'credentials_clear', 'settings', 'onboarding', 'help',
+    'stop', 'wait', 'recover', 'process_status', 'reload',
 ]
 
 
@@ -48,6 +49,15 @@ ONBOARDING: Final = (
 COMMANDS: Final = (
     Command(('help',), 'help', 'Show command help without side effects.', operands=('command',)),
     Command(('start',), 'start', 'Start or observe a detached Runtime.',
+            (CONFIG, CREDENTIALS, ENVIRONMENT, WAIT)),
+    Command(('stop',), 'stop', 'Gracefully stop recorded launch; stopped is a successful no-op.',
+            (WAIT,)),
+    Command(('wait',), 'wait', 'Observe startup or physical shutdown without signaling or replay.',
+            (WAIT,)),
+    Command(('recover',), 'recover', 'Reconcile recorded evidence without starting or signaling.'),
+    Command(('process', 'status'), 'process_status',
+            'Observe recorded process evidence or an external Runtime; never adopt it.'),
+    Command(('reload',), 'reload', 'Preflight, physically stop, then start a fresh replacement.',
             (CONFIG, CREDENTIALS, ENVIRONMENT, WAIT)),
     Command(('config', 'use'), 'config_use', 'Select an existing local configuration.',
             operands=('path',)),
@@ -98,4 +108,69 @@ COMMANDS: Final = (
 
 def find_command(argv: tuple[str, ...]) -> Command | None:
     return next((command for command in COMMANDS
-                 if argv[:len(command.path)] == command.path), None)
+                  if argv[:len(command.path)] == command.path), None)
+
+
+def command_guidance(command: Command) -> str:
+    effects = command.summary
+    suffix = ''
+    match command.kind:
+        case 'start':
+            effects = ('Starts a detached process and may create/migrate inbox storage. '
+                       'Readiness is required for exit 0; pending returns 1. '
+                       'Startup observation defaults to 30 seconds.')
+            suffix = ' -c runtime/relay.yaml --wait-seconds 30'
+        case 'reload':
+            effects = ('Uses recorded config/credentials unless explicitly overridden here. '
+                       'Preflights before stopping; replacement requires physical old exit. '
+                       'No active launch returns 1 with action start. '
+                       'Default whole budget: 60 seconds.')
+            suffix = ' --wait-seconds 60'
+        case 'stop':
+            effects = ('Stops the recorded process independently of current YAML/credentials. '
+                       'Exit 0 requires physical exit and reservation release, '
+                       'or no active launch. '
+                       'Default observation: 60 seconds; pending shutdown returns 1 and continues.')
+            suffix = ' --wait-seconds 60'
+        case 'wait':
+            effects = ('Observes only; never signals or resumes an interrupted reload. '
+                       'Default observation: 60 seconds. '
+                       'Ready/stopped returns 0; pending returns 1.')
+            suffix = ' --wait-seconds 60'
+        case 'recover':
+            effects = ('Writes evidence-based reconciliation only; '
+                       'never starts, signals or replays. '
+                       'Ready/stopped returns 0; unresolved evidence returns 1.')
+        case 'process_status':
+            effects = ('Reads recorded DB/process evidence without reconciliation writes. '
+                       'Without a launch, optionally observes the selected DB through cold status. '
+                       'External processes are never adopted/signaled. '
+                       'Unresolved evidence returns 1.')
+        case 'preflight':
+            suffix = ' -c runtime/relay.yaml --environment-only'
+        case 'config_use':
+            suffix = ' runtime/relay.yaml'
+        case 'credentials_use':
+            suffix = ' runtime/matrix/credentials.json'
+        case 'onboarding':
+            suffix = ' -c runtime/relay.yaml --credentials runtime/matrix/credentials.json'
+        case 'legacy':
+            if CONFIG in command.options:
+                suffix = ' -c runtime/relay.yaml'
+            for option in command.options:
+                match option.value:
+                    case 'text':
+                        operand = option.names[0].lstrip('-').replace('-', '_').upper()
+                        suffix += ' ' + option.names[0] + ' ' + operand
+                    case 'path' | 'integer' | 'seconds' | 'choice' | None:
+                        continue
+                    case unreachable_option:
+                        assert_never(unreachable_option)
+            if any('--output' in option.names for option in command.options):
+                suffix += ' --output runtime/backup.db'
+            suffix += ''.join(' ' + operand.upper() for operand in command.operands)
+        case 'credentials_clear' | 'settings' | 'help':
+            suffix = ''
+        case unreachable:
+            assert_never(unreachable)
+    return 'Effects: ' + effects + '\nExample: ' + ' '.join(command.path) + suffix
