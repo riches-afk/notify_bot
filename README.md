@@ -72,14 +72,12 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 `debug: false` 时，省略 `exclude_tag_ids` 或用 `[]` 保留完整 legacy 行为。
 每轮只保留一次服务端过滤响应中的零至十个 parent events 及原顺序，
 不做本地删项、refill、分页或未过滤 fallback；命中排除 ID 或启用时 tags 格式无效会使整页失败。
-缺失、null 或空 tags 可保留事件，不证明分类完整。精确文本与完整验证顺序见
+缺失、null 或空 tags 可保留事件，不证明分类完整。筛选语义与失败边界见
 [配置校验指南](docs/configuration-validation.md#polymarket-server-tag-exclusions)。
 正常模式（`debug: false`）下，有序 IDs 不变时，策略或文本变化不会发送或重置 v1 baseline；
 已持久化 pending 内容保持原样，source options 不进入 snapshot。
 新 binary 可用 `[]` 或省略字段回滚排除策略；回退旧 binary 前须移除字段及旧版不支持的 `debug`，并执行旧版只读 config check，
 保留数据库、source IDs、checkpoints、snapshots 与当前 Matrix crypto state。
-[先前 2026-11-26 样本与上游文档](docs/decisions/polymarket-matrix-e2ee.md#prior-gamma-evidence-2026-11-26)
-只是有限依据，不是本次调用、live 验收或永久 OR/filter-before-limit 保证。
 
 现有 MXID 的交互式 onboarding、六个 Matrix 环境名称的只读检查及原有手工运维流程见
 [Matrix E2EE 运行手册](docs/matrix-e2ee-runbook.md)。`.env` 文件不会自动加载。
@@ -183,7 +181,7 @@ SAS 没有 legacy direct-start fallback 或 QR；两种模式都不做 in-room v
 Matrix 对 same-user to-device 与 cross-user 优先 in-room 的建议是 SHOULD，不是 MUST；当前只实现 exact to-device/device-key SAS。
 Web trust/cross-signing 不会自动传给专用 Python device/store；live Element X `26.09.1`、account/provider、
 Python `3.12` 及其他平台未验收，现有解释器证据仅限 `3.14.7/Linux`。
-恢复阶段、私有文件与同一 crypto store 的保留要求见[完整操作说明](docs/matrix-e2ee-runbook.md#3-取得专用设备并-provision)。
+恢复阶段、私有文件与同一 crypto store 的保留要求见[完整操作说明](docs/matrix-e2ee-runbook.md#3-交互式-onboarding)。
 
 原有 environment-only `run -c PATH` 与下面的人工双指纹运维模式仍可独立使用，
 但不能扩充 TOFU room 的冻结 roster，也不能通过手工 retrust 使变更后的 baseline keys 合法。
@@ -248,14 +246,13 @@ python3 -m pytest -n 2 --dist=loadfile
 
 ## 文档入口
 
+- [文档总览与核心约束](docs/README.md)：当前架构、数据、安全和兼容性保证，以及专题导航。
 - [运行手册](docs/operating-runbook.md)：配置准备、监控、DLQ、备份恢复与启停。
 - [配置校验指南](docs/configuration-validation.md)：用户选择、默认值与保留的有效性、能力和安全检查。
 - [日志指南](docs/logging.md)：输出位置、级别、DEBUG 隐私边界与排错步骤。
 - [全局 SOCKS5 代理](docs/network-proxy.md)：可选认证、统一传输、Apprise 限制与拒绝绕过的边界。
 - [配置示例](configs/relay.example.yaml)与[环境变量名称示例](.env.example)：了解配置形态与凭证引用。
 - [Polymarket → Matrix 示例](configs/polymarket-matrix.example.yaml)、[专用运行手册](docs/matrix-e2ee-runbook.md)
-  与[设计决策](docs/decisions/polymarket-matrix-e2ee.md)：可配置间隔的榜单观察、强制 E2EE、信任和恢复限制。
+  与[配置语义](docs/configuration-validation.md#polymarket-observation-and-dedup)：榜单观察、强制 E2EE、信任和恢复边界。
 - [AGENTS.md](AGENTS.md)：贡献开发、架构边界与验证要求。
-- [设计决策与 API 示例](docs/decisions/)：各子系统的详细契约和接口用法。
 - [变更记录](CHANGELOG.md#unreleased)：按日期查看后续更新。
-- [历史架构审查记录](docs/architecture-review.md)：既有证据及其适用范围。
