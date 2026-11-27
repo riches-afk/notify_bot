@@ -29,6 +29,11 @@
   other branches. Development runs only task-relevant tests; the full test suite and
   overall review are reserved together for final verification after development.
 
+#### Removed
+
+- Removed superseded configuration, durable-inbox and routing phase documents
+  after consolidating their core guarantees into current documentation.
+
 ### 2026-11-26
 
 #### Added
@@ -588,11 +593,11 @@ reviewed candidate 的唯一串行独立 gate 已 **APPROVE / HIGH，无 blocker
 - SQLite Durable Inbox with atomic event-batch/checkpoint commits, source-scoped
   external-ID deduplication and recovery from persisted work rather than memory signals.
   Canonical-hash-validated historical routing snapshots are immutable and remain
-  bound to ingested events. See the [storage contract](docs/decisions/phase-2-durable-inbox.md).
+  bound to ingested events. See the storage contract.
 - Pure routing with six processors: `keyword_filter`, `json_field_filter`,
   `text_replace`, `json_to_text`, `text_prefix` and `json_compact`.
   Whole-event fan-out and the `routed` transition commit atomically; historical
-  rules never fall back to current rules. See the [routing contract](docs/decisions/phase-3-routing.md).
+  rules never fall back to current rules. See the routing contract.
 - Independent per-target claims, lease/token CAS, retry budgets and lifetime attempt
   history, plus separate routing/delivery DLQ records. `dlq list`, `dlq show` and
   `dlq requeue` support safe inspection and historical-binding checks; requeue itself
