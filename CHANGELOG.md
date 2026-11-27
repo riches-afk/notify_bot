@@ -17,6 +17,13 @@
   credential preflight that captures only configured keys. Cold reads remain
   secret/SDK-free; absent/null serialization and historical routing snapshot
   bytes/hashes remain compatible without a storage migration.
+- Added an infrastructure-owned native OpenAI SDK text service with reusable
+  per-node clients, single-turn requests, SDK retries, queue-inclusive deadlines
+  and independent concurrency limits. Parsed replies preserve partial output and
+  usable optional usage without inventing totals. Direct TLS verifies certificates,
+  ignores ambient proxies and refuses redirects; expected errors and owned SDK/HTTP
+  logs exclude provider payloads. Native cleanup retains ownership through close;
+  callers must drain business calls before context exit. No storage migration.
 
 #### Changed
 

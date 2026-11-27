@@ -255,6 +255,17 @@ url = "https://files.pythonhosted.org/packages/7e/f5/f66802a942d491edb555dd61e3a
 sha256 = "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55"
 
 [[packages]]
+name = "httpcore2"
+version = "2.16.2"
+
+[[packages.wheels]]
+name = "httpcore2-2.16.2-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/2a/e8/009c347feac27f8960605aa98d55ed263b5870dd4fd80b82fd1d00d5716c/httpcore2-2.16.2-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "16051ae2a42f776007543f32de9349a317b23d2cbb4e1456b4bac0e88b87419a"
+
+[[packages]]
 name = "httpx"
 version = "0.28.1"
 
@@ -264,6 +275,17 @@ url = "https://files.pythonhosted.org/packages/2a/39/e50c7c3a983047577ee07d2a9e5
 
 [packages.wheels.hashes]
 sha256 = "d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad"
+
+[[packages]]
+name = "httpx2"
+version = "2.16.2"
+
+[[packages.wheels]]
+name = "httpx2-2.16.2-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/77/de/8c4306a3d6aa2495111986addf33a9e561eff4c47552e4c4b9251160d0ad/httpx2-2.16.2-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "f05c13aade4c45dbf1c9060647a1058f0acad62398fad96e741269edb33d46f5"
 
 [[packages]]
 name = "hyperframe"
@@ -278,14 +300,14 @@ sha256 = "b03380493a519fce58ea5af42e4a42317bf9bd425596f7a0835ffce80f1a42e5"
 
 [[packages]]
 name = "idna"
-version = "3.11"
+version = "3.20"
 
 [[packages.wheels]]
-name = "idna-3.11-py3-none-any.whl"
-url = "https://files.pythonhosted.org/packages/0e/61/66938bbb5fc52dbdf84594873d5b51fb1f7c7794e9c0f5bd885f30bc507b/idna-3.11-py3-none-any.whl"
+name = "idna-3.20-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl"
 
 [packages.wheels.hashes]
-sha256 = "771a87f49d9defaf64091e6e6fe9c18d4833f140bd19464795bc32d966ca37ea"
+sha256 = "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c"
 
 [[packages]]
 name = "iniconfig"
@@ -297,6 +319,17 @@ url = "https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0
 
 [packages.wheels.hashes]
 sha256 = "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7"
+
+[[packages]]
+name = "jiter"
+version = "0.19.0"
+
+[[packages.wheels]]
+name = "jiter-0.19.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/d0/6a/8ec186d2307054a54a7656cb0fe1a186970f7b8740c08701874e3dffcf82/jiter-0.19.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+
+[packages.wheels.hashes]
+sha256 = "def1f12b5cef4f53c30ec89d1644c6c5500b343f1ec5e9ac8010dad8c0a41d7b"
 
 [[packages]]
 name = "jsonschema"
@@ -396,6 +429,17 @@ url = "https://files.pythonhosted.org/packages/df/ef/3b8adde1b32a6f540758bff734d
 
 [packages.wheels.hashes]
 sha256 = "498a298876e996301950a5b053d12c31628bb7b895db03666430c69ce182eb61"
+
+[[packages]]
+name = "openai"
+version = "3.60.0"
+
+[[packages.wheels]]
+name = "openai-3.60.0-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/33/c3/8190c2a9bc1776056b6d08b7d8d1782ad843ca3dc049b52de0f2053b546d/openai-3.60.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "476e79f256a4ce74848b7abae9f074352a69dca6e7e8987d565ee883a3b7e496"
 
 [[packages]]
 name = "packaging"
@@ -601,6 +645,28 @@ url = "https://files.pythonhosted.org/packages/af/1b/62874f14c7873f27c7887d2b1ea
 
 [packages.wheels.hashes]
 sha256 = "2cd025509b2e15721b426fc70fd946d71f43b3db3b08e946dfec2d696d911690"
+
+[[packages]]
+name = "sniffio"
+version = "1.3.1"
+
+[[packages.wheels]]
+name = "sniffio-1.3.1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/e9/44/75a9c9421471a6c4805dbf2356f7c181a29c1879239abab1ea2cc8f38b40/sniffio-1.3.1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "2f6da418d1f1e0fddd844478f41680e794e6051915791a034ff65e5f100525a2"
+
+[[packages]]
+name = "truststore"
+version = "0.10.5"
+
+[[packages.wheels]]
+name = "truststore-0.10.5-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/51/e9/3a7820be2bb0fe53b6bc9c3be26d3d1158004e4c3ab953aa6840b955b1e9/truststore-0.10.5-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c"
 
 [[packages]]
 name = "types-pyyaml"
