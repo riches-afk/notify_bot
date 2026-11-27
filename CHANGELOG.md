@@ -24,6 +24,11 @@
   readiness. Startup timeouts remain pending; managed handlers and reservations last through
   physical process exit. Existing bootstrap/Runtime defaults and config-based cold status
   reads remain compatible, with a shared database-bound status reader.
+- Added recorded-binding stop/wait/recovery APIs with durable stop requests, retained
+  verified pidfds and completion gated by physical exit plus reservation release. Observation
+  deadlines and interruption preserve pending shutdown, including repeated stop during real
+  interpreter finalization. Recovery never signals or replays; stale identities fail closed,
+  reopened exit codes stay unknown, and locked operations support one controller transaction.
 
 ### 2026-11-26
 

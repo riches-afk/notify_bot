@@ -1,0 +1,153 @@
+from contextlib import ExitStack
+from dataclasses import dataclass
+from time import time_ns
+
+from relay_engine.application.ctrl_readiness import matching_runtime
+from relay_engine.contracts.ctrl_process import (
+    ProcessController,
+    ProcessError,
+    ProcessExit,
+    ProcessHandle,
+)
+from relay_engine.domain.ctrl_state import CtrlChild, CtrlIntent, CtrlState, CtrlStopRequest
+from relay_engine.domain.ctrl_values import CtrlBusy, CtrlError, CtrlPhase
+from relay_engine.infrastructure.ctrl_files import CtrlFiles, CtrlLock
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleResult:
+    state: CtrlState | None
+    phase: CtrlPhase
+    child: CtrlChild | None = None
+    ready: bool = False
+    exit: ProcessExit | None = None
+    reservation_released: bool = False
+
+    @property
+    def stopped(self) -> bool:
+        return self.phase == 'exited' and self.reservation_released
+
+
+class LockedLifecycle:
+    """Observe one launch under the caller's lock, retaining a single verified pidfd."""
+
+    def __init__(self, files: CtrlFiles, processes: ProcessController, lock: CtrlLock) -> None:
+        self.files, self.processes, self.lock = files, processes, lock
+        self.handles = ExitStack()
+        self.handle: ProcessHandle | None = None
+        self.exit: ProcessExit | None = None
+        self.state = self.read_state()
+        self.intent: CtrlIntent | None = None
+        self.child: CtrlChild | None = None
+        self.stop_request: CtrlStopRequest | None = None
+        if self.state is not None:
+            self.intent = files.read(CtrlIntent, launch_id=self.state.launch_id)
+            if self.intent is None:
+                raise CtrlError('record')
+            self.refresh()
+
+    def close(self) -> None:
+        self.handles.close()
+
+    def read_state(self) -> CtrlState | None:
+        if self.lock.kind != 'controller':
+            raise CtrlError('lock')
+        with self.files._directory() as directory:
+            self.lock.check(directory)
+        return self.files.read(CtrlState)
+
+    def refresh(self) -> None:
+        current = self.read_state()
+        if current is None or self.state is None or current.launch_id != self.state.launch_id:
+            raise CtrlError('binding')
+        self.state = current
+        child = self.files.read(CtrlChild, launch_id=current.launch_id)
+        if self.child is not None and (child is None or child.identity != self.child.identity
+                                       or child.reservation != self.child.reservation
+                                       or child.effective_uid != self.child.effective_uid):
+            raise CtrlError('binding')
+        self.child = child
+        self.stop_request = self.files.read(CtrlStopRequest, launch_id=current.launch_id)
+
+    def released(self) -> bool:
+        if self.state is None:
+            return True
+        with self.files.lock('reservation', launch_id=self.state.launch_id) as reservation:
+            if isinstance(reservation, CtrlBusy):
+                return False
+            if self.child is not None and self.child.reservation != reservation.identity:
+                raise CtrlError('binding')
+            return True
+
+    def phase(self, phase: CtrlPhase) -> CtrlState | None:
+        current = self.read_state()
+        if current is None:
+            return None
+        if self.state is None or current.launch_id != self.state.launch_id:
+            raise CtrlError('binding')
+        if current.phase == phase:
+            return current
+        updated = CtrlState(
+            version=1, workspace=current.workspace, launch_id=current.launch_id,
+            operation_id=current.operation_id, operation=current.operation, phase=phase,
+            updated_at_ms=time_ns() // 1_000_000, previous_launch_id=current.previous_launch_id,
+            interrupted_from=current.phase if phase == 'interrupted' else None,
+        )
+        self.files.write(updated, self.lock)
+        self.state = updated
+        return updated
+
+    def result(self, phase: CtrlPhase, *, ready: bool = False) -> LifecycleResult:
+        released = self.released()
+        if ready and released:
+            phase, ready = 'unknown', False
+        return LifecycleResult(self.state, phase, self.child, ready, self.exit, released)
+
+    async def observe(self, *, readiness: bool = True) -> LifecycleResult:
+        if self.state is None:
+            return LifecycleResult(None, 'exited', reservation_released=True)
+        self.refresh()
+        released = self.released()
+        if self.exit is not None:
+            return self.result('exited' if released else 'stopping')
+        if self.child is None:
+            if released:
+                self.exit = ProcessExit(None)
+                return self.result('exited')
+            return self.result('unknown' if self.stop_request is None else 'stopping')
+        if self.intent is None or self.child.identity.boot_id != self.intent.boot_id:
+            return self.result('unknown')
+        if self.handle is None:
+            if released:
+                if self.state.phase == 'exited':
+                    self.exit = ProcessExit(None)
+                    return self.result('exited')
+                return self.result('unknown')
+            try:
+                self.handle = self.handles.enter_context(self.processes.open(self.state.launch_id))
+            except ProcessError as error:
+                if error.category not in ('identity', 'exited'):
+                    raise
+                if error.category == 'exited':
+                    self.exit = ProcessExit(None)
+                return self.result('unknown')
+            if self.handle.identity != self.child.identity:
+                raise CtrlError('binding')
+        self.exit = self.handle.wait(0)
+        if self.exit is not None:
+            return self.result('exited' if self.released() else 'stopping')
+        if released:
+            return self.result('unknown')
+        if self.stop_request is not None:
+            return self.result('stopping')
+        if not readiness:
+            return self.result('starting')
+        observed_child = self.child
+        ready = (observed_child.readiness is not None
+                 and await matching_runtime(self.intent, observed_child) is not None)
+        self.refresh()
+        ready = ready and self.child == observed_child and self.stop_request is None
+        self.exit = self.handle.wait(0)
+        if self.exit is not None:
+            return self.result('exited' if self.released() else 'starting')
+        return self.result('running' if ready else 'starting', ready=ready)
