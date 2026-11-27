@@ -47,6 +47,11 @@
   launch bindings, shared foreground exclusion and retained session-owned child reaping.
   Added safe process/failure reports and lifecycle help; start/reload succeed only after
   readiness, reopened exit codes remain unknown, and legacy cold reads remain unchanged.
+- Added lazy public terminal adapters with Emacs editing and canonical-terminal handoff,
+  catalog-driven tolerant completion, whole-line filtered private history bounded to 200
+  entries with serialized atomic persistence, and bounded launch-pinned foreground logs
+  with terminal-control escaping. Added privacy, concurrency, Unicode editing and real PTY
+  coverage; application console integration remains a separate slice.
 
 ### 2026-11-26
 

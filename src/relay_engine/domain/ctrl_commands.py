@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Literal, assert_never
 
 type CommandKind = Literal[
@@ -16,9 +16,12 @@ class ForegroundCommand:
 
 @dataclass(frozen=True, slots=True)
 class CommandOption:
+    """Required options remain mandatory after session defaults have been applied."""
+
     names: tuple[str, ...]
     value: Literal['path', 'integer', 'seconds', 'text', 'choice'] | None = None
     choices: tuple[str, ...] = ()
+    required: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,13 +39,14 @@ CREDENTIALS: Final = CommandOption(('--matrix-credentials',), 'path')
 ENVIRONMENT: Final = CommandOption(('--environment-only',))
 WAIT: Final = CommandOption(('--wait-seconds',), 'seconds')
 LIMIT: Final = CommandOption(('--limit',), 'integer')
-CLIENT: Final = CommandOption(('--client-id',), 'text')
-TARGET: Final = CommandOption(('--target-id',), 'text')
-USER: Final = CommandOption(('--user-id',), 'text')
-DEVICE: Final = CommandOption(('--device-id',), 'text')
+CLIENT: Final = CommandOption(('--client-id',), 'text', required=True)
+TARGET: Final = CommandOption(('--target-id',), 'text', required=True)
+USER: Final = CommandOption(('--user-id',), 'text', required=True)
+DEVICE: Final = CommandOption(('--device-id',), 'text', required=True)
 RESUME: Final = CommandOption(('--resume',))
 ONBOARDING: Final = (
-    CONFIG, CommandOption(('--credentials', '--matrix-credentials'), 'path'), TARGET, RESUME,
+    CONFIG, CommandOption(('--credentials', '--matrix-credentials'), 'path', required=True),
+    replace(TARGET, required=False), RESUME,
     CommandOption(('--trust-mode',), 'choice', ('sas', 'tofu')),
     CommandOption(('--migrate-tofu',)),
 )
@@ -91,7 +95,7 @@ COMMANDS: Final = (
     Command(('db', 'migrate'), 'legacy', 'Explicitly create or migrate storage.',
             (CONFIG,), requires_idle=True),
     Command(('db', 'backup'), 'legacy', 'Back up existing storage online to a new destination.',
-            (CONFIG, CommandOption(('--output',), 'path'))),
+            (CONFIG, CommandOption(('--output',), 'path', required=True))),
     Command(('matrix', 'provision'), 'legacy', 'Provision an explicitly selected Matrix identity.',
             (CONFIG, CLIENT, TARGET, RESUME), requires_idle=True),
     Command(('matrix', 'inspect'), 'legacy', 'Inspect the existing local Matrix identity.',
@@ -99,8 +103,9 @@ COMMANDS: Final = (
     Command(('matrix', 'devices'), 'legacy', 'Read signed room-device candidates.',
             (CONFIG, CLIENT, TARGET)),
     Command(('matrix', 'trust'), 'legacy', 'Pin a device after independent key comparison.',
-            (CONFIG, CLIENT, TARGET, USER, DEVICE, CommandOption(('--ed25519',), 'text'),
-             CommandOption(('--curve25519',), 'text')), requires_idle=True),
+            (CONFIG, CLIENT, TARGET, USER, DEVICE,
+             CommandOption(('--ed25519',), 'text', required=True),
+             CommandOption(('--curve25519',), 'text', required=True)), requires_idle=True),
     Command(('matrix', 'untrust'), 'legacy', 'Revoke one local device pin.',
             (CONFIG, CLIENT, USER, DEVICE), requires_idle=True),
 )
