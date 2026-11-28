@@ -6,6 +6,13 @@
 
 ## Unreleased
 
+### 2026-11-29
+
+#### Fixed
+
+- DLQ type-only annotations no longer fail module import on Python 3.12/3.13;
+  persisted formats are unchanged.
+
 ### 2026-11-28
 
 #### Added
