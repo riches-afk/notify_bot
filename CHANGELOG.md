@@ -10,6 +10,9 @@
 
 #### Added
 
+- Added verified-TLS native Polymarket/LLM integration coverage for polling and
+  streaming, including compact delivery, classified provider failure and invalid
+  reply fallback with preserved durable text, identity and checkpoint progress.
 - Added controlling-terminal hangup coverage for detached launch recovery and
   graceful stop with preserved process, run and database identities.
 - Added `application.llm.open_llm` as an independent async context manager over the
