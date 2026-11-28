@@ -19,7 +19,6 @@ from tests.application.polymarket_llm_runtime_fixture import (
 
 if TYPE_CHECKING:
     from relay_engine.contracts.llm import LlmService
-
     from relay_engine.contracts.polling import PollingReporter
 
 

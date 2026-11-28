@@ -5,10 +5,10 @@ from typing import Final, Literal, NotRequired, TypedDict, assert_never
 from relay_engine.contracts.polling import PollingReport
 from relay_engine.contracts.streaming import StreamReport
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.llm import LlmErrorCode
 from relay_engine.domain.polymarket_shortening_errors import (
     SummaryShorteningFailureCode,
     SummaryShorteningField,
-    SummaryShorteningLlmCode,
     SummaryShorteningStage,
     SummaryShorteningStopReason,
 )
@@ -52,12 +52,12 @@ class _ShorteningFields(TypedDict):
     reply_bytes: int | None
     json_line: int | None
     json_column: int | None
-    code: SummaryShorteningLlmCode | None
+    code: LlmErrorCode | None
     status_code: int | None
     attempts: int | None
     retryable: bool | None
     stop_reason: SummaryShorteningStopReason | None
-    last_error_code: SummaryShorteningLlmCode | None
+    last_error_code: LlmErrorCode | None
     retry_after_seconds: float | None
 
 
