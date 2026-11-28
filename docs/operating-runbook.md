@@ -194,7 +194,8 @@ family DLQ、近期或缺失的完成时间、未结束尝试历史都会保护�
 
 `open_llm(config_path, *, environment=None)` 是异步 context manager，使用同一 relay 文件中的
 `llm`；真实端点、model 与凭证要求见[配置指南](configuration-validation.md#independent-llm-nodes)。
-进入时只创建本地客户端，不探测 provider、不打开 pipeline 或 SQLite；pipeline `run` 不调用它。
+独立进入时只创建本地客户端，不探测 provider、不打开 pipeline 或 SQLite。
+默认 Runtime 也会在显式启用 [Polymarket 标题精简](#polymarket-标题精简)时组合此服务，功能默认关闭。
 异步接口为 `complete(prompt, *, system=None, node=None) -> LlmReply`，每次只有一条 user 消息和可选 system，
 不保存历史、不提供流式输出或工具执行。prompt 和提供的 system 必须是非空白有效 Unicode，接受后原样发送。
 `node=None` 使用 `default_node`；显式名称选择对应节点，未知名称报错，失败不自动切换节点。
@@ -241,3 +242,43 @@ asyncio.run(main())
 
 服务仅直连经证书校验的 HTTPS，不跟随重定向，不使用 `network.proxy` 或环境代理；
 同文件启用 pipeline 代理不阻止打开服务。代理兼容性边界见[代理指南](network-proxy.md#当前支持范围)。
+
+## Polymarket 标题精简
+
+先在操作 YAML 配置实际 `llm.nodes`，再为目标 `polymarket_top10` Source 显式设置
+`options.llm_summary.enabled: true` 和 `node`。默认关闭，完整字段、可见标题冻结与整份回退
+见[配置指南](configuration-validation.md#polymarket-llm-title-shortening)。启用意味着 provider
+会处理标题及必要上下文；它使用独立服务的直连 HTTPS，不受 Matrix E2EE 或 pipeline 代理保护。
+
+默认 native composition 的 `application.polling.open_polling()` 和
+`application.streaming.open_streaming()` 都接受 keyword-only `llm_service`、
+`llm_config_path`、`llm_environment`：
+
+- 提供 `llm_service` 时优先借用，opener 不关闭它；调用方保留服务生命周期责任。
+- 未提供服务且有启用精简的 native Source 时，必须提供 `llm_config_path`。opener 在构造
+  Sources、打开 SQLite 前进入一次共享 `open_llm()` context；缺少路径或凭证预检失败会拒绝启动。
+  `llm_environment` 原样转交，`None` 使用进程环境，显式 `{}` 保持空映射。
+- 没有符合条件的 native Source 时不为此功能打开服务；supplied registry/factory 负责自己的组合。
+  进入 context 不启动采集、推理或 provider 探测，调用方仍须显式运行 session。
+
+默认 Runtime 绑定当前配置路径与 effective environment，包括存在时的 Matrix credential overlay，
+不修改进程环境，也不改变注入 `SessionFactory` 的 keyword 契约。显式 opener 调用方须自行传入
+借用服务或 owned 路径及所需环境。修改配置、node 或凭证后，按停止、drain、重启流程重新打开。
+
+精简在采集 deadline 结束后使用独立预算，默认八秒；node 自身超时可更早生效。
+一个 logical call 可含 native SDK 重试，功能自身不重试、拆批或补问。
+预算到期后须取消并等待实际调用排空，随后才提交原文、接纳该来源的下一轮或关闭 owned service；
+不能提前释放单来源执行占用。退出 opener 前先 drain 已接纳的 poll/completion work，再关闭自有服务，
+反复取消也不能跳过 physical drain。其他已入库投递仍可继续处理。
+
+最终选择的精简或原文正文与 checkpoint 原子提交。checkpoint v1、有序 parent IDs signature、
+revision 与 external ID 行为保持原样，LLM 配置和 prompt 不进入 routing snapshot。
+正常模式下回退已提交后，相同有序 IDs 会抑制再次推理；provider 恢复或修改 node、prompt、标题
+不会补发。debug 仍为每次有效观察生成新 revision 并采用该 Source 的 `external_id` 去重，
+非空观察可每轮推理，空列表零调用。正常模式 `content_window` 仍按正文弱去重，精简可改变内容 hash。
+
+投递重试和重启续跑复用 durable 正文，不重新调用模型；推理完成但提交前崩溃则可能再次推理和计费。
+将 `enabled` 改回 `false` 只影响未来观察，不重写 pending work。
+回退旧 binary 前移除它不支持的 `llm_summary` 或根 LLM 字段，再执行旧版只读配置检查。
+保留数据库、Source IDs、checkpoints、snapshots 和当前 Matrix crypto state，不重置 baseline 强迫发送。
+安全回退报告及其观察限制见[日志指南](logging.md#polymarket-标题精简回退)。

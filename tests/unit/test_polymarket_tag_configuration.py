@@ -28,7 +28,10 @@ def test_normalizes_empty_policy_when_options_are_omitted_or_empty(options_line:
     # When the real loader and plugin normalization parse it.
     parsed = parse_configuration(text + options_line, builtin_registry())
     # Then the effective options always include empty exclusions and disabled debug.
-    assert parsed.config.sources[0].options == {"debug": False, "exclude_tag_ids": []}
+    assert parsed.config.sources[0].options == {
+        "debug": False, "exclude_tag_ids": [],
+        "llm_summary": {"enabled": False, "node": None, "timeout_seconds": 8},
+    }
 
 
 @pytest.mark.parametrize("identifiers", (["1", "21", "100639"],
@@ -44,6 +47,7 @@ def test_normalizes_ids_when_canonical_inputs_are_reordered_or_duplicated(
     # Then IDs have numeric order without duplicates.
     assert parsed.config.sources[0].options == {
         "debug": False, "exclude_tag_ids": ["1", "21", "100639"],
+        "llm_summary": {"enabled": False, "node": None, "timeout_seconds": 8},
     }
 
 
@@ -58,6 +62,7 @@ def test_orders_huge_ids_when_canonical_strings_exceed_integer_conversion_limits
     # Then arbitrary canonical lengths retain exact string values and numeric order.
     assert parsed.config.sources[0].options == {
         "debug": False, "exclude_tag_ids": ["1", "21", lower, upper],
+        "llm_summary": {"enabled": False, "node": None, "timeout_seconds": 8},
     }
 
 
@@ -142,11 +147,15 @@ sources:
     first, second = parsed.config.sources
     assert first.options == second.options == {
         "debug": False, "exclude_tag_ids": ["1", "21", "100639"],
+        "llm_summary": {"enabled": False, "node": None, "timeout_seconds": 8},
     }
     identifiers = first.options["exclude_tag_ids"]
     assert isinstance(identifiers, list)
     identifiers.append("999")
-    assert second.options == {"debug": False, "exclude_tag_ids": ["1", "21", "100639"]}
+    assert second.options == {
+        "debug": False, "exclude_tag_ids": ["1", "21", "100639"],
+        "llm_summary": {"enabled": False, "node": None, "timeout_seconds": 8},
+    }
 
 
 @pytest.mark.parametrize("index", (0, 1))
@@ -224,5 +233,6 @@ def test_checks_names_only_when_enabled_options_are_checked_without_runtime_io()
         # Then normalization succeeds without executing factories or opening runtime resources.
         assert checked.config.sources[1].options == {
             "debug": False, "exclude_tag_ids": ["1", "21"],
+            "llm_summary": {"enabled": False, "node": None, "timeout_seconds": 8},
         }
         assert not (root / "unused").exists()

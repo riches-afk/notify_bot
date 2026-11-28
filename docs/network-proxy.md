@@ -39,6 +39,7 @@ network:
 | `matrix provision`、`matrix devices`、`matrix trust` | 网络运维使用与发送相同的代理。 |
 | `matrix inspect`、`matrix untrust` | 保持离线，不读取或要求代理凭证值；原有本地身份与 Matrix 环境值要求不变。 |
 | 独立 `open_llm` 服务 | 始终直连 HTTPS，不使用 `network.proxy`、SOCKS5 或环境代理。 |
+| 可选 native Polymarket 标题精简 | 默认关闭；启用后使用同一 LLM 服务的直连 HTTPS，Gamma 采集仍遵循上面的代理策略。 |
 
 **当前 Apprise 绑定不支持此显式 SOCKS5 策略。** 启用代理时，只要仍有已启用的 Apprise
 或其他不支持的 Source/Client 插件，启动就会在打开 SQLite、创建运行任务前失败。
@@ -48,7 +49,10 @@ network:
 上述启动拒绝条件属于 pipeline。独立 `open_llm` 校验整份 relay 文件的根 schema，
 但不执行 pipeline 的代理兼容性检查，也不要求代理凭证；启用 `network.proxy` 本身不会阻止它打开。
 LLM 保持 TLS 证书校验且不跟随重定向，不提供 SOCKS5 远端 DNS 保证；
-调用与关闭责任见[运行手册](operating-runbook.md#独立-llm-服务)。
+可选标题精简启用时也使用这条直连路径，不会因 pipeline 启用代理而改走 SOCKS5。
+这与代理传输失败后的直连回退无关。独立调用与关闭责任见
+[运行手册](operating-runbook.md#独立-llm-服务)，功能启用见
+[配置指南](configuration-validation.md#polymarket-llm-title-shortening)。
 
 关闭或未配置代理时，上述代理专用拒绝条件不生效，注入入口与 Apprise 保持原有行为。
 第三方 SDK 自身的环境代理行为不属于本指南的显式 SOCKS5 保证范围。

@@ -25,9 +25,11 @@ from relay_engine.infrastructure.network_proxy import (
 )
 from relay_engine.infrastructure.plugin_schemas import (
     HttpOptions,
+    PolymarketTop10Options,
     WebSocketOptions,
     is_secret_header,
 )
+from relay_engine.infrastructure.polymarket_llm_config import validate_polymarket_llm_node
 from relay_engine.infrastructure.registry import (
     RegisteredPlugin,
     Registry,
@@ -96,6 +98,9 @@ def _normalize_plugins(
             plugin.options_schema, source.options, f"sources.{index}.options"
         )
         _validate_source_options(source, options, index)
+        match options:
+            case PolymarketTop10Options(llm_summary=summary) if source.enabled and summary.enabled:
+                validate_polymarket_llm_node(config, summary, index)
         _require_source_secret_references(options, resolver, index)
         sources.append(source.model_copy(update={"options": _normalized_options(options)}))
     clients = []

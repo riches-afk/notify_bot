@@ -67,7 +67,8 @@ has no direct fallback and rejects Apprise/unsupported bindings; see the [proxy 
 
 The same `RelayConfig` with `schema_version: 1` accepts optional top-level `llm`.
 Absent or null means no LLM key requirements; `open_llm()` requires a non-null
-section. Pipeline `run` checks configured key names but doesn't invoke the service.
+section. Pipeline `run` checks configured key names and invokes the service only
+for explicitly enabled native Polymarket title shortening, which defaults to off.
 The [general example](../configs/relay.example.yaml) has a commented two-node block;
 use actual endpoints/models in your `runtime/` relay file.
 
@@ -155,6 +156,52 @@ malformed tags or a returned excluded ID reject the whole observation, never a
 partial digest/checkpoint. Missing, null or empty tags retain the parent without
 proving complete classification. Disabled exclusions don't validate tags.
 Optional-detail fallback doesn't turn rejected observations into successful results.
+
+## Polymarket LLM Title Shortening
+
+`polymarket_top10.options.llm_summary` is optional and defaults to off. Omission or
+`enabled: false` retains original rendering without opening an LLM service for this
+feature. The [profile](../configs/polymarket-matrix.example.yaml) shows these defaults:
+
+| Field | Default and meaning |
+| --- | --- |
+| `enabled` | Strict boolean, default `false`. |
+| `node` | Default `null`; when provided, a valid node name. An enabled Source requires an explicit node in root `llm.nodes`, without fallback to `llm.default_node`. |
+| `timeout_seconds` | Default `8`; finite positive number, rejecting booleans and numeric strings. A separate shortening budget after acquisition finishes. |
+
+Unknown fields are rejected. Configure actual endpoints, models and credential
+references under [Independent LLM Nodes](#independent-llm-nodes) in your operational
+YAML before enabling. The profile doesn't configure a provider. `POLYMARKET_LLM_API_KEY`
+is only an optional environment-name example; the node must reference it through
+`api_key_env`, and `.env` isn't loaded automatically. Invalid configuration, missing
+names and credential preflight failures are startup errors, not runtime fallback.
+Cold inspection doesn't acquire an LLM-secret dependency.
+
+After validation, classification and unchanged-ID suppression, original rendering
+admits whole detail blocks under the existing budgets and freezes all visible title
+slots. One eligible nonempty digest makes at most one logical `complete()` call for
+all its visible titles. Disabled, suppressed and empty observations make none.
+The model can replace titles only: parent order, selected children, outcome labels,
+quotes, counts, links and volume stay local and unchanged. Shorter titles never
+admit detail blocks omitted from the original digest. There's no global LLM Processor.
+
+Only a complete `stop` reply containing one strict JSON result is accepted. Every
+title must retain its original slot, order and parent association; changed labels
+must satisfy text, length and sibling-distinction checks. No partial result or
+repair is used. Input/reply text limits are `32768`/`65536` UTF-8 bytes; final text
+must still fit `6000` bytes and the actual caller/engine serialized-event limit.
+An expected `LlmError`, owned timeout or any result/budget failure rejects the whole
+model result and retains the original digest. Invalid original rendering remains
+a Source failure. External cancellation and unexpected faults propagate.
+
+The feature owns no retry loop. The selected node's native SDK `max_retries` may
+produce several HTTP attempts within one logical call and the shortening budget.
+Logical timeout requests cancellation; physical drain can exceed that budget.
+Structural checks can't prove semantic fidelity: valid output can still change
+negation, conditions, names, thresholds or dates. The provider receives visible
+titles and necessary ordinal/classification/outcome-label context; Matrix E2EE
+doesn't cover that processing. See [runtime ownership and recovery](operating-runbook.md#polymarket-标题精简)
+and [fallback diagnostics](logging.md#polymarket-标题精简回退).
 
 ## WebSocket Controls
 

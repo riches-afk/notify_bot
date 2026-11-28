@@ -14,15 +14,17 @@
 - HTTPS JSON 轮询与 WSS JSON 流采集，支持配置字段映射并保持 TLS 校验。
 - 按配置的正整数 `interval_seconds` 观察 Polymarket 按 `volume24hr` 排序的 parent events，
   支持服务端按配置的 tag IDs 排除，默认 `debug: false` 时仅在榜单有序 IDs 变化时生成完整摘要。
+  可显式启用默认关闭的 LLM 标题精简，失败时保留整份原始摘要。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
 - 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任；onboarding 新状态默认 SAS、显式选择全 room 一次性 TOFU，另保留独立人工双指纹模式；
   不会降级为 Apprise 或明文，也不改变旧 Telegram、飞书的非 E2EE 行为。
 - 全局 SOCKS5 默认关闭，仅显式设置 `network.proxy.enabled: true` 才启用；
-  启用后，pipeline 中支持的网络传输统一使用代理与远端目标 DNS，失败不回退直连。
+  启用后，支持的采集与投递传输使用代理与远端目标 DNS，失败不回退直连。
   启用代理时，若仍启用 Apprise 则拒绝启动；配置与兼容边界见[代理指南](docs/network-proxy.md)。
 - 独立异步单轮 LLM 服务，使用同一 relay 文件中的可选 `llm` 配置，支持默认或指定 node；
-  仅直连 HTTPS，不接入 pipeline，也不使用 `network.proxy`。字段见[配置指南](docs/configuration-validation.md#independent-llm-nodes)，
+  独立调用和可选 native Polymarket 接入均仅直连 HTTPS，不使用 `network.proxy`，没有全局 LLM processor。
+  字段见[配置指南](docs/configuration-validation.md#independent-llm-nodes)，
   API、重试与调用方关闭责任见[运行手册](docs/operating-runbook.md#独立-llm-服务)。
 - 使用 SQLite 持久化已接收事件、发送状态和尝试历史，支持重启后继续处理待办工作。
 - 按目标独立重试，支持死信队列（DLQ）检查与受控重投。
@@ -70,11 +72,11 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 默认值和示例值不等于允许值范围；可配置选择与必须保留的有效性、能力和安全边界见
 [配置校验指南](docs/configuration-validation.md)。
 
-新增的 [Polymarket → Matrix profile](configs/polymarket-matrix.example.yaml) 独立于上述示例。
+[Polymarket → Matrix profile](configs/polymarket-matrix.example.yaml) 独立于上述示例。
 其中既有 `top10` 的 `options: &polymarket_options` 示例配置为
 `exclude_tag_ids: ['1', '21', '100639']`，只接受严格 ASCII 正十进制字符串 ID，多个 ID 按 OR 排除；
 另一个既有 `polymarket_top10` source 可用 `options: *polymarket_options` 复用，无需新增来源。
-`debug: false` 时，省略 `exclude_tag_ids` 或用 `[]` 保留完整 legacy 行为。
+`debug: false` 且 `llm_summary` 关闭时，省略 `exclude_tag_ids` 或用 `[]` 保留完整 legacy 行为。
 每轮只保留一次服务端过滤响应中的零至十个 parent events 及原顺序，
 不做本地删项、refill、分页或未过滤 fallback；命中排除 ID 或启用时 tags 格式无效会使整页失败。
 缺失、null 或空 tags 可保留事件，不证明分类完整。筛选语义与失败边界见
@@ -83,6 +85,13 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 已持久化 pending 内容保持原样，source options 不进入 snapshot。
 新 binary 可用 `[]` 或省略字段回滚排除策略；回退旧 binary 前须移除字段及旧版不支持的 `debug`，并执行旧版只读 config check，
 保留数据库、source IDs、checkpoints、snapshots 与当前 Matrix crypto state。
+
+`polymarket_top10.options.llm_summary` 默认关闭，示例未配置 LLM provider。
+启用时须配置根 `llm.nodes` 并显式指定 node，只精简原摘要已展示的标题，保留榜单、报价和详情选择。
+预期调用失败、超时或结果无效时整份回退原文；投递重试与重启复用已存正文。
+标题会由所选 provider 处理，Matrix E2EE 不覆盖这一步，结构校验也不证明语义正确。
+默认八秒预算须等待 physical drain，可能更久。启用字段见[配置指南](docs/configuration-validation.md#polymarket-llm-title-shortening)，
+服务所有权与恢复见[运行手册](docs/operating-runbook.md#polymarket-标题精简)。
 
 现有 MXID 的交互式 onboarding、六个 Matrix 环境名称的只读检查及原有手工运维流程见
 [Matrix E2EE 运行手册](docs/matrix-e2ee-runbook.md)。`.env` 文件不会自动加载。

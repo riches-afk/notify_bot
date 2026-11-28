@@ -1,9 +1,13 @@
+from __future__ import annotations
+
 import asyncio
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from relay_engine.application.client_runtime import open_client_runtime
 from relay_engine.application.delivery import _jitter
@@ -12,6 +16,7 @@ from relay_engine.application.observed_deliveries import ObservedDeliveryReposit
 from relay_engine.application.observed_inbox import ObservedPollingRepository
 from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.polling_tasks import collect
+from relay_engine.application.polymarket_llm_runtime import open_polymarket_llm
 from relay_engine.application.routing_compiler import RoutingCompiler
 from relay_engine.application.streaming_source_runtime import open_streaming_source_runtime
 from relay_engine.application.ws_supervisor import WebSocketSupervisor
@@ -31,6 +36,9 @@ from relay_engine.infrastructure.registry import Registry
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
 from relay_engine.infrastructure.sqlite_polling import open_polling_storage
 
+if TYPE_CHECKING:
+    from relay_engine.contracts.llm import LlmService
+
 
 @asynccontextmanager
 async def open_streaming(
@@ -42,21 +50,36 @@ async def open_streaming(
     outcomes: OutcomeObserver | None = None,
     diagnostics: DiagnosticObserver | None = None,
     required_matrix_room: RequiredMatrixRoom | None = None,
+    llm_service: LlmService | None = None, llm_config_path: Path | None = None,
+    llm_environment: Mapping[str, str] | None = None,
 ) -> AsyncIterator[PollingSession]:
     """Compose streaming; diagnostics is the optional built-in binding seam for worker observers."""
     config = parsed.config
     _validate_references(config)
     if _snapshot(config).config_hash != parsed.snapshot.config_hash:
         raise ConfigurationError("snapshot", "snapshot does not match current configuration")
+    effective_settings = replace(
+        settings,
+        max_event_bytes=min(settings.max_event_bytes, config.engine.max_event_bytes),
+        max_batch_events=min(settings.max_batch_events, config.engine.max_batch_events),
+    )
     resources = AsyncExitStack()
     session_owner: PollingSession | None = None
     completed = False
     try:
-        sources = await resources.enter_async_context(open_streaming_source_runtime(
+        service = await resources.enter_async_context(open_polymarket_llm(
+            parsed, registry=registry, llm_service=llm_service,
+            llm_config_path=llm_config_path, llm_environment=llm_environment,
+        ))
+        source_opener = (open_streaming_source_runtime if service is None else partial(
+            open_streaming_source_runtime, llm_service=service,
+        ))
+        sources = await resources.enter_async_context(source_opener(
             parsed, secrets=secrets, reporter=stream_reporter, registry=registry,
             polling_reporter=reporter,
             max_decoded_response_bytes=max_decoded_response_bytes,
             max_message_bytes=max_message_bytes,
+            max_event_bytes=effective_settings.max_event_bytes,
         ))
         client_context = (open_client_runtime(config, secrets=secrets, registry=registry)
                           if required_matrix_room is None else open_client_runtime(
@@ -84,11 +107,6 @@ async def open_streaming(
                 source.binding.source_id, source.interval_seconds, partial(poll, index),
             ))
         retry = config.retry
-        effective_settings = replace(
-            settings,
-            max_event_bytes=min(settings.max_event_bytes, config.engine.max_event_bytes),
-            max_batch_events=min(settings.max_batch_events, config.engine.max_batch_events),
-        )
         storage = await resources.enter_async_context(open_polling_storage(
             effective_settings, routing_retry_policy=RoutingRetryPolicy(
                 retry.routing_max_attempts, retry.base_delay_seconds, retry.max_delay_seconds,

@@ -74,6 +74,28 @@ Apprise 的 Boolean 失败不能证明 HTTP 状态、Retry-After 或远端消息
 这条报告不等于整轮采集失败；即使榜单未变、没有生成新事件，也可能出现，且不单独触发重复投递。
 它受级别阈值过滤，不携带原始解析数据，也不证明摘要已投递。
 
+### Polymarket 标题精简回退
+
+可选 `llm_summary` 的预期调用失败、独立超时或结果校验失败，报告
+`code=summary_shortening_fallback` 并保留整份原始摘要。每份失败摘要至多一条有界 ERROR，
+只报告首个确定问题。默认 Runtime 使用既有 JSON sink、级别过滤和有界 observation buffer；
+`CRITICAL` 会过滤此记录，显式 opener 的 reporter 输出由调用方负责。
+
+详情只含配置的安全 `source_id`、固定 `fallback: true`、枚举 `stage` / `failure_code`、
+静态字段类别、有界 parent/child 显示位置、数量和实测耗时，未观察值保持 `null`。
+JSON 语法位置可含行列，不含片段。独立服务的 `LlmError` 仅提供安全 `code` 和可选
+`status_code`；不能据此推断 SDK attempts、退避时间或远端执行次数。
+DEBUG 也不记录标题、prompt、模型输出、上游或 provider response IDs、model metadata、
+完整 URL、凭证、原始异常、校验输入或 traceback。
+
+这条报告与 `parent_parse_fallback` 独立，不增加 source-fetch failure 计数或更新 last-success。
+原文成功提交后仍走既有 `poll_ok`；日志本身不证明入库、投递或模型语义正确。
+启动配置与凭证预检错误不属于此回退，外部取消、storage、observer 和编程异常仍传播。
+超时后须等待 physical drain，实测耗时可能超过默认八秒；正常模式下回退已提交后，
+相同有序 IDs 不再调用模型，因此没有新报告不证明 provider 已恢复。
+配置与恢复边界见[配置指南](configuration-validation.md#polymarket-llm-title-shortening)
+和[运行手册](operating-runbook.md#polymarket-标题精简)。
+
 ## 输出故障与日志维护
 
 缓冲满或诊断记录校验、编码不通过时可能丢日志，不会因此删除 inbox 中的持久化工作。

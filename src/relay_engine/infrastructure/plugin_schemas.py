@@ -19,6 +19,7 @@ from relay_engine.domain.processor_options import KeywordOptions as KeywordOptio
 from relay_engine.domain.processor_options import PrefixOptions as PrefixOptions
 from relay_engine.domain.processor_options import ReplaceOptions as ReplaceOptions
 from relay_engine.infrastructure.config_schema import StrictModel
+from relay_engine.infrastructure.polymarket_llm_config import PolymarketLlmSummaryOptions
 from relay_engine.infrastructure.source_credentials import is_secret_header as is_secret_header
 from relay_engine.infrastructure.source_credentials import (
     validate_source_headers,
@@ -32,6 +33,7 @@ PATH_PATTERN: Final = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"
 class PolymarketTop10Options(StrictModel):
     debug: bool = Field(default=False, strict=True)
     exclude_tag_ids: list[PolymarketTagId] = Field(default_factory=list, strict=True)
+    llm_summary: PolymarketLlmSummaryOptions = Field(default_factory=PolymarketLlmSummaryOptions)
 
     @field_validator("exclude_tag_ids", mode="after")
     @classmethod

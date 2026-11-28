@@ -30,9 +30,13 @@ pure routing and Processors produce delivery intents; Clients perform target I/O
 The application layer owns composition, scheduling and resource lifetimes.
 
 An independent async LLM service reads optional `llm` settings from the same relay
-file. Callers use `application.llm.open_llm` explicitly; pipeline `run` doesn't
-invoke it. It uses direct HTTPS outside `network.proxy`, without SQLite state or
-changes to historical routing snapshots.
+file. Callers can use `application.llm.open_llm` directly. Native Polymarket
+composition can also shorten visible digest titles before durable intake when
+explicitly enabled; this defaults to off and adds no global LLM Processor.
+Both uses make direct HTTPS calls outside `network.proxy`. The service has no
+SQLite state; the selected digest text enters the existing durable flow without
+changing historical routing snapshots. Configuration and fallback semantics are in
+[Polymarket title shortening](configuration-validation.md#polymarket-llm-title-shortening).
 
 SQLite is the source of truth for accepted work, routing state, deliveries and
 attempt history. In-memory notifications accelerate durable scans. Logs, runtime
