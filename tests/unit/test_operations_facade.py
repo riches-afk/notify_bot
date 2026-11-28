@@ -6,6 +6,7 @@ from unittest.mock import patch
 from relay_engine.application.operations import (
     initialize_database,
     make_backup,
+    read_database_status,
     read_queue,
     read_status,
 )
@@ -73,6 +74,19 @@ routes:
 
 
 class OperationsFacadeTests(OperationsFixture):
+    async def test_reads_recorded_database_when_configuration_has_been_deleted(self) -> None:
+        """Given a recorded DB; When YAML disappears; Then cold reads retain the DB binding."""
+        self.config_path.unlink()
+
+        with (patch('relay_engine.application.operations.read_operation_settings',
+                    side_effect=AssertionError('configuration read')),
+              patch('relay_engine.infrastructure.secrets.SecretResolver.get',
+                    side_effect=AssertionError('secret read'))):
+            report = await read_database_status(self.path)
+
+        self.assertEqual(report.database.pending_events, 1)
+        self.assertFalse(report.healthy)
+
     async def test_reads_durable_gauges_when_plugins_and_secrets_are_unavailable(self) -> None:
         """Given base-only config and all states; When reading status; Then count durable work."""
         with patch("relay_engine.application.operations.time_ns", return_value=123_000_000):

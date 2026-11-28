@@ -1,0 +1,40 @@
+import sys
+from collections.abc import Sequence
+
+from relay_engine.application.ctrl_command_reports import command_failure
+from relay_engine.application.ctrl_commands import CommandParsers, ControllerCommands
+from relay_engine.application.ctrl_forwarding import SessionSelection
+from relay_engine.application.ctrl_help import route_help
+from relay_engine.application.ctrl_syntax import CommandUsageError, outer_arguments
+from relay_engine.contracts.ctrl_process import ProcessError
+from relay_engine.domain.ctrl_commands import find_command
+from relay_engine.infrastructure.ctrl_files import open_ctrl_files
+
+
+def invoke_controller(argv: Sequence[str] | None, parsers: CommandParsers) -> int:
+    outer = outer_arguments(argv)
+    words = tuple(outer.command)
+    if words[:1] == ('--',):
+        words = words[1:]
+    if words and route_help(words, parsers):
+        return 0
+    if not words and (not sys.stdin.isatty() or not sys.stdout.isatty()):
+        raise CommandUsageError()
+    command = find_command(words) if words else None
+    if words and command is None:
+        raise CommandUsageError()
+    try:
+        with open_ctrl_files(outer.workspace, create=True) as files:
+            commands = ControllerCommands(files, parsers, SessionSelection(
+                outer.config, outer.matrix_credentials,
+            ))
+            try:
+                if command is not None:
+                    return commands.execute(command, words)
+                from relay_engine.application.ctrl_console import run_console
+
+                return run_console(commands)
+            finally:
+                commands.reap()
+    except ProcessError as error:
+        return command_failure(error)

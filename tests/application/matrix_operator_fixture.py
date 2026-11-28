@@ -54,7 +54,7 @@ class MatrixOperatorFixture(IsolatedAsyncioTestCase):
             "schema_version": 1, "storage": {"sqlite_path": str(self.root / "inbox.db")},
             "clients": [
                 {"id": "matrix", "plugin": "matrix_e2ee", "options": {
-                    "crypto_store_path": str(self.path), "timeout_seconds": 2,
+                    "crypto_store_path": str(self.path),
                 }},
                 {"id": "unrelated", "plugin": "missing-plugin", "options": {"secret": "UNSET"}},
             ],

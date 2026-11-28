@@ -24,6 +24,7 @@
 - 使用 SQLite 持久化已接收事件、发送状态和尝试历史，支持重启后继续处理待办工作。
 - 按目标独立重试，支持死信队列（DLQ）检查与受控重投。
 - 提供前台运行、状态与队列查看、在线备份、积压控制和历史数据保留策略。
+- 提供 `notify_bot_ctrl` 交互控制台与一次性命令，管理固定 workspace 的后台启停、reload 和恢复观察。
 
 ## 使用要求
 
@@ -46,6 +47,7 @@
 ```bash
 PYTHONPATH=src python3 -m relay_engine --help
 PYTHONPATH=src python3 -m relay_engine run --help
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl --help
 ```
 
 ### 2. 只读检查示例配置
@@ -248,6 +250,7 @@ python3 -m pytest -n 2 --dist=loadfile
 
 - [文档总览与核心约束](docs/README.md)：当前架构、数据、安全和兼容性保证，以及专题导航。
 - [运行手册](docs/operating-runbook.md)：配置准备、监控、DLQ、备份恢复与启停。
+- [控制器操作指南](docs/notify-bot-ctrl.md)：`notify_bot_ctrl` 入口、配置与凭证选择、后台生命周期和安全恢复。
 - [配置校验指南](docs/configuration-validation.md)：用户选择、默认值与保留的有效性、能力和安全检查。
 - [日志指南](docs/logging.md)：输出位置、级别、DEBUG 隐私边界与排错步骤。
 - [全局 SOCKS5 代理](docs/network-proxy.md)：可选认证、统一传输、Apprise 限制与拒绝绕过的边界。

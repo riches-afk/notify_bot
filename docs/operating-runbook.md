@@ -50,6 +50,9 @@ Matrix 身份、设备信任与专用启动方式见 [Matrix 手册](matrix-e2ee
 
 ## 2. 运行、停机与崩溃恢复
 
+固定 workspace 的后台启停、凭证选择与恢复观察见
+[notify_bot_ctrl 操作指南](notify-bot-ctrl.md)。以下命令保留原有前台运行方式。
+
 Linux 所有权锁只协调 Runtime 与 `db migrate`，不能阻止显式 API openers、DLQ 写操作
 或任意 SQLite 写入者。先识别所有写入者，**绝不删除或替换 `owner.lock`**，
 即使运行观测已过期；锁的 inode 必须稳定保留到实际收尾完成。

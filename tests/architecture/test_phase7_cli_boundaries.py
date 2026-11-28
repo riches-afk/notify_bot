@@ -6,7 +6,9 @@ from unittest import TestCase
 
 from tests.architecture.import_rules import check_imports, import_is_allowed, scan_tree
 
-CLI_MODULES: Final = ("cli", "cli_arguments", "cli_operations", "cli_matrix")
+CLI_MODULES: Final = (
+    "cli", "cli_arguments", "cli_operations", "cli_matrix", "cli_ctrl", "cli_ctrl_child",
+)
 
 
 def project_imports(dependency: str, relative: str = ".") -> tuple[str, ...]:
@@ -130,6 +132,7 @@ class PhaseSevenCliBoundaries(TestCase):
         """Given unknown CLI-like/root names; When imported by CLI; Then grant no blanket access."""
         statements = (
             *project_imports("cli_unknown"), *project_imports("utility"),
+            *project_imports("cli_ctrl_unknown"), *project_imports("cli_ctrl_child_unknown"),
             "import relay_engine", "from relay_engine import *", "from . import *",
         )
         for module in CLI_MODULES:

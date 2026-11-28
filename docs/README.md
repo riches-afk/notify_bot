@@ -7,6 +7,8 @@ and delivers notifications to individual targets. Start with the relevant guide:
   defaults, credential references and validation boundaries.
 - [Operating runbook](operating-runbook.md): startup, inspection, backlog, DLQ,
   retention, shutdown, backup and restore.
+- [Controller guide](notify-bot-ctrl.md): interactive and one-shot operation in a fixed
+  workspace, managed lifecycle, credential selection and recovery.
 - [Matrix E2EE runbook](matrix-e2ee-runbook.md): identity, device trust, onboarding,
   encrypted delivery and crypto-state recovery boundaries.
 - [Network proxy](network-proxy.md): explicit SOCKS5 configuration, supported

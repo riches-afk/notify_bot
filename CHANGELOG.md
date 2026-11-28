@@ -6,7 +6,44 @@
 
 ## Unreleased
 
+### 2026-11-28
+
+#### Added
+
+- Added controlling-terminal hangup coverage for detached launch recovery and
+  graceful stop with preserved process, run and database identities.
+
+#### Changed
+
+- Integrated controller operations into the current documentation structure,
+  retaining concise usage and recovery guidance without retired task reports.
+
+#### Fixed
+
+- Fixed recovery for managed children that exit between commands, preserving
+  confirmed exit state across PID reuse or unavailable observations. Stored
+  formats and unknown orphan exit codes remain unchanged.
+- Separated Matrix functional fixture budgets from explicit deadline cases,
+  preserving production timeout, physical drain and retained-identity semantics.
+
 ### 2026-11-27
+
+#### Added
+
+- Added the `notify_bot_ctrl` interactive and one-shot entrypoint with fixed
+  workspace selections, local preflight, existing CLI forwarding and foreground
+  Matrix onboarding. The original `relayctl` entrypoint remains compatible.
+- Added managed start, stop, wait, recovery and same-database stop/replacement
+  reload using private version-1 records, verified Linux pidfds, exact readiness
+  and reservations retained through physical process exit. Observation deadlines
+  remain pending; recovery never signals, starts or replays work.
+- Added command help, completion, filtered private history and launch-pinned log
+  viewing with terminal-control escaping. Normal console exit leaves detached
+  work running; `exit --stop` waits for physical exit and reservation release.
+- Declared `prompt_toolkit==3.0.52` and added it with `wcwidth==0.8.1` to the
+  Python 3.14/Linux lock, preserving existing package versions and artifacts.
+- Added controller architecture, real CLI/PTY and durable reload coverage.
+  Inbox, snapshot, checkpoint and Matrix identity/trust formats remain unchanged.
 
 #### Changed
 

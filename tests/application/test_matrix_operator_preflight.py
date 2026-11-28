@@ -123,6 +123,9 @@ class MatrixOperatorPreflightTests(MatrixOperatorFixture):
 
     async def test_bounds_network_when_bootstrap_whoami_stalls(self) -> None:
         """Given stalled HTTP; When overall deadline expires; Then fail once with no local state."""
+        config = json.loads(self.config.read_text())
+        config["clients"][0]["options"]["timeout_seconds"] = 2
+        self.config.write_text(json.dumps(config))
         fault = MatrixFault(hold=True)
         self.server.faults["whoami"] = fault
         result = await self.invoke("provision", "--target-id", "room")
@@ -142,7 +145,9 @@ class MatrixOperatorPreflightTests(MatrixOperatorFixture):
 
     async def test_refuses_selected_options_when_schema_has_unknown_keys(self) -> None:
         """Given unknown Matrix wire option; When inspecting; Then fail without network/state."""
-        text = self.config.read_text().replace('"timeout_seconds": 2', '"allow_unverified": true')
+        text = self.config.read_text().replace(
+            '"crypto_store_path":', '"allow_unverified": true, "crypto_store_path":',
+        )
         self.config.write_text(text)
         result = await self.invoke("inspect")
         self.assertEqual(result.code, 1)
