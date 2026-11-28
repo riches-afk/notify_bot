@@ -13,6 +13,8 @@ and delivers notifications to individual targets. Start with the relevant guide:
   encrypted delivery and crypto-state recovery boundaries.
 - [Network proxy](network-proxy.md): explicit SOCKS5 configuration, supported
   transports, remote DNS and rejection of unsupported bindings.
+- [Independent LLM service](operating-runbook.md#独立-llm-服务): single-turn API,
+  reply semantics and caller-owned call lifetimes.
 - [Logging](logging.md): output configuration, diagnostic fields, privacy and
   interpretation limits.
 
@@ -26,6 +28,11 @@ The current runtime uses one process, `asyncio` orchestration and a SQLite durab
 inbox. Sources acquire events; intake stores admitted batches and checkpoints;
 pure routing and Processors produce delivery intents; Clients perform target I/O.
 The application layer owns composition, scheduling and resource lifetimes.
+
+An independent async LLM service reads optional `llm` settings from the same relay
+file. Callers use `application.llm.open_llm` explicitly; pipeline `run` doesn't
+invoke it. It uses direct HTTPS outside `network.proxy`, without SQLite state or
+changes to historical routing snapshots.
 
 SQLite is the source of truth for accepted work, routing state, deliveries and
 attempt history. In-memory notifications accelerate durable scans. Logs, runtime
@@ -105,7 +112,7 @@ access controls; Matrix E2EE doesn't encrypt the local inbox as a whole.
 
 Keep TLS verification and credential-origin boundaries intact. Don't forward
 credentials across an untrusted origin or TLS downgrade. When explicitly enabled,
-the supported proxy policy uses remote target DNS, rejects unsupported bindings
+the supported pipeline proxy policy uses remote target DNS, rejects unsupported bindings
 and never falls back to direct access. It doesn't sandbox arbitrary plugin traffic.
 
 Matrix delivery requires E2EE and authorized recipient devices, with no silent

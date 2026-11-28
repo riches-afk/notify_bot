@@ -189,3 +189,55 @@ family DLQ、近期或缺失的完成时间、未结束尝试历史都会保护�
 删除后相关 IDs 失去去重保护；content-window 去重跨时间桶本就较弱，旧重投 DLQ ID 仍是 no-op。
 **没有手工 retention 命令，也不自动 `VACUUM`**。清理不保证行数、耗时或磁盘硬上限，
 也不自动归还所有文件空间；持续监控 DB/WAL、日志与可用空间，提前安排容量和私有备份。
+
+## 独立 LLM 服务
+
+`open_llm(config_path, *, environment=None)` 是异步 context manager，使用同一 relay 文件中的
+`llm`；真实端点、model 与凭证要求见[配置指南](configuration-validation.md#independent-llm-nodes)。
+进入时只创建本地客户端，不探测 provider、不打开 pipeline 或 SQLite；pipeline `run` 不调用它。
+异步接口为 `complete(prompt, *, system=None, node=None) -> LlmReply`，每次只有一条 user 消息和可选 system，
+不保存历史、不提供流式输出或工具执行。prompt 和提供的 system 必须是非空白有效 Unicode，接受后原样发送。
+`node=None` 使用 `default_node`；显式名称选择对应节点，未知名称报错，失败不自动切换节点。
+
+```python
+import asyncio
+from pathlib import Path
+
+from relay_engine.application.llm import open_llm
+from relay_engine.domain.llm import LlmError
+
+
+async def main() -> None:
+    async with open_llm(Path("runtime/relay.yaml")) as service:
+        try:
+            reply = await service.complete("Explain why TLS verification matters.")
+        except LlmError as error:
+            print(f"{error.code}: {error.message} (status={error.status_code})")
+            return
+        print(reply)
+
+
+asyncio.run(main())
+```
+
+`LlmReply` 提供 `text`、`node`、`finish_reason` 与 `complete`：`stop` 对应 `complete=True`，允许空文本；
+`length` 保留部分文本并设为 `False`，null content 转为空部分文本，不自动续写。
+可选 `model`、`response_id`、`usage` 只保留可用 provider 数据；`LlmUsage` 的 `prompt_tokens`、
+`completion_tokens`、`total_tokens` 各自可为 `None`，不推算缺失总数。repr 隐藏正文、元数据与计数；
+业务正文须显式读取 `reply.text`，不要写入诊断日志。
+
+预期失败为 `LlmError`，只含安全 `code`、可选最终 HTTP `status_code` 与固定 `message`；
+`str(error)` 不含 provider 原文或 SDK 响应。调用方取消和未识别的程序错误继续传播。
+配置或凭证预检失败使用 `ConfigurationError`；成功进入 context 不证明凭证有效或 provider 可用。
+
+离开 context 前须停止提交新调用，并等待全部在途调用完成，或逐个 `cancel()` 后
+`await asyncio.gather(*tasks, return_exceptions=True)`。服务不登记或自动排空业务调用；
+它负责关闭自有客户端，反复取消仍须等待实际关闭完成，不保证并发 close 安全。
+
+每个节点独立限制并发。`timeout_seconds` 包含排队、网络与 SDK 重试退避，`request_timeout_seconds`
+只约束 SDK 网络阶段。超时和取消是协作式的，清理可能超过预算，也不证明 provider 已停止执行。
+`max_retries` 只由 SDK 执行，重试可能重复生成和计费，没有远端恰好执行一次保证。
+响应由原生库缓冲，没有项目设置的响应字节上限；`max_output_tokens` 不是内存上限。
+
+服务仅直连经证书校验的 HTTPS，不跟随重定向，不使用 `network.proxy` 或环境代理；
+同文件启用 pipeline 代理不阻止打开服务。代理兼容性边界见[代理指南](network-proxy.md#当前支持范围)。

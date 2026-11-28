@@ -37,7 +37,7 @@ checks environment names. Credential preparation is in the [Matrix runbook](matr
 ## Validity And Safety Relationships
 
 - Use known schemas, plugins and option fields, unique IDs, valid references and
-  compatible route content types. Required intervals, timeouts, counts and windows
+  compatible route content types. Required pipeline intervals, timeouts, counts and windows
   are positive integers; configured rates are finite and positive.
 - Retry `max_delay_seconds >= base_delay_seconds`; backlog hard limits must be at
   least soft limits. `workers.delivery_lease_seconds` defaults to `120` and must be
@@ -62,6 +62,50 @@ URLs, query parameters and subscriptions. Matrix requires E2EE, exact identity,
 authorized devices and any required frozen TOFU room baseline; see the
 [Matrix runbook](matrix-e2ee-runbook.md). Opt-in SOCKS5 uses remote target DNS,
 has no direct fallback and rejects Apprise/unsupported bindings; see the [proxy guide](network-proxy.md).
+
+## Independent LLM Nodes
+
+The same `RelayConfig` with `schema_version: 1` accepts optional top-level `llm`.
+Absent or null means no LLM key requirements; `open_llm()` requires a non-null
+section. Pipeline `run` checks configured key names but doesn't invoke the service.
+The [general example](../configs/relay.example.yaml) has a commented two-node block;
+use actual endpoints/models in your `runtime/` relay file.
+
+The first two fields below belong to `llm`; the rest belong to each `llm.nodes` entry.
+
+| Field | Required/default | Meaning |
+| --- | --- | --- |
+| `nodes` | Required, nonempty mapping | ASCII names matching `^[A-Za-z0-9_-]+$`. |
+| `default_node` | Required | Exact configured node name; no first-entry fallback. |
+| `base_url` | Required | HTTPS API root with host and valid port; no embedded credentials, query, fragment, backslashes, whitespace or control characters. The SDK appends the operation path to this root. |
+| `api_key_env` | Required | Bare environment name matching `^[A-Za-z_][A-Za-z0-9_]*$`; no literal key or interpolation. |
+| `model` | Required | Nonblank valid Unicode, preserved exactly. Neither model nor base URL may contain `${`. |
+| `timeout_seconds` | `60` | Finite positive number; outer logical timeout including queueing. |
+| `request_timeout_seconds` | `20` | Finite positive number; native SDK network-phase timeout. |
+| `max_concurrency` | `4` | Strict positive integer; independent permits per node. |
+| `max_retries` | `2` | Strict nonnegative integer; SDK retries after the initial request. `0` disables retries. |
+| `max_output_tokens` | Unset | Optional strict positive integer. |
+| `token_limit_parameter` | `max_completion_tokens` | Choose `max_completion_tokens` or `max_tokens`; send only the selected name when `max_output_tokens` is set. |
+| `temperature` | Unset | Optional finite number, with no local model-specific range; explicit zero is preserved. |
+
+LLM numeric fields reject booleans and numeric strings; integer fields don't coerce
+floats. Unknown fields are rejected. Absent/null `max_output_tokens` and
+`temperature` are omitted from requests. LLM retries are independent of pipeline `retry`.
+
+`config check` checks only that each configured LLM key name exists, without reading
+values or constructing clients. Empty or unusable values pass this names-only stage;
+it doesn't inspect `OPENAI_CUSTOM_HEADERS` or prove provider compatibility.
+
+`open_llm` validates the entire root schema and resolves only LLM credentials before
+constructing clients. Keys must be nonblank header-safe ASCII (`0x20..0x7E`) and
+aren't trimmed. `environment=None` uses the process environment; an explicit `{}`
+stays empty. `.env` isn't loaded; key rotation requires closing and reopening.
+
+A nonempty **process** `OPENAI_CUSTOM_HEADERS` is rejected before client construction,
+even with an explicit environment mapping; missing or empty is allowed. Other optional
+SDK account settings retain native behavior. See [LLM usage](operating-runbook.md#独立-llm-服务)
+for the public API, partial replies, timeout/retry costs and caller drain responsibility,
+and the [proxy guide](network-proxy.md#当前支持范围) for the direct-only boundary.
 
 ## Polymarket Observation And Dedup
 

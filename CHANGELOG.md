@@ -12,11 +12,26 @@
 
 - Added controlling-terminal hangup coverage for detached launch recovery and
   graceful stop with preserved process, run and database identities.
+- Added `application.llm.open_llm` as an independent async context manager over the
+  shared relay file and LLM credential preflight, without initializing pipeline,
+  registry or SQLite resources. Callers complete or cancel and drain their calls
+  before context exit.
+- Added architecture coverage for OpenAI SDK import forms and injected repository
+  violations, plus fresh-process schema/full/cold/LLM loader imports that validate
+  configured LLM nodes without the SDK or secret preflight, across import orders.
 
 #### Changed
 
 - Integrated controller operations into the current documentation structure,
   retaining concise usage and recovery guidance without retired task reports.
+- Extended the existing infrastructure-only SDK import policy to `openai`, including
+  its public types; application composition continues to depend on the infrastructure
+  owner. Configuration serialization and historical snapshot formats are unchanged.
+- Consolidated the independent LLM API, native SDK and lifecycle guidance into existing
+  topic guides, covering configuration and credential boundaries, direct-only transport,
+  partial replies and retry costs.
+  Added a fully commented two-node block to the shared relay example and optional
+  blank key names to `.env.example`, without enabling LLM or changing pipeline defaults.
 
 #### Fixed
 
@@ -25,10 +40,28 @@
   formats and unknown orphan exit codes remain unchanged.
 - Separated Matrix functional fixture budgets from explicit deadline cases,
   preserving production timeout, physical drain and retained-identity semantics.
+- LLM cleanup now preserves the first native close failure, including falsy errors,
+  while closing every owned resource. Repeated cancellation drains physical close;
+  an existing body failure or cancellation retains priority. No storage migration.
 
 ### 2026-11-27
 
 #### Added
+
+- Added SDK-independent single-turn LLM reply/usage values, safe typed errors and
+  an asynchronous completion protocol.
+- Added optional named LLM nodes to the shared relay configuration, with strict
+  schema validation, names-only full configuration checks and an independent
+  credential preflight that captures only configured keys. Cold reads remain
+  secret/SDK-free; absent/null serialization and historical routing snapshot
+  bytes/hashes remain compatible without a storage migration.
+- Added an infrastructure-owned native OpenAI SDK text service with reusable
+  per-node clients, single-turn requests, SDK retries, queue-inclusive deadlines
+  and independent concurrency limits. Parsed replies preserve partial output and
+  usable optional usage without inventing totals. Direct TLS verifies certificates,
+  ignores ambient proxies and refuses redirects; expected errors and owned SDK/HTTP
+  logs exclude provider payloads. Native cleanup retains ownership through close;
+  callers must drain business calls before context exit. No storage migration.
 
 - Added the `notify_bot_ctrl` interactive and one-shot entrypoint with fixed
   workspace selections, local preflight, existing CLI forwarding and foreground

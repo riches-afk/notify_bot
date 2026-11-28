@@ -17,6 +17,7 @@ from relay_engine.infrastructure.config_schema import (
     SourceConfig,
 )
 from relay_engine.infrastructure.delivery_config import validate_delivery_limits
+from relay_engine.infrastructure.llm_config import require_llm_secret_references
 from relay_engine.infrastructure.matrix_config import require_matrix_secret_references
 from relay_engine.infrastructure.network_proxy import (
     require_proxy_secret_references,
@@ -54,15 +55,22 @@ def parse_configuration(
     registry: Registry,
     environment: Mapping[str, str] | None = None,
 ) -> ParsedConfiguration:
+    failure: ConfigurationError | None = None
     try:
         raw: YamlDocument = load_yaml(text)
     except yaml.YAMLError:
-        raise ConfigurationError("yaml", "invalid or unsafe YAML") from None
+        failure = ConfigurationError("yaml", "invalid or unsafe YAML")
+    except ConfigurationError as error:
+        failure = ConfigurationError(error.path, error.reason)
+    if failure is not None:
+        raise failure
     _validate_env_references(raw)
     try:
         config = RelayConfig.model_validate(raw)
     except ValidationError as error:
-        raise _validation_error("config", error) from None
+        failure = _validation_error("config", error)
+    if failure is not None:
+        raise failure
     validate_proxy_bindings(config)
     resolver = SecretResolver(environment)
     require_proxy_secret_references(config.network.proxy, resolver)
@@ -216,6 +224,7 @@ def _validate_secret_references(config: RelayConfig, resolver: SecretResolver) -
         name = target.destination["url_env"]
         path = f"targets.{index}.destination.url_env"
         resolver.require(resolver.reference(f"${{ENV:{name}}}", path), path)
+    require_llm_secret_references(config.llm, resolver)
 
 
 def _validate_lease(config: RelayConfig) -> None:
@@ -248,7 +257,8 @@ def _validate_env_references(value: JsonValue, path: tuple[str, ...] = ()) -> No
                 and is_secret_header(path[4])
             )
             if not secret_header:
-                raise ConfigurationError(".".join(path), "ENV references are not allowed here")
+                safe_path = "llm" if path[:1] == ("llm",) else ".".join(path)
+                raise ConfigurationError(safe_path, "ENV references are not allowed here")
         case str() | int() | float() | bool() | None:
             return
         case unreachable:
@@ -265,6 +275,8 @@ def _snapshot(config: RelayConfig) -> RoutingSnapshot:
 
 def _validation_error(prefix: str, error: ValidationError) -> ConfigurationError:
     item = error.errors(include_input=False)[0]
+    if prefix == "config" and item["loc"][:1] == ("llm",):
+        return ConfigurationError("config.llm", "invalid value")
     path = ".".join(str(part) for part in item["loc"])
     return ConfigurationError(f"{prefix}.{path}".rstrip("."), "invalid value")
 

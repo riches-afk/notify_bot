@@ -114,3 +114,28 @@ routes:
           template: "交易事件: {symbol} | {price}"
           missing_field: reject
     target_ids: [telegram_alerts]
+
+# Optional independent LLM service; pipeline run never invokes it.
+# Use the same runtime/ relay file. Replace these .example endpoints and
+# non-operational demonstration model names with your provider's settings.
+# Direct verified HTTPS only; network.proxy and environment proxies don't apply.
+# llm:
+#   default_node: primary
+#   nodes:
+#     primary:
+#       base_url: https://llm-primary.example/v1
+#       api_key_env: LLM_PRIMARY_API_KEY
+#       model: demonstration-primary-model
+#       timeout_seconds: 60
+#       request_timeout_seconds: 20
+#       max_concurrency: 4
+#       max_retries: 2
+#       max_output_tokens: 1024  # Optional; omit to leave unset.
+#       token_limit_parameter: max_completion_tokens  # Or max_tokens; send one name.
+#       temperature: 0  # Optional; explicit zero is preserved.
+#     secondary:
+#       base_url: https://llm-secondary.example/api/v1
+#       api_key_env: LLM_SECONDARY_API_KEY
+#       model: demonstration-secondary-model
+#       max_output_tokens: 512
+#       token_limit_parameter: max_tokens  # Alternative for APIs using this name.
