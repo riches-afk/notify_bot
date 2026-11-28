@@ -51,12 +51,21 @@ sources:
     timeout_seconds: 15
     dedup:
       mode: external_id
-    # With debug false, omit exclude_tag_ids or use [] to preserve legacy behavior.
+    # With debug false and llm_summary disabled, omit exclude_tag_ids or use [] for legacy behavior.
     # Reuse with options: *polymarket_options on another existing polymarket_top10 source.
     options: &polymarket_options
       exclude_tag_ids: ['1', '21', '100639']
       # Set true to emit every successful valid poll, even when the list is unchanged.
       debug: false
+      # Optional title shortening, disabled by default; no LLM node is configured here.
+      # To enable, supply a real provider/model and credentials via root llm.nodes,
+      # select that node explicitly below, then set enabled to true.
+      # The budget includes native SDK retries; physical drain may take longer.
+      # See docs/configuration-validation.md#polymarket-llm-title-shortening for behavior/privacy.
+      llm_summary:
+        enabled: false
+        node: null
+        timeout_seconds: 8
 
 clients:
   - id: matrix

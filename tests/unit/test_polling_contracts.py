@@ -26,6 +26,7 @@ from relay_engine.domain.polling import (
     SourceError,
     SourceErrorCode,
 )
+from relay_engine.domain.polymarket_shortening_errors import SummaryShorteningDetail
 
 
 class CheckpointSource:
@@ -199,9 +200,10 @@ class PollingContractTests(TestCase):
             "source_id": str | None,
             "code": Literal["poll_ok", "poll_failed", "fetch_timeout", "backlog_soft",
                             "backlog_hard", "backlog_resumed", "scheduler_failed",
-                            "parent_parse_fallback"],
+                            "parent_parse_fallback", "summary_shortening_fallback"],
             "reason": SourceErrorCode | None, "backlog": int | None,
             "parent_ordinal": int | None,
+            "detail": SummaryShorteningDetail | None,
         })
 
     def test_retains_lifecycle_shapes_when_scheduler_contract_is_inspected(self) -> None:

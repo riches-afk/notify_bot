@@ -5,6 +5,13 @@ from typing import Final, Literal, NotRequired, TypedDict, assert_never
 from relay_engine.contracts.polling import PollingReport
 from relay_engine.contracts.streaming import StreamReport
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.llm import LlmErrorCode
+from relay_engine.domain.polymarket_shortening_errors import (
+    SummaryShorteningFailureCode,
+    SummaryShorteningField,
+    SummaryShorteningStage,
+    SummaryShorteningStopReason,
+)
 from relay_engine.domain.runtime_status import RepositoryOutcome, RuntimePhase
 
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -32,6 +39,28 @@ _LEVEL_NAMES: Final = {
 }
 
 
+class _ShorteningFields(TypedDict):
+    stage: SummaryShorteningStage
+    failure_code: SummaryShorteningFailureCode
+    field: SummaryShorteningField | None
+    parent_slot: int | None
+    child_slot: int | None
+    duration_ms: int | None
+    parent_count: int | None
+    child_count: int | None
+    input_bytes: int | None
+    reply_bytes: int | None
+    json_line: int | None
+    json_column: int | None
+    code: LlmErrorCode | None
+    status_code: int | None
+    attempts: int | None
+    retryable: bool | None
+    stop_reason: SummaryShorteningStopReason | None
+    last_error_code: LlmErrorCode | None
+    retry_after_seconds: float | None
+
+
 class _Fields(TypedDict):
     timestamp_utc: str
     level: str
@@ -43,7 +72,7 @@ class _Fields(TypedDict):
     delivery_id: str | None
     attempt_no: int | None
     error_code: str | None
-    duration_ms: None
+    duration_ms: int | None
     code: NotRequired[str]
     operation: NotRequired[str]
     affected: NotRequired[int]
@@ -51,6 +80,8 @@ class _Fields(TypedDict):
     duplicates: NotRequired[int | None]
     backlog: NotRequired[int]
     parent_ordinal: NotRequired[int]
+    fallback: NotRequired[Literal[True]]
+    detail: NotRequired[_ShorteningFields]
     delay_seconds: NotRequired[float]
     phase: NotRequired[RuntimePhase]
     counts: NotRequired[dict[str, int]]
@@ -88,6 +119,26 @@ def report_line(report: Report, timestamp: str) -> tuple[int, str]:
             if report.backlog is not None:
                 fields["backlog"] = report.backlog
             match report.code:
+                case "summary_shortening_fallback":
+                    level = logging.ERROR
+                    detail = report.detail
+                    assert detail is not None
+                    fields["error_code"] = detail.failure_code
+                    fields["duration_ms"] = detail.duration_ms
+                    fields["fallback"] = True
+                    fields["detail"] = {
+                        "stage": detail.stage, "failure_code": detail.failure_code,
+                        "field": detail.field, "parent_slot": detail.parent_slot,
+                        "child_slot": detail.child_slot, "duration_ms": detail.duration_ms,
+                        "parent_count": detail.parent_count, "child_count": detail.child_count,
+                        "input_bytes": detail.input_bytes, "reply_bytes": detail.reply_bytes,
+                        "json_line": detail.json_line, "json_column": detail.json_column,
+                        "code": detail.code, "status_code": detail.status_code,
+                        "attempts": detail.attempts, "retryable": detail.retryable,
+                        "stop_reason": detail.stop_reason,
+                        "last_error_code": detail.last_error_code,
+                        "retry_after_seconds": detail.retry_after_seconds,
+                    }
                 case "parent_parse_fallback":
                     level = logging.ERROR
                     fields["error_code"] = "optional_details_invalid"

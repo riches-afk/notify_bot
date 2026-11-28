@@ -42,6 +42,7 @@ class PollingSession:
             backlog_soft_limit=config.workers.backlog_soft_limit,
             backlog_hard_limit=config.workers.backlog_hard_limit,
             on_committed=self._router.notify, reporter=reporter, diagnostics=diagnostics,
+            acquire=owned.acquire,
         ) for owned in sources)
         self._supervisors = supervisors
         self._tasks = PollingTasks(self._fail)

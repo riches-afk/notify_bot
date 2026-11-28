@@ -1,16 +1,20 @@
+from __future__ import annotations
+
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
-from typing import Protocol, assert_never, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, assert_never, runtime_checkable
 
+from relay_engine.application.acquired_work import Acquire
 from relay_engine.application.delivery_cleanup import drain
 from relay_engine.application.network_runtime import preflight_network
 from relay_engine.application.polymarket_factory import (
     PolymarketTop10Factory,
     report_parse_fallback,
 )
+from relay_engine.application.polymarket_llm_runtime import bind_polymarket_acquire
 from relay_engine.application.source_factory import HttpJsonPollFactory
 from relay_engine.application.source_registry import source_registry
 from relay_engine.contracts.plugins import PluginAdapter, SourcePluginCapabilities
@@ -19,6 +23,7 @@ from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.source import PollingSource
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.domain.inbox import ContentWindowDedup, DedupPolicy, ExternalIdDedup
+from relay_engine.domain.models import MAX_EVENT_BYTES
 from relay_engine.domain.polling import PollBinding
 from relay_engine.domain.polymarket import PolymarketSettings, validate_polymarket_policy
 from relay_engine.infrastructure.config import ParsedConfiguration
@@ -26,6 +31,10 @@ from relay_engine.infrastructure.config_schema import SourceConfig
 from relay_engine.infrastructure.plugin_schemas import HttpOptions, PolymarketTop10Options
 from relay_engine.infrastructure.registry import Registry
 from relay_engine.infrastructure.source_credentials import is_secret_header
+from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
+
+if TYPE_CHECKING:
+    from relay_engine.contracts.llm import LlmService
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +42,7 @@ class OwnedPollingSource:
     source: PollingSource
     binding: PollBinding
     interval_seconds: int
+    acquire: Acquire | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +50,7 @@ class _PreparedSource:
     create: Callable[[], PluginAdapter]
     binding: PollBinding
     interval_seconds: int
+    polymarket_options: PolymarketTop10Options | None
 
 
 @runtime_checkable
@@ -51,12 +62,16 @@ class _Closeable(Protocol):
 async def open_source_runtime(
     parsed: ParsedConfiguration, *, secrets: SecretProvider, registry: Registry | None = None,
     max_decoded_response_bytes: int = 33_554_432,
+    max_event_bytes: int = MAX_EVENT_BYTES,
     reporter: PollingReporter | None = None,
+    llm_service: LlmService | None = None,
 ) -> AsyncIterator[tuple[OwnedPollingSource, ...]]:
     proxy = preflight_network(parsed.config, secrets=secrets, registry=registry)
-    if (type(max_decoded_response_bytes) is not int
-            or not 0 < max_decoded_response_bytes <= 33_554_432):
-        raise ValueConstraintError("decoded response limit must be a positive supported integer")
+    for value, maximum in ((max_decoded_response_bytes, 33_554_432),
+                           (max_event_bytes, MAX_EVENT_BYTES)):
+        if type(value) is not int or not 0 < value <= maximum:
+            raise ValueConstraintError("source byte limit must be a positive supported integer")
+    event_limit = min(max_event_bytes, parsed.config.engine.max_event_bytes)
     supplied_registry = registry is not None
     selected_registry = source_registry() if registry is None else registry
     if len({source.id for source in parsed.config.sources}) != len(parsed.config.sources):
@@ -71,10 +86,11 @@ async def open_source_runtime(
             validate_polymarket_policy(source.interval_seconds)
         binding = PollBinding(source.id, parsed.snapshot.config_hash, _dedup(source),
                               source.timeout_seconds)
+        polymarket_options: PolymarketTop10Options | None = None
         if not supplied_registry and source.plugin == "http_json_poll":
             factory = HttpJsonPollFactory(
                 secrets, timeout_seconds=source.timeout_seconds,
-                max_event_bytes=parsed.config.engine.max_event_bytes,
+                max_event_bytes=event_limit,
                 max_batch_events=parsed.config.engine.max_batch_events,
                 max_decoded_response_bytes=max_decoded_response_bytes,
                 proxy=proxy,
@@ -89,7 +105,7 @@ async def open_source_runtime(
         elif not supplied_registry and source.plugin == "polymarket_top10":
             polymarket_factory = PolymarketTop10Factory(PolymarketSettings(
                 timeout_seconds=source.timeout_seconds,
-                max_event_bytes=parsed.config.engine.max_event_bytes,
+                max_event_bytes=event_limit,
                 max_decoded_response_bytes=max_decoded_response_bytes,
                 proxy=proxy,
             ), on_parse_fallback=(None if reporter is None else partial(
@@ -102,7 +118,9 @@ async def open_source_runtime(
             create = partial(polymarket_factory.create, polymarket_options)
         else:
             create = _custom_source(source, selected_registry, secrets)
-        prepared.append(_PreparedSource(create, binding, source.interval_seconds))
+        prepared.append(_PreparedSource(
+            create, binding, source.interval_seconds, polymarket_options,
+        ))
     resources = AsyncExitStack()
     try:
         owned = []
@@ -112,8 +130,16 @@ async def open_source_runtime(
                 resources.push_async_callback(adapter.aclose)
             if not isinstance(adapter, PollingSource):
                 raise ConfigurationError("sources", "plugin does not implement polling")
+            acquire = None
+            match adapter, configured.polymarket_options:
+                case PolymarketTop10Source(), PolymarketTop10Options() as native_options:
+                    acquire = bind_polymarket_acquire(
+                        adapter, native_options, service=llm_service,
+                        source_id=configured.binding.source_id, reporter=reporter,
+                    )
             owned.append(OwnedPollingSource(
                 adapter, configured.binding, configured.interval_seconds,
+                acquire=acquire,
             ))
         yield tuple(owned)
     finally:

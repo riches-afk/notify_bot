@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from copy import deepcopy
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from relay_engine.application.acquired_work import Acquire, AcquiredWork
+from relay_engine.contracts.polling import PollingReporter
+from relay_engine.domain.errors import ConfigurationError
+from relay_engine.domain.models import JsonValue, SourceBatch
+from relay_engine.infrastructure.config import ParsedConfiguration
+from relay_engine.infrastructure.plugin_schemas import PolymarketTop10Options
+from relay_engine.infrastructure.polymarket_llm_config import validate_polymarket_llm_node
+from relay_engine.infrastructure.registry import Registry
+
+if TYPE_CHECKING:
+    from relay_engine.contracts.llm import LlmService
+    from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
+
+
+@asynccontextmanager
+async def open_polymarket_llm(
+    parsed: ParsedConfiguration, *, registry: Registry | None = None,
+    llm_service: LlmService | None = None, llm_config_path: Path | None = None,
+    llm_environment: Mapping[str, str] | None = None,
+) -> AsyncIterator[LlmService | None]:
+    """Own one service for eligible native sources; supplied registries own their composition."""
+    eligible = False
+    if registry is None:
+        for index, source in enumerate(parsed.config.sources):
+            if source.enabled and source.plugin == "polymarket_top10":
+                try:
+                    options = PolymarketTop10Options.model_validate(deepcopy(source.options))
+                except ValueError:
+                    raise ConfigurationError("sources.options", "invalid source options") from None
+                if options.llm_summary.enabled:
+                    validate_polymarket_llm_node(parsed.config, options.llm_summary, index)
+                    eligible = True
+    if not eligible:
+        yield None
+    elif llm_service is not None:
+        yield llm_service
+    else:
+        if llm_config_path is None:
+            raise ConfigurationError("llm_config_path", "enabled native summary requires a path")
+        from relay_engine.application.llm import open_llm
+
+        async with open_llm(llm_config_path, environment=llm_environment) as service:
+            yield service
+
+
+def bind_polymarket_acquire(
+    source: PolymarketTop10Source, options: PolymarketTop10Options, *,
+    service: LlmService | None, source_id: str, reporter: PollingReporter | None,
+) -> Acquire | None:
+    """Capture each observation inside acquisition and defer shortening until after its deadline."""
+    summary = options.llm_summary
+    if not summary.enabled:
+        return None
+    if service is None:
+        raise ConfigurationError("llm_service", "enabled native summary requires a service")
+    node = summary.node
+    if node is None:
+        raise ConfigurationError("sources.options.llm_summary.node", "explicit node is required")
+
+    async def acquire(checkpoint: JsonValue) -> AcquiredWork:
+        observation = await source.fetch_observation(checkpoint)
+
+        async def complete() -> SourceBatch:
+            from relay_engine.application.polymarket_summary import shorten_observation
+
+            return await shorten_observation(
+                observation, service, node=node, timeout_seconds=summary.timeout_seconds,
+                source_id=source_id, reporter=reporter,
+            )
+
+        return AcquiredWork(observation.original_batch, complete)
+
+    return acquire

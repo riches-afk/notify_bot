@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
+
+from relay_engine.application.polymarket_llm_runtime import bind_polymarket_acquire
+from relay_engine.domain.models import JsonValue, SourceBatch
+from relay_engine.domain.polymarket import PolymarketSettings
+from relay_engine.domain.polymarket_rendering import PreparedObservation
+from relay_engine.infrastructure.plugin_schemas import PolymarketTop10Options
+from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
+from tests.application.polymarket_llm_runtime_fixture import UnusedLlmService
+
+if TYPE_CHECKING:
+    from relay_engine.contracts.llm import LlmService
+    from relay_engine.contracts.polling import PollingReporter
+
+
+class PolymarketLlmBinderTests(IsolatedAsyncioTestCase):
+    async def test_acquires_without_inference_when_observation_is_prepared(self) -> None:
+        """Given prepared content; When acquiring it; Then preserve the original for completion."""
+        observation = PreparedObservation(SourceBatch(
+            events=(), has_checkpoint=True, checkpoint="frozen",
+        ), None)
+        checkpoints: list[JsonValue] = []
+
+        async def fetch(
+            source: PolymarketTop10Source, checkpoint: JsonValue,
+        ) -> PreparedObservation:
+            checkpoints.append(checkpoint)
+            return observation
+
+        source = PolymarketTop10Source(PolymarketSettings())
+        acquire = bind_polymarket_acquire(source, PolymarketTop10Options.model_validate({
+            "llm_summary": {"enabled": True, "node": "summary"},
+        }), service=UnusedLlmService(), source_id="top10", reporter=None)
+        assert acquire is not None
+        with (patch.object(PolymarketTop10Source, "fetch_observation", fetch),
+              patch.object(PolymarketTop10Source, "fetch",
+                           side_effect=AssertionError("ordinary fetch used"))):
+            work = await acquire("before-summary")
+
+        self.assertIs(work.original_batch, observation.original_batch)
+        self.assertEqual(checkpoints, ["before-summary"])
+        self.assertIsNotNone(work.complete)
+
+    async def test_retains_each_observation_when_completion_order_is_reversed(self) -> None:
+        """Given two polls; When completing in reverse; Then use each captured observation."""
+        from relay_engine.application import polymarket_summary
+
+        observations = (
+            PreparedObservation(SourceBatch(
+                events=(), has_checkpoint=True, checkpoint="first",
+            ), None),
+            PreparedObservation(SourceBatch(
+                events=(), has_checkpoint=True, checkpoint="second",
+            ), None),
+        )
+        pending = iter(observations)
+        received: list[PreparedObservation] = []
+        service = UnusedLlmService()
+
+        async def fetch(
+            source: PolymarketTop10Source, checkpoint: JsonValue,
+        ) -> PreparedObservation:
+            return next(pending)
+
+        async def complete(
+            observation: PreparedObservation, llm: LlmService, *, node: str,
+            timeout_seconds: float, source_id: str, reporter: PollingReporter | None,
+        ) -> SourceBatch:
+            self.assertIs(llm, service)
+            self.assertEqual((node, timeout_seconds, source_id, reporter),
+                             ("summary", 0.25, "top10", None))
+            received.append(observation)
+            return observation.original_batch
+
+        source = PolymarketTop10Source(PolymarketSettings())
+        acquire = bind_polymarket_acquire(source, PolymarketTop10Options.model_validate({
+            "llm_summary": {"enabled": True, "node": "summary", "timeout_seconds": 0.25},
+        }), service=service, source_id="top10", reporter=None)
+        assert acquire is not None
+        with (patch.object(PolymarketTop10Source, "fetch_observation", fetch),
+              patch.object(polymarket_summary, "shorten_observation", complete)):
+            first = await acquire(None)
+            second = await acquire(None)
+            self.assertEqual(received, [])
+            assert second.complete is not None and first.complete is not None
+            self.assertIs(await second.complete(), observations[1].original_batch)
+            self.assertIs(await first.complete(), observations[0].original_batch)
+        self.assertEqual(received, [observations[1], observations[0]])

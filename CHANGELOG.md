@@ -10,6 +10,9 @@
 
 #### Added
 
+- Added verified-TLS native Polymarket/LLM integration coverage for polling and
+  streaming, including compact delivery, classified provider failure and invalid
+  reply fallback with preserved durable text, identity and checkpoint progress.
 - Added controlling-terminal hangup coverage for detached launch recovery and
   graceful stop with preserved process, run and database identities.
 - Added `application.llm.open_llm` as an independent async context manager over the
@@ -22,6 +25,11 @@
 
 #### Changed
 
+- Extracted Source option validation from the configuration loader, preserving
+  validation order and error paths while sharing the owner with streaming preflight.
+- Integrated Polymarket title-shortening guidance into the current configuration,
+  logging and operating guides, retaining master's concise documentation policy
+  and retired-page removals.
 - Integrated controller operations into the current documentation structure,
   retaining concise usage and recovery guidance without retired task reports.
 - Extended the existing infrastructure-only SDK import policy to `openai`, including
@@ -35,6 +43,13 @@
 
 #### Fixed
 
+- Aligned Polymarket shortening with the shared `LlmError` contract, retaining
+  code/status diagnostics without inventing SDK attempt or retry metadata.
+  Delivery fixtures use supported node options and isolated runtime temporary
+  directories, and cancellation coverage retains shutdown grace and physical drain.
+- Native source rendering uses the same smaller caller/engine event limit as
+  storage. Deferred shortening preserves unrelated timeout and fatal exception
+  identity and validates native node references before service acquisition.
 - Fixed recovery for managed children that exit between commands, preserving
   confirmed exit state across PID reuse or unavailable observations. Stored
   formats and unknown orphan exit codes remain unchanged.
@@ -48,6 +63,15 @@
 
 #### Added
 
+- Added default-off Polymarket LLM title shortening with explicit named-node
+  selection, an independent deadline, one logical call per eligible observation
+  and whole-original fallback. Native polling, streaming and Runtime composition
+  share borrowed or owned services without changing checkpoint or snapshot formats.
+- Added frozen visible rendering slots and bounded strict title-patch validation,
+  preserving original ordinals, quotes, admitted detail blocks and durable identities.
+  Deferred completion retains source single-flight through physical drain and commit.
+- Added safe `summary_shortening_fallback` ERROR reports and rendering, validation,
+  lifecycle and durable-delivery regression coverage without changing fetch counters.
 - Added SDK-independent single-turn LLM reply/usage values, safe typed errors and
   an asynchronous completion protocol.
 - Added optional named LLM nodes to the shared relay configuration, with strict

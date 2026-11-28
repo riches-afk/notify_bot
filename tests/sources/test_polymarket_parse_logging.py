@@ -122,17 +122,17 @@ class PolymarketParseLoggingTests(IsolatedAsyncioTestCase):
             client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handle)),
         )
         self.addAsyncCleanup(source.aclose)
-        fetching = asyncio.create_task(source.fetch(None))
+        fetching = asyncio.create_task(source.fetch_observation(None))
         try:
             await asyncio.wait_for(closing.wait(), 2)
             self.assertEqual(order, [])
         finally:
             release.set()
-            batch = await fetching
+            observation = await fetching
 
         self.assertEqual(order, ["closed", 2])
-        self.assertIn("Markets shown: 1/2", digest_text(batch))
-        self.assertIn("Yes: 25.50%", digest_text(batch))
+        self.assertIn("Markets shown: 1/2", digest_text(observation.original_batch))
+        self.assertIn("Yes: 25.50%", digest_text(observation.original_batch))
 
     async def test_propagates_callback_defect_when_http_and_parse_have_finished(self) -> None:
         """Given callback defects; When reporting; Then never misclassify as HTTP failure."""

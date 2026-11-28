@@ -1,5 +1,5 @@
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from hashlib import sha256
 from math import isfinite
@@ -17,11 +17,18 @@ from relay_engine.domain.models import (
 )
 from relay_engine.domain.network import Socks5Proxy
 from relay_engine.domain.polling import SourceError
+from relay_engine.domain.polymarket_rendering import (
+    ChildTitleSlot,
+    ParentTitleSlot,
+    PolymarketRenderPlan,
+    PreparedObservation,
+)
 from relay_engine.domain.polymarket_types import (
     GenericSummary,
     ParentDetails,
     ParseFailureSummary,
     PreparedPage,
+    PreparedParent,
 )
 
 
@@ -59,50 +66,73 @@ def observation_batch(
     page: PreparedPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
     *, debug: bool = False, tag_filter_enabled: bool = False,
 ) -> SourceBatch:
+    return prepare_observation(
+        page, baseline, max_event_bytes, debug=debug, tag_filter_enabled=tag_filter_enabled,
+    ).original_batch
+
+
+def prepare_observation(
+    page: PreparedPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
+    *, debug: bool = False, tag_filter_enabled: bool = False,
+) -> PreparedObservation:
+    """Suppress unchanged IDs, admit original detail blocks once, then freeze visible slots."""
     ordered_ids = json.dumps([event.id for event in page.parents], ensure_ascii=False,
                              separators=(",", ":"))
     signature = sha256(ordered_ids.encode("utf-8")).hexdigest()
     if not debug and baseline is not None and baseline.last_signature == signature:
-        return SourceBatch(events=())
+        return PreparedObservation(SourceBatch(events=()), None)
     revision = 1 if baseline is None else baseline.revision + 1
     identity = f"polymarket-top10:v1:{revision}:{signature}"
     header = ("Polymarket Top 10 by 24h volume (excluding configured tags)"
               if tag_filter_enabled else "Polymarket Top 10 by 24h volume")
-    blocks = [f"{rank}. {item.title}" for rank, item in enumerate(page.parents, 1)]
+    parents = tuple(_title_slot(rank, item) for rank, item in enumerate(page.parents, 1))
+    plan = PolymarketRenderPlan(header, parents, max_event_bytes)
+    text = plan.render_text()
     if not page.parents:
-        blocks.append("No matching active events available."
-                      if tag_filter_enabled else "No active events available.")
-    text = "\n".join([header, *blocks])
-    if len(text.encode("utf-8")) > 6000:
+        text += ("\nNo matching active events available."
+                 if tag_filter_enabled else "\nNo active events available.")
+    if len(text.encode("utf-8")) > plan.max_text_bytes:
         raise SourceError("limit") from None
     event = SourceEvent(external_id=identity, content=TextContent(text=text))
     if len(event.model_dump_json().encode("utf-8")) > max_event_bytes:
         raise SourceError("limit")
     for position, item in enumerate(page.parents):
-        details = _optional_lines(item.details)
-        if not details:
+        parent = _with_details(plan.parents[position], item.details)
+        if not parent.children:
             continue
-        candidate = blocks.copy()
-        candidate[position] += "\n" + "\n".join(details)
-        text = "\n".join([header, *candidate])
-        if len(text.encode("utf-8")) > 6000:
+        candidate = replace(plan, parents=(
+            *plan.parents[:position], parent, *plan.parents[position + 1:],
+        ))
+        text = candidate.render_text()
+        if len(text.encode("utf-8")) > plan.max_text_bytes:
             continue
         expanded = SourceEvent(external_id=identity, content=TextContent(text=text))
         if len(expanded.model_dump_json().encode("utf-8")) <= max_event_bytes:
-            blocks, event = candidate, expanded
-    return SourceBatch(events=(event,), has_checkpoint=True, checkpoint={
+            plan, event = candidate, expanded
+    batch = SourceBatch(events=(event,), has_checkpoint=True, checkpoint={
         "version": 1, "last_signature": signature, "revision": revision,
     })
+    return PreparedObservation(batch, plan if page.parents else None)
 
 
 def format_probability(price: Decimal) -> str:
     return f"{price * 100:.2f}%"
 
 
-def _optional_lines(details: ParentDetails) -> tuple[str, ...]:
+def _title_slot(ordinal: int, parent: PreparedParent) -> ParentTitleSlot:
+    match parent.details:
+        case GenericSummary(kind=kind):
+            return ParentTitleSlot(ordinal, parent.title, kind)
+        case ParseFailureSummary():
+            return ParentTitleSlot(ordinal, parent.title, None)
+        case unreachable:
+            assert_never(unreachable)
+
+
+def _with_details(parent: ParentTitleSlot, details: ParentDetails) -> ParentTitleSlot:
     match details:
         case GenericSummary(markets=()):
-            return ()
+            return parent
         case GenericSummary(markets=markets, volume_24hr=volume, slug=slug, total_markets=total):
             lines = []
             if volume is not None:
@@ -111,11 +141,12 @@ def _optional_lines(details: ParentDetails) -> tuple[str, ...]:
                 lines.append(f"https://polymarket.com/event/{slug}")
             if len(markets) < total:
                 lines.append(f"Markets shown: {len(markets)}/{total}")
-            for market in markets:
-                lines.append(f"{market.heading} (market-implied probabilities):")
-                lines.append(f"  {market.quote.label}: {format_probability(market.quote.price)}")
-            return tuple(lines)
+            children = tuple(ChildTitleSlot(
+                market.ordinal, market.heading, market.quote.label,
+                f"  {market.quote.label}: {format_probability(market.quote.price)}",
+            ) for market in markets)
+            return replace(parent, children=children, detail_lines=tuple(lines))
         case ParseFailureSummary():
-            return ()
+            return parent
         case unreachable:
             assert_never(unreachable)

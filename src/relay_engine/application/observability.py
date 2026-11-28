@@ -24,6 +24,7 @@ _REPORT_CODES: Final = (
     "poll_ok", "poll_failed", "fetch_timeout", "backlog_soft", "backlog_hard",
     "backlog_resumed", "scheduler_failed", "stream_ok", "stream_failed", "stream_ended",
     "frame_rejected", "reconnect_scheduled", "gap_risk", "parent_parse_fallback",
+    "summary_shortening_fallback",
 )
 _REASONS: Final = (
     "request", "response", "decode", "mapping", "checkpoint", "limit",
@@ -102,7 +103,7 @@ class InMemoryTelemetry:
             case ("poll_failed" | "fetch_timeout" | "backlog_soft" | "backlog_hard"
                   | "backlog_resumed" | "scheduler_failed" | "stream_failed" | "stream_ended"
                   | "frame_rejected" | "reconnect_scheduled" | "gap_risk"
-                  | "parent_parse_fallback"):
+                  | "parent_parse_fallback" | "summary_shortening_fallback"):
                 return
             case unreachable:
                 assert_never(unreachable)

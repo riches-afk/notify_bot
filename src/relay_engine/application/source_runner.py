@@ -2,6 +2,7 @@ import asyncio
 import time
 from collections.abc import Callable, Coroutine
 
+from relay_engine.application.acquired_work import Acquire, AcquiredWork
 from relay_engine.application.acquisition_diagnostics import AcquisitionDiagnostics
 from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.polling import PollingReport, PollingReporter, PollingRepository
@@ -33,10 +34,12 @@ class SourceRunner:
         self, source: PollingSource, repository: PollingRepository[DedupPolicy],
         binding: PollBinding, *, backlog_soft_limit: int, backlog_hard_limit: int,
         on_committed: Callable[[], None], reporter: PollingReporter,
+        acquire: Acquire | None = None,
         diagnostics: DiagnosticObserver | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._source = source
+        self._acquire = acquire
         self._repository = repository
         self._binding = binding
         self._backlog_soft_limit = backlog_soft_limit
@@ -82,9 +85,12 @@ class SourceRunner:
         try:
             with self._diagnostics.acquiring("fetch", deadline=deadline) as observation:
                 async with deadline:
-                    batch = await _cancellable(self._source.fetch(checkpoint))
+                    if self._acquire is None:
+                        work = AcquiredWork(await _cancellable(self._source.fetch(checkpoint)))
+                    else:
+                        work = await _cancellable(self._acquire(checkpoint))
                 if observation is not None:
-                    observation.result = batch
+                    observation.result = work.original_batch
         except TimeoutError:
             if not deadline.expired():
                 raise
@@ -93,6 +99,9 @@ class SourceRunner:
         except SourceError as error:
             self._reporter.emit(PollingReport(source_id, "poll_failed", reason=error.code))
             return
+        batch = work.original_batch
+        if work.complete is not None:
+            batch = await _cancellable(work.complete())
         commit = BatchCommit(
             source_id, batch, self._binding.config_hash, self._binding.dedup_policy,
         )

@@ -1,15 +1,20 @@
+from __future__ import annotations
+
 import asyncio
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from relay_engine.application.client_runtime import open_client_runtime
 from relay_engine.application.delivery import _jitter
 from relay_engine.application.delivery_dispatcher import now_ms
 from relay_engine.application.polling_session import PollingSession as PollingSession
 from relay_engine.application.polling_tasks import collect
+from relay_engine.application.polymarket_llm_runtime import open_polymarket_llm
 from relay_engine.application.routing_compiler import RoutingCompiler
 from relay_engine.application.source_runtime import open_source_runtime
 from relay_engine.contracts.diagnostics import DiagnosticObserver
@@ -25,6 +30,9 @@ from relay_engine.infrastructure.registry import Registry
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
 from relay_engine.infrastructure.sqlite_polling import open_polling_storage
 
+if TYPE_CHECKING:
+    from relay_engine.contracts.llm import LlmService
+
 
 @asynccontextmanager
 async def open_polling(
@@ -34,6 +42,8 @@ async def open_polling(
     max_decoded_response_bytes: int = 33_554_432,
     clock: Callable[[], int] = now_ms, jitter: Callable[[], float] = _jitter,
     diagnostics: DiagnosticObserver | None = None,
+    llm_service: LlmService | None = None, llm_config_path: Path | None = None,
+    llm_environment: Mapping[str, str] | None = None,
 ) -> AsyncIterator[PollingSession]:
     """Preflight before SQLite; start no tasks or HTTP until the session's explicit run.
 
@@ -44,13 +54,26 @@ async def open_polling(
     _validate_references(config)
     if _snapshot(config).config_hash != parsed.snapshot.config_hash:
         raise ConfigurationError("snapshot", "snapshot does not match current configuration")
+    effective_settings = replace(
+        settings,
+        max_event_bytes=min(settings.max_event_bytes, config.engine.max_event_bytes),
+        max_batch_events=min(settings.max_batch_events, config.engine.max_batch_events),
+    )
     resources = AsyncExitStack()
     session_owner: PollingSession | None = None
     completed = False
     try:
-        sources = await resources.enter_async_context(open_source_runtime(
+        service = await resources.enter_async_context(open_polymarket_llm(
+            parsed, registry=registry, llm_service=llm_service,
+            llm_config_path=llm_config_path, llm_environment=llm_environment,
+        ))
+        source_opener = (open_source_runtime if service is None else partial(
+            open_source_runtime, llm_service=service,
+        ))
+        sources = await resources.enter_async_context(source_opener(
             parsed, secrets=secrets, registry=registry, reporter=reporter,
             max_decoded_response_bytes=max_decoded_response_bytes,
+            max_event_bytes=effective_settings.max_event_bytes,
         ))
         runtime = await resources.enter_async_context(open_client_runtime(
             config, secrets=secrets, registry=registry,
@@ -75,11 +98,6 @@ async def open_polling(
                 source.binding.source_id, source.interval_seconds, partial(poll, index),
             ))
         retry = config.retry
-        effective_settings = replace(
-            settings,
-            max_event_bytes=min(settings.max_event_bytes, config.engine.max_event_bytes),
-            max_batch_events=min(settings.max_batch_events, config.engine.max_batch_events),
-        )
         storage = await resources.enter_async_context(open_polling_storage(
             effective_settings, routing_retry_policy=RoutingRetryPolicy(
                 retry.routing_max_attempts, retry.base_delay_seconds, retry.max_delay_seconds,
@@ -97,9 +115,9 @@ async def open_polling(
         yield session
         completed = True
     finally:
-        failure = (
-            session_owner._lifecycle.error if session_owner is not None else None
-        ) or (None if completed else sys.exception())
+        failure = session_owner._lifecycle.error if session_owner is not None else None
+        if failure is None and not completed:
+            failure = sys.exception()
         closing = asyncio.create_task(resources.aclose())
         cancellation = await collect(closing)
         if failure is not None:

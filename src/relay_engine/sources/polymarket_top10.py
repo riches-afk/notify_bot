@@ -14,8 +14,9 @@ from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import (
     PolymarketCheckpoint,
     PolymarketSettings,
-    observation_batch,
+    prepare_observation,
 )
+from relay_engine.domain.polymarket_rendering import PreparedObservation
 from relay_engine.domain.polymarket_summary import prepare_page
 from relay_engine.sources.http_cleanup import drain, drain_primary
 from relay_engine.sources.http_logging import owned_http_scope
@@ -56,6 +57,9 @@ class PolymarketTop10Source:
         self._closed = False
 
     async def fetch(self, checkpoint: JsonValue) -> SourceBatch:
+        return (await self.fetch_observation(checkpoint)).original_batch
+
+    async def fetch_observation(self, checkpoint: JsonValue) -> PreparedObservation:
         if self._closed:
             raise SourceError("request")
         try:
@@ -110,7 +114,7 @@ class PolymarketTop10Source:
                     raise ValueConstraintError(
                         "Polymarket parse fallback callback failed",
                     ) from None
-        return observation_batch(
+        return prepare_observation(
             prepared, baseline, self._settings.max_event_bytes, debug=self._settings.debug,
             tag_filter_enabled=bool(self._exclude_tag_ids),
         )

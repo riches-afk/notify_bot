@@ -133,10 +133,10 @@ class Runtime:
                 )
                 factory = self._factory
                 if not self._supplied_factory:
-                    factory = (bind_streaming_session(self._services.diagnostics)
-                               if required_room is None else bind_streaming_session(
-                                   self._services.diagnostics, required_matrix_room=required_room,
-                               ))
+                    factory = bind_streaming_session(
+                        self._services.diagnostics, required_matrix_room=required_room,
+                        llm_config_path=self._config_path, llm_environment=environment,
+                    )
                 await self._services.run(factory, secrets)
             completed = True
         finally:

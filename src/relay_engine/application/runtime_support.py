@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from relay_engine.contracts.diagnostics import DiagnosticObserver
@@ -34,6 +35,8 @@ def streaming_session(
     secrets: SecretProvider, reporter: PollingReporter, stream_reporter: StreamReporter,
     outcomes: OutcomeObserver, diagnostics: DiagnosticObserver | None = None,
     required_matrix_room: RequiredMatrixRoom | None = None,
+    llm_config_path: Path | None = None,
+    llm_environment: Mapping[str, str] | None = None,
 ) -> AbstractAsyncContextManager[PollingSession]:
     from relay_engine.application.streaming import open_streaming
 
@@ -42,21 +45,26 @@ def streaming_session(
             settings, parsed=parsed, secrets=secrets, reporter=reporter,
             stream_reporter=stream_reporter, outcomes=outcomes, diagnostics=diagnostics,
             required_matrix_room=required_matrix_room,
+            llm_config_path=llm_config_path, llm_environment=llm_environment,
         )
     return open_streaming(
         settings, parsed=parsed, secrets=secrets, reporter=reporter,
         stream_reporter=stream_reporter, outcomes=outcomes, diagnostics=diagnostics,
+        llm_config_path=llm_config_path, llm_environment=llm_environment,
     )
 
 
 def bind_streaming_session(
     diagnostics: DiagnosticObserver, *, required_matrix_room: RequiredMatrixRoom | None = None,
+    llm_config_path: Path | None = None, llm_environment: Mapping[str, str] | None = None,
 ) -> SessionFactory:
     """Bind built-in observations without adding keywords to the injected factory contract."""
     if required_matrix_room is None:
-        return partial(streaming_session, diagnostics=diagnostics)
+        return partial(streaming_session, diagnostics=diagnostics,
+                       llm_config_path=llm_config_path, llm_environment=llm_environment)
     return partial(streaming_session, diagnostics=diagnostics,
-                   required_matrix_room=required_matrix_room)
+                   required_matrix_room=required_matrix_room,
+                   llm_config_path=llm_config_path, llm_environment=llm_environment)
 
 
 def utc_ms() -> int:
