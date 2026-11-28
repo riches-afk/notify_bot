@@ -83,8 +83,11 @@ configuration or replacing that snapshot; drain before close.
 ## Development And Verification
 
 - Use the current checkout; only create worktrees when explicitly requested, under root `.worktree/`.
-  Keep all runtime state/files under root `runtime/`: DBs/sidecars, actual configuration, credentials,
-  logs, locks, backups and QA outputs. Tracked examples stay in `configs/`.
+  Root `runtime/` is reserved exclusively for configuration parameters and data used or produced by
+  users' manual execution, including actual configuration, credentials, DBs/sidecars, logs, locks and backups.
+  Agents must not use `runtime/` for development, tests, validation, QA or temporary artifacts.
+  Create agent development/verification directories under `/tmp/`, with isolated task/run directories
+  for configuration, state, logs, caches and evidence. Tracked examples stay in `configs/`.
 - Read existing code/guidance before edits; verify APIs and affected callers. Keep changes minimal/scoped,
   preserve unrelated work, and synchronize affected callers/tests/docs.
 - Use English code/comments; modules stay under 250 nonblank, non-comment lines. No `Any`, `cast`,
@@ -97,7 +100,7 @@ configuration or replacing that snapshot; drain before close.
   lasting purpose, never a task/phase. Avoid duplicating code, test cases, validation inventories or implementation detail.
 - No task plans, progress, review/QA reports, verification evidence, test results/counts/timings, execution
   logs, hashes or task acceptance checklists in `docs/`, including current guides, appendices and archives.
-  Put temporary outputs/evidence in isolated `runtime/` task/run directories; don't commit them or copy them
+  Put agent temporary outputs/evidence in isolated `/tmp/` task/run directories; don't commit them or copy them
   into docs. Report actual checks/outcomes in the handoff.
 - Describe defaults, capabilities and implementation choices as current behavior. Don't make temporary
   decisions, task commands, test time budgets or SDK mechanisms permanent restrictions. Keep reusable
@@ -153,7 +156,7 @@ python3 -m mypy
 Pytest is serial by default. Optional `python3 -m pytest -n 2 --dist=loadfile` requires provisioned
 `pytest-xdist`: two worker processes, each test file on one worker, no cross-file order/global exclusivity.
 Don't start with `-n auto`; account for nested CLI/loopback resource load and measure before claiming speedups.
-Run one pytest invocation at a time. Use unique per-run `runtime/` paths for state/evidence and explicitly
+Run one pytest invocation at a time. Use unique per-run `/tmp/` paths for agent state/evidence and explicitly
 selected temporary/cache directories, with per-worker isolation for independent writers and no fixed shared artifacts.
 
 Use temporary SQLite, loopback TLS and fake Clients; see `tests/manual/README.md`. Exercise the actual surface;
