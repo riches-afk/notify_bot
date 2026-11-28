@@ -30,7 +30,7 @@ from relay_engine.domain.models import MAX_EVENT_BYTES
 from relay_engine.domain.polling import PollBinding
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.streaming import FrameRejectionReason, StreamBinding, StreamPolicy
-from relay_engine.infrastructure.config import ParsedConfiguration, _validate_source_options
+from relay_engine.infrastructure.config import ParsedConfiguration
 from relay_engine.infrastructure.config_schema import SourceConfig
 from relay_engine.infrastructure.plugin_schemas import (
     HttpOptions,
@@ -39,6 +39,7 @@ from relay_engine.infrastructure.plugin_schemas import (
 )
 from relay_engine.infrastructure.registry import Registry
 from relay_engine.infrastructure.source_credentials import is_secret_header
+from relay_engine.infrastructure.source_options_validation import _validate_source_options
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 
 if TYPE_CHECKING:

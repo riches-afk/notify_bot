@@ -22,6 +22,8 @@
 
 #### Changed
 
+- Extracted Source option validation from the configuration loader, preserving
+  validation order and error paths while sharing the owner with streaming preflight.
 - Integrated Polymarket title-shortening guidance into the current configuration,
   logging and operating guides, retaining master's concise documentation policy
   and retired-page removals.

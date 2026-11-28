@@ -11,11 +11,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.inbox import RoutingSnapshot
-from relay_engine.domain.polymarket import validate_polymarket_policy
-from relay_engine.infrastructure.config_schema import (
-    RelayConfig,
-    SourceConfig,
-)
+from relay_engine.infrastructure.config_schema import RelayConfig
 from relay_engine.infrastructure.delivery_config import validate_delivery_limits
 from relay_engine.infrastructure.llm_config import require_llm_secret_references
 from relay_engine.infrastructure.matrix_config import require_matrix_secret_references
@@ -25,11 +21,9 @@ from relay_engine.infrastructure.network_proxy import (
 )
 from relay_engine.infrastructure.plugin_schemas import (
     HttpOptions,
-    PolymarketTop10Options,
     WebSocketOptions,
     is_secret_header,
 )
-from relay_engine.infrastructure.polymarket_llm_config import validate_polymarket_llm_node
 from relay_engine.infrastructure.registry import (
     RegisteredPlugin,
     Registry,
@@ -37,6 +31,7 @@ from relay_engine.infrastructure.registry import (
 from relay_engine.infrastructure.route_capabilities import validate_route_capabilities
 from relay_engine.infrastructure.routing_snapshot import routing_snapshot_payload
 from relay_engine.infrastructure.secrets import SecretResolver
+from relay_engine.infrastructure.source_options_validation import validate_source_options
 from relay_engine.infrastructure.yaml_loader import YamlDocument, load_yaml
 
 LEASE_MARGIN_SECONDS: Final = 5
@@ -97,10 +92,7 @@ def _normalize_plugins(
         options = _validate_options(
             plugin.options_schema, source.options, f"sources.{index}.options"
         )
-        _validate_source_options(source, options, index)
-        match options:
-            case PolymarketTop10Options(llm_summary=summary) if source.enabled and summary.enabled:
-                validate_polymarket_llm_node(config, summary, index)
+        validate_source_options(config, options, index)
         _require_source_secret_references(options, resolver, index)
         sources.append(source.model_copy(update={"options": _normalized_options(options)}))
     clients = []
@@ -159,25 +151,6 @@ def _validate_options(
         return schema.model_validate(options)
     except ValidationError as error:
         raise _validation_error(path, error) from None
-
-
-def _validate_source_options(source: SourceConfig, options: BaseModel, index: int) -> None:
-    if source.plugin == "polymarket_top10":
-        validate_polymarket_policy(source.interval_seconds)
-    match options:
-        case HttpOptions(external_id_path=external_id_path):
-            _require_external_id(source, external_id_path, index)
-        case WebSocketOptions(external_id_path=external_id_path):
-            _require_external_id(source, external_id_path, index)
-        case _:
-            return
-
-
-def _require_external_id(source: SourceConfig, path: str | None, index: int) -> None:
-    if source.dedup.mode == "external_id" and path is None:
-        raise ConfigurationError(
-            f"sources.{index}.options.external_id_path", "required by external_id dedup"
-        )
 
 
 def _require_source_secret_references(
