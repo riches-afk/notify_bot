@@ -240,7 +240,7 @@ E2EE、积压控制、大小限制与投递重试幂等性保持原样，生成�
 
 ## 开发与测试
 
-从仓库根目录执行测试。项目及开发依赖由使用者预先准备，包括 `pytest`；
+本地开发使用 Python 3.14，从仓库根目录执行测试。项目及开发依赖由使用者预先准备，包括 `pytest`；
 并行执行还需 `pytest-xdist`。默认仍为串行，不自动启用并行：
 
 ```bash
@@ -257,6 +257,16 @@ python3 -m pytest -n 2 --dist=loadfile
 不同文件可并发执行，不保证跨文件顺序或全局资源独占。测试还会启动嵌套 CLI 进程与本地回环服务，
 需留出 CPU、内存和进程资源，因此不以 `-n auto` 作为起步标准；是否提速须实际测量。
 同一时间只运行一次 pytest 调用；路径隔离与其他验证要求见 [AGENTS.md](AGENTS.md#development-and-verification)。
+
+[GitHub Actions CI](.github/workflows/ci.yml) 在每个分支的 push 上触发，在 `ubuntu-24.04` 上
+分别用 CPython 3.12、3.13、3.14 独立运行串行 pytest，矩阵设置 `fail-fast: false`；
+独立 quality job 仅在 CPython 3.14 执行一次 Ruff 与 mypy。
+手动触发须等 workflow 文件已存在于默认分支后才可用。
+
+CI 按 `pyproject.toml` 在同一次 pip 依赖解析中安装项目、`dev` 依赖组和公共
+`riches-afk/matrix-nio` fork 的固定修复 commit，精确 pins 以 workflow 为准。
+现有 manifest 与 Python 3.14/Linux lock 保持不变。CI 在 runner 临时目录的源码副本中运行，
+状态与缓存不写入操作用 `runtime/`。
 
 ## 文档入口
 

@@ -1,0 +1,178 @@
+name: Python CI
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MATRIX_NIO_REPOSITORY: https://github.com/riches-afk/matrix-nio.git
+  MATRIX_NIO_COMMIT: f8de51fcc8432616d325a32e00fc0155d4d3c432
+  MATRIX_NIO_VERSION: '0.26.0'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: Tests (CPython ${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.13', '3.14']
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare disposable source and private directories
+        working-directory: ${{ github.workspace }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/repo"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/repo"
+          mkdir -p "$RUNNER_TEMP/tmp" "$RUNNER_TEMP/cache" \
+            "$RUNNER_TEMP/state" "$RUNNER_TEMP/config" "$RUNNER_TEMP/repo/runtime"
+          printf '%s\n' \
+            "TMPDIR=$RUNNER_TEMP/tmp" \
+            "XDG_CACHE_HOME=$RUNNER_TEMP/cache" \
+            "XDG_STATE_HOME=$RUNNER_TEMP/state" \
+            "XDG_CONFIG_HOME=$RUNNER_TEMP/config" \
+            "PIP_CACHE_DIR=$RUNNER_TEMP/cache/pip" \
+            "RUFF_CACHE_DIR=$RUNNER_TEMP/cache/ruff" \
+            "MYPY_CACHE_DIR=$RUNNER_TEMP/cache/mypy" >> "$GITHUB_ENV"
+
+      - name: Set up CPython
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '${{ matrix.python-version }}'
+          cache: ''
+
+      - name: Install project and development dependencies
+        working-directory: ${{ runner.temp }}/repo
+        run: |
+          python -m pip install --upgrade 'pip>=25.1'
+          python -m pip install --group dev . setuptools \
+            "matrix-nio[e2e] @ git+${MATRIX_NIO_REPOSITORY}@${MATRIX_NIO_COMMIT}"
+
+      - name: Verify fixed SDK provenance and versions
+        working-directory: ${{ runner.temp }}/repo
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sqlite3
+          import sys
+          from importlib.metadata import distribution
+
+          sdk = distribution("matrix-nio")
+          direct_url = sdk.read_text("direct_url.json")
+          if direct_url is None:
+              raise SystemExit("matrix-nio direct_url.json is missing")
+          origin = json.loads(direct_url)
+          if (
+              sdk.version != os.environ["MATRIX_NIO_VERSION"]
+              or origin["url"] != os.environ["MATRIX_NIO_REPOSITORY"]
+              or origin["vcs_info"]["vcs"] != "git"
+              or origin["vcs_info"]["commit_id"] != os.environ["MATRIX_NIO_COMMIT"]
+          ):
+              raise SystemExit("matrix-nio version or origin does not match the CI pin")
+          print(f"CPython {sys.version.split()[0]}; SQLite {sqlite3.sqlite_version}")
+          print(f"matrix-nio {sdk.version}; verified fixed Git origin and commit")
+          PY
+
+      - name: Check dependency consistency
+        working-directory: ${{ runner.temp }}/repo
+        run: python -m pip check
+
+      - name: Run full test suite
+        working-directory: ${{ runner.temp }}/repo
+        run: |
+          python -m pytest --basetemp "$RUNNER_TEMP/pytest" \
+            -o "cache_dir=$RUNNER_TEMP/cache/pytest"
+
+  quality:
+    name: Quality (CPython 3.14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare disposable source and private directories
+        working-directory: ${{ github.workspace }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/repo"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/repo"
+          mkdir -p "$RUNNER_TEMP/tmp" "$RUNNER_TEMP/cache" \
+            "$RUNNER_TEMP/state" "$RUNNER_TEMP/config" "$RUNNER_TEMP/repo/runtime"
+          printf '%s\n' \
+            "TMPDIR=$RUNNER_TEMP/tmp" \
+            "XDG_CACHE_HOME=$RUNNER_TEMP/cache" \
+            "XDG_STATE_HOME=$RUNNER_TEMP/state" \
+            "XDG_CONFIG_HOME=$RUNNER_TEMP/config" \
+            "PIP_CACHE_DIR=$RUNNER_TEMP/cache/pip" \
+            "RUFF_CACHE_DIR=$RUNNER_TEMP/cache/ruff" \
+            "MYPY_CACHE_DIR=$RUNNER_TEMP/cache/mypy" >> "$GITHUB_ENV"
+
+      - name: Set up CPython
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          cache: ''
+
+      - name: Install project and development dependencies
+        working-directory: ${{ runner.temp }}/repo
+        run: |
+          python -m pip install --upgrade 'pip>=25.1'
+          python -m pip install --group dev . \
+            "matrix-nio[e2e] @ git+${MATRIX_NIO_REPOSITORY}@${MATRIX_NIO_COMMIT}"
+
+      - name: Verify fixed SDK provenance and versions
+        working-directory: ${{ runner.temp }}/repo
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sqlite3
+          import sys
+          from importlib.metadata import distribution
+
+          sdk = distribution("matrix-nio")
+          direct_url = sdk.read_text("direct_url.json")
+          if direct_url is None:
+              raise SystemExit("matrix-nio direct_url.json is missing")
+          origin = json.loads(direct_url)
+          if (
+              sdk.version != os.environ["MATRIX_NIO_VERSION"]
+              or origin["url"] != os.environ["MATRIX_NIO_REPOSITORY"]
+              or origin["vcs_info"]["vcs"] != "git"
+              or origin["vcs_info"]["commit_id"] != os.environ["MATRIX_NIO_COMMIT"]
+          ):
+              raise SystemExit("matrix-nio version or origin does not match the CI pin")
+          print(f"CPython {sys.version.split()[0]}; SQLite {sqlite3.sqlite_version}")
+          print(f"matrix-nio {sdk.version}; verified fixed Git origin and commit")
+          PY
+
+      - name: Check dependency consistency
+        working-directory: ${{ runner.temp }}/repo
+        run: python -m pip check
+
+      - name: Run Ruff
+        working-directory: ${{ runner.temp }}/repo
+        run: python -m ruff check .
+
+      - name: Run mypy
+        working-directory: ${{ runner.temp }}/repo
+        run: python -m mypy
