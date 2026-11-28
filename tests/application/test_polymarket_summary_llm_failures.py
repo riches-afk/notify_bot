@@ -1,10 +1,12 @@
 import asyncio
+from itertools import product
+from typing import get_args
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
 from relay_engine.application.polymarket_summary import shorten_observation
+from relay_engine.domain.llm import LlmError, LlmErrorCode
 from relay_engine.domain.polymarket_rendering import PreparedObservation
-from relay_engine.domain.polymarket_shortening_errors import SummaryShorteningLlmCode
 from tests.application.polymarket_summary_llm_fixture import (
     Reports,
     Service,
@@ -19,23 +21,11 @@ from tests.application.source_runner_fixture import turn
 class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
     async def test_preserves_original_with_safe_details_when_service_raises_llm_error(self) -> None:
         # Given every promised classified execution outcome from the real public error type.
-        from relay_engine.domain.llm_errors import LlmError
-
-        codes: tuple[SummaryShorteningLlmCode, ...] = (
-            "invalid_request", "unknown_node", "service_closed", "authentication_failed",
-            "permission_denied", "quota_exhausted", "rate_limited", "request_rejected",
-            "provider_error", "redirect_rejected", "connection_failed", "connection_timeout",
-            "read_timeout", "attempt_timeout", "total_timeout", "tls_error", "proxy_error",
-            "invalid_response", "response_too_large", "refused", "unsupported_response",
-        )
-        for code in codes:
-            with self.subTest(code=code):
+        codes: tuple[LlmErrorCode, ...] = get_args(LlmErrorCode.__value__)
+        for code, status in product(codes, (None, 429)):
+            with self.subTest(code=code, status=status):
                 prepared, service, reports = observation(), Service(), Reports()
-                service.error = LlmError(
-                    code=code, status_code=429, attempts=2, retryable=True,
-                    stop_reason="attempts_exhausted", last_error_code="rate_limited",
-                    retry_after_seconds=1.5,
-                )
+                service.error = LlmError(code=code, status_code=status)
                 # When complete raises a classified error without application retries.
                 result = await shorten_observation(
                     prepared, service, node="summary", timeout_seconds=1,
@@ -51,7 +41,7 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
                 self.assertEqual((detail.code, detail.status_code, detail.attempts,
                                   detail.retryable, detail.stop_reason, detail.last_error_code,
                                   detail.retry_after_seconds),
-                                 (code, 429, 2, True, "attempts_exhausted", "rate_limited", 1.5))
+                                 (code, status, None, None, None, None, None))
                 self.assertEqual((detail.parent_count, detail.child_count), (1, 2))
                 self.assertIsNone(detail.reply_bytes)
 

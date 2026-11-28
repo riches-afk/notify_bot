@@ -79,7 +79,7 @@ class PolymarketLlmDeliveryRuntimeTests(PolymarketLlmDeliveryFixture):
         # Given INFO, ERROR and DEBUG with both owned-file and stderr sinks.
         import relay_engine.application.llm as llm
         from relay_engine.contracts.llm import LlmService
-        from relay_engine.domain.llm_errors import LlmError
+        from relay_engine.domain.llm import LlmError
 
         @asynccontextmanager
         async def service_context(
@@ -93,9 +93,7 @@ class PolymarketLlmDeliveryRuntimeTests(PolymarketLlmDeliveryFixture):
                 with self.subTest(level=level, file_output=file_output, provider=provider):
                     self.path = self.root / f"logs-{level}-{file_output}-{provider}.db"
                     self.service.error = (LlmError(
-                        code="rate_limited", status_code=429, attempts=1, retryable=True,
-                        stop_reason="attempts_exhausted", last_error_code="rate_limited",
-                        retry_after_seconds=1.5,
+                        code="rate_limited", status_code=429,
                     ) if provider else None)
                     self.configure()
                     path = self.path.with_suffix(".yaml")
@@ -151,8 +149,8 @@ class PolymarketLlmDeliveryRuntimeTests(PolymarketLlmDeliveryFixture):
                                           detail["attempts"], detail["retryable"],
                                           detail["stop_reason"], detail["last_error_code"],
                                           detail["retry_after_seconds"]),
-                                         ("call", "rate_limited", 429, 1, True,
-                                          "attempts_exhausted", "rate_limited", 1.5))
+                                         ("call", "rate_limited", 429, None, None,
+                                          None, None, None))
                     else:
                         self.assertEqual((detail["stage"], detail["json_line"],
                                           detail["json_column"]), ("json", 1, 1))

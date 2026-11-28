@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sqlite3
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, closing
@@ -30,8 +31,7 @@ from tests.sources.http_fixture import https_server
 class PolymarketLlmDeliveryFixture(IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         from relay_engine.contracts.llm import LlmService
-        from relay_engine.domain.llm import LlmReply
-        from relay_engine.domain.llm_errors import LlmError
+        from relay_engine.domain.llm import LlmError, LlmReply
 
         class BorrowedService(LlmService):
             def __init__(self) -> None:
@@ -72,7 +72,7 @@ class PolymarketLlmDeliveryFixture(IsolatedAsyncioTestCase):
 
         self.service = BorrowedService()
         directory = self.enterContext(TemporaryDirectory(
-            prefix="s5-delivery-", dir="runtime/polymarket-llm-20261127/tmp",
+            prefix="polymarket-delivery-", dir=os.environ.get("TMPDIR", "runtime"),
         ))
         self.root = Path(directory)
         self.path = self.root / "inbox.db"
@@ -118,9 +118,7 @@ llm:
       timeout_seconds: 2
       request_timeout_seconds: 1
       max_concurrency: 1
-      max_response_bytes: 65536
-      retry:
-        max_attempts: 1
+      max_retries: 0
     alternate: *summary_node
 sources:
   - id: feed

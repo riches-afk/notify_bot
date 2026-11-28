@@ -57,7 +57,7 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
 
     async def test_delivers_exact_original_when_reply_validation_or_execution_fails(self) -> None:
         # Given recoverable failures after a valid original observation is available.
-        from relay_engine.domain.llm_errors import LlmError
+        from relay_engine.domain.llm import LlmError
 
         cases = ("json", "correspondence", "incomplete", "provider")
         for case in cases:
@@ -67,9 +67,7 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                 self.service.complete_reply = case != "incomplete"
                 self.service.finish_reason = "length" if case == "incomplete" else "stop"
                 self.service.error = (LlmError(
-                    code="rate_limited", status_code=429, attempts=1, retryable=True,
-                    stop_reason="attempts_exhausted", last_error_code="rate_limited",
-                    retry_after_seconds=1.5,
+                    code="rate_limited", status_code=429,
                 ) if case == "provider" else None)
                 self.service.text = ("private-output-canary{" if case == "json" else json.dumps({
                     "version": 1, "parents": [{"ordinal": 1, "title": "Election", "children": []}],

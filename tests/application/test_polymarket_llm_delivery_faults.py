@@ -72,13 +72,21 @@ class PolymarketLlmDeliveryFaultTests(PolymarketLlmDeliveryFixture):
 
     async def test_drains_without_commit_when_native_completion_is_cancelled(self) -> None:
         # Given an admitted inference that holds its physical cancellation cleanup.
+        self.summary_timeout = 10
         self.service.blocked = True
+
+        async def expire_grace(
+            pending: set[asyncio.Future[None]], **options: float,
+        ) -> tuple[set[asyncio.Future[None]], set[asyncio.Future[None]]]:
+            return await asyncio.wait(pending, timeout=0)
+
+        self.enterContext(patch("relay_engine.application.polling_lifecycle.wait", expire_grace))
         self.server.enqueue(response(election_page()))
         async with self.scope(self.configure()) as session:
             polling = asyncio.create_task(self.scheduler.jobs[0].operation())
             try:
                 await asyncio.wait_for(self.service.entered.wait(), 5)
-                # When the caller cancels repeatedly before releasing inference cleanup.
+                # When callback cancellation expires shutdown grace before inference cleanup.
                 polling.cancel()
                 await asyncio.wait_for(self.service.cancelled.wait(), 5)
                 polling.cancel()

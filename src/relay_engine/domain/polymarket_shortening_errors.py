@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Final, Literal, get_args
 
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.llm import LlmErrorCode as SummaryShorteningLlmCode
 
 type SummaryShorteningStage = Literal[
     "input", "call", "reply", "json", "schema", "correspondence", "label", "render",
@@ -14,14 +15,6 @@ type SummaryShorteningFailureCode = Literal[
 type SummaryShorteningField = Literal[
     "input", "reply", "complete", "finish_reason", "text", "document", "version", "parents",
     "ordinal", "title", "children", "label", "rendered_text", "serialized_event",
-]
-type SummaryShorteningLlmCode = Literal[
-    "invalid_request", "unknown_node", "service_closed", "authentication_failed",
-    "permission_denied",
-    "quota_exhausted", "rate_limited", "request_rejected", "provider_error", "redirect_rejected",
-    "connection_failed", "connection_timeout", "read_timeout", "attempt_timeout", "total_timeout",
-    "tls_error", "proxy_error", "invalid_response", "response_too_large", "refused",
-    "unsupported_response",
 ]
 type SummaryShorteningStopReason = Literal[
     "non_retryable", "attempts_exhausted", "deadline_exceeded", "retry_after_exceeds_budget",

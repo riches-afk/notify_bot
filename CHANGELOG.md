@@ -38,6 +38,10 @@
 
 #### Fixed
 
+- Aligned Polymarket shortening with the shared `LlmError` contract, retaining
+  code/status diagnostics without inventing SDK attempt or retry metadata.
+  Delivery fixtures use supported node options and isolated runtime temporary
+  directories, and cancellation coverage retains shutdown grace and physical drain.
 - Native source rendering uses the same smaller caller/engine event limit as
   storage. Deferred shortening preserves unrelated timeout and fatal exception
   identity and validates native node references before service acquisition.

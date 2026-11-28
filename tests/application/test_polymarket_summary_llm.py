@@ -178,16 +178,16 @@ class PolymarketSummaryReplyTests(IsolatedAsyncioTestCase):
                     prepared, service, node="summary", timeout_seconds=1,
                     source_id="feed", reporter=reports,
                 )
-            # Then the whole original returns and the exact safe issue location survives.
-            self.assertIs(result, prepared.original_batch)
-            report, = reports.items
-            detail = report.detail
-            assert detail is not None
-            self.assertEqual((detail.stage, detail.failure_code, detail.field,
-                              detail.parent_slot, detail.child_slot),
-                             (issue.stage, issue.failure_code, issue.field,
-                              issue.parent_slot, issue.child_slot))
-            self.assertEqual(len(service.calls), 1)
+                # Then the whole original returns and the exact safe issue location survives.
+                self.assertIs(result, prepared.original_batch)
+                report, = reports.items
+                detail = report.detail
+                assert detail is not None
+                self.assertEqual((detail.stage, detail.failure_code, detail.field,
+                                  detail.parent_slot, detail.child_slot),
+                                 (issue.stage, issue.failure_code, issue.field,
+                                  issue.parent_slot, issue.child_slot))
+                self.assertEqual(len(service.calls), 1)
 
     async def test_propagates_observer_fault_when_fallback_report_is_rejected(self) -> None:
         # Given a reporter that raises an unexpected observer failure.

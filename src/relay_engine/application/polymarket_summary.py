@@ -46,7 +46,7 @@ async def shorten_observation(
             prompt.encode("utf-8"),
         )
 
-        from relay_engine.domain.llm_errors import LlmError
+        from relay_engine.domain.llm import LlmError
 
         try:
             reply = await service.complete(
@@ -55,10 +55,7 @@ async def shorten_observation(
         except LlmError as error:
             raise SummaryShorteningError(SummaryShorteningDetail(
                 stage="call", failure_code="llm_error", code=error.code,
-                status_code=error.status_code, attempts=error.attempts,
-                retryable=error.retryable, stop_reason=error.stop_reason,
-                last_error_code=error.last_error_code,
-                retry_after_seconds=error.retry_after_seconds,
+                status_code=error.status_code,
             )) from None
         try:
             reply_bytes = len(reply.text.encode("utf-8"))
