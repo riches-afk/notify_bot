@@ -10,6 +10,8 @@
 
 #### Fixed
 
+- Loopback TLS fixtures give independent certificate authorities distinct identities,
+  preserving complete-chain verification across supported Python versions.
 - Backup path checks classify Python 3.12 symlink loops safely and refuse existing
   destination symlinks without weakening alias or exclusive-creation protections.
 - Controller help avoids empty credential-selection groups on Python 3.12/3.13,

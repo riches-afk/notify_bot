@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,7 +28,7 @@ def tls_certificate(
             [
                 "openssl", "req", "-x509", "-newkey", "ec",
                 "-pkeyopt", "ec_paramgen_curve:prime256v1", "-noenc", "-batch",
-                "-config", os.devnull, "-subj", "/CN=relay-test-loopback", "-days", "1",
+                "-config", os.devnull, "-subj", f"/CN=relay-test-{uuid4().hex}", "-days", "1",
                 "-addext", f"subjectAltName={subject_alt_names}",
                 "-addext", "basicConstraints=critical,CA:TRUE",
                 "-addext", "keyUsage=critical,digitalSignature,keyCertSign",
