@@ -10,6 +10,8 @@
 
 #### Fixed
 
+- Backup path checks classify Python 3.12 symlink loops safely and refuse existing
+  destination symlinks without weakening alias or exclusive-creation protections.
 - Controller help avoids empty credential-selection groups on Python 3.12/3.13,
   while retaining mutual exclusion for commands with credential options.
 - DLQ type-only annotations no longer fail module import on Python 3.12/3.13;
