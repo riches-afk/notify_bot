@@ -86,7 +86,9 @@ def local_arguments(command: Command, argv: tuple[str, ...]) -> LocalArguments:
                         description=command.summary, allow_abbrev=False,
                         epilog=command_guidance(command),
                         formatter_class=argparse.RawDescriptionHelpFormatter)
-    selection = parser.add_mutually_exclusive_group()
+    selection = (parser.add_mutually_exclusive_group()
+                 if any(option.names[0] in ('--matrix-credentials', '--environment-only')
+                        for option in command.options) else parser)
     for option in command.options:
         target = (selection if option.names[0] in ('--matrix-credentials', '--environment-only')
                   else parser)
