@@ -6,6 +6,14 @@
 
 ## Unreleased
 
+### 2026-11-30
+
+#### Changed
+
+- Updated agent instructions to default development and testing to dedicated task branches/worktrees
+  under `.worktree/` and require GitHub pushes through `gh`-authenticated Git, with all Actions runs
+  and jobs successful for the final pushed commit before delivery.
+
 ### 2026-11-29
 
 #### Fixed

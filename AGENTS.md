@@ -82,7 +82,8 @@ configuration or replacing that snapshot; drain before close.
 
 ## Development And Verification
 
-- Use the current checkout; only create worktrees when explicitly requested, under root `.worktree/`.
+- Develop and test on a dedicated task branch/worktree under root `.worktree/` by default,
+  unless the user explicitly overrides.
   Root `runtime/` is reserved exclusively for configuration parameters and data used or produced by
   users' manual execution, including actual configuration, credentials, DBs/sidecars, logs, locks and backups.
   Agents must not use `runtime/` for development, tests, validation, QA or temporary artifacts.
@@ -113,9 +114,13 @@ configuration or replacing that snapshot; drain before close.
 - Task instructions authorize scoped local staging and automatic commits of verified increments by default,
   unless explicitly overridden; approved plans authorize covered changes. Stage only task changes;
   authorization isn't proof a commit occurred.
-- Commit only on the current development branch/current worktree; never switch or modify other branches/worktrees.
-  The coordinator alone owns Git with parallel workers. No push/history rewriting. Follow `docs/commit_msg.md`;
+- Commit only on the assigned task branch/worktree; never switch to or modify unrelated branches/worktrees.
+  The coordinator alone owns Git with parallel workers. No history rewriting. Follow `docs/commit_msg.md`;
   report actual commit IDs and verification.
+- Before delivery, use Git authenticated through `gh` to push the task branch to GitHub, then use `gh`
+  to check all GitHub Actions runs and jobs for the final pushed commit. All must complete successfully;
+  pending, failed, cancelled, skipped, absent or unavailable checks cannot be reported as all passed.
+  Report blockers.
 - For behavior changes, write and run a failing behavior test first. Implement, review the diff, run focused
   tests/diagnostics/checks, then immediately commit verified behavior with its direct tests BEFORE the next slice,
   subject to explicit user overrides. Order slices by dependencies on already committed work; NEVER defer all
