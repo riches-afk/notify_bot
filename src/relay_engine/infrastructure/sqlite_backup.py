@@ -45,6 +45,8 @@ async def backup_database(settings: SqliteSettings, *, destination: Path) -> Non
             try:
                 with ExitStack() as scratch:
                     async with _open_existing_session(settings, readonly=True) as session:
+                        if await _drain(asyncio.to_thread(destination.is_symlink)):
+                            raise ValueConstraintError("backup destination must be new")
                         await _drain(asyncio.to_thread(
                             _check_backup_destination, settings.database, destination,
                         ))

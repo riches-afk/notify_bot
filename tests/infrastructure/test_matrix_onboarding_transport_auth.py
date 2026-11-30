@@ -29,6 +29,7 @@ class MatrixOnboardingAuthTests(IsolatedAsyncioTestCase):
         async with onboarding_server() as source, onboarding_server() as destination:
             source.resolved_origin = destination.url
             tls = source.tls
+            tls.verify_flags &= ~ssl.VERIFY_X509_PARTIAL_CHAIN
             certificate = destination.tls.get_ca_certs(binary_form=True)[0]
             tls.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert(certificate))
             settings = MatrixOnboardingAuthConfig(source.url, "@sender:fixture.invalid",

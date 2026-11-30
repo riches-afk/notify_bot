@@ -32,7 +32,11 @@ def _now_ms() -> int:
 
 
 def _check_backup_destination(database: Path, destination: Path) -> None:
-    if destination.resolve() == database.resolve() or (
+    try:
+        same_path = destination.resolve() == database.resolve()
+    except RuntimeError:  # Python 3.12 reports symlink loops here.
+        raise StorageError("io") from None
+    if same_path or (
         destination.exists() and destination.samefile(database)
     ):
         raise ValueConstraintError("backup destination must differ from the live database")

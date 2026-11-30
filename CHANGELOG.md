@@ -6,10 +6,29 @@
 
 ## Unreleased
 
+### 2026-11-29
+
+#### Fixed
+
+- Loopback TLS fixtures give independent certificate authorities distinct identities,
+  preserving complete-chain verification across supported Python versions.
+- Backup path checks classify Python 3.12 symlink loops safely and refuse existing
+  destination symlinks without weakening alias or exclusive-creation protections.
+- Controller help avoids empty credential-selection groups on Python 3.12/3.13,
+  while retaining mutual exclusion for commands with credential options.
+- DLQ type-only annotations no longer fail module import on Python 3.12/3.13;
+  persisted formats are unchanged.
+
 ### 2026-11-28
 
 #### Added
 
+- Added GitHub Actions CI for every branch push, with independent serial pytest
+  on CPython 3.12/3.13/3.14 and Ubuntu 24.04 (`fail-fast: false`), plus Ruff/mypy
+  once on 3.14. CI resolves project/dev dependencies with the pinned public
+  `riches-afk/matrix-nio` repair commit and uses runner-temporary source copies
+  to isolate state/caches from operator `runtime/`; the manifest and Python
+  3.14/Linux lock remain unchanged.
 - Added verified-TLS native Polymarket/LLM integration coverage for polling and
   streaming, including compact delivery, classified provider failure and invalid
   reply fallback with preserved durable text, identity and checkpoint progress.
