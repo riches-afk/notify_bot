@@ -64,6 +64,7 @@ class LlmNodeConfig(_StrictLlmModel):
 
 
 class LlmConfig(_StrictLlmModel):
+    debug: bool = False
     default_node: NodeName
     nodes: dict[NodeName, LlmNodeConfig] = Field(min_length=1)
 

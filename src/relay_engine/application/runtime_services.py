@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from contextlib import AsyncExitStack
 from typing import TYPE_CHECKING
 
@@ -10,6 +11,7 @@ from relay_engine.application.runtime_maintenance import maintain
 from relay_engine.application.runtime_monitoring import RuntimeMonitor
 from relay_engine.application.runtime_support import RuntimeSettings, SessionFactory
 from relay_engine.application.runtime_tasks import RuntimeTasks
+from relay_engine.contracts.llm_debug import LlmDebugSink
 from relay_engine.contracts.observability import RuntimePublisher
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.domain.errors import ValueConstraintError
@@ -78,7 +80,10 @@ class RuntimeServices:
         finally:
             self.tasks.capture(completed)
 
-    async def run(self, factory: SessionFactory, secrets: SecretProvider) -> None:
+    async def run(
+        self, factory: SessionFactory, secrets: SecretProvider, *,
+        bind_logger: Callable[[LlmDebugSink], SessionFactory] | None = None,
+    ) -> None:
         if self.stopped.is_set():
             return
         resources = AsyncExitStack()
@@ -89,6 +94,7 @@ class RuntimeServices:
                 self.parsed.config.engine.log_level,
                 log_file=self.parsed.config.engine.log_file, database=self.settings.database,
             ))
+            selected = factory if bind_logger is None else bind_logger(writer)
             self.lifecycle.mark("beginning", outcome="started")
             self.lifecycle.mark("configuration")
             if await asyncio.to_thread(self.settings.database.exists):
@@ -96,7 +102,7 @@ class RuntimeServices:
                 initial: RuntimePhase = "stopping" if self.stopped.is_set() else "starting"
                 await self.monitor.publish(initial, self.monitor.database, writer)
             if not self.stopped.is_set():
-                await self._pipeline(factory, secrets, writer)
+                await self._pipeline(selected, secrets, writer)
             completed = True
         finally:
             self.tasks.capture(completed)

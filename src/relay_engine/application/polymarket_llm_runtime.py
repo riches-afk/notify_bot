@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from relay_engine.application.acquired_work import Acquire, AcquiredWork
+from relay_engine.contracts.llm_debug import LlmDebugSink
 from relay_engine.contracts.polling import PollingReporter
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.models import JsonValue, SourceBatch
@@ -25,6 +26,7 @@ async def open_polymarket_llm(
     parsed: ParsedConfiguration, *, registry: Registry | None = None,
     llm_service: LlmService | None = None, llm_config_path: Path | None = None,
     llm_environment: Mapping[str, str] | None = None,
+    llm_debug_sink: LlmDebugSink | None = None,
 ) -> AsyncIterator[LlmService | None]:
     """Own one service for eligible native sources; supplied registries own their composition."""
     eligible = False
@@ -47,7 +49,12 @@ async def open_polymarket_llm(
             raise ConfigurationError("llm_config_path", "enabled native summary requires a path")
         from relay_engine.application.llm import open_llm
 
-        async with open_llm(llm_config_path, environment=llm_environment) as service:
+        context = (open_llm(llm_config_path, environment=llm_environment)
+                   if llm_debug_sink is None or parsed.config.llm is None
+                   or not parsed.config.llm.debug else open_llm(
+                       llm_config_path, environment=llm_environment, debug_sink=llm_debug_sink,
+                   ))
+        async with context as service:
             yield service
 
 

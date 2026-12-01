@@ -10,6 +10,7 @@ from typing import Final, TextIO
 
 from relay_engine.domain.diagnostics import MAX_DIAGNOSTIC_COUNT, DiagnosticRecord
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.llm_debug import LlmDebugRecord
 from relay_engine.domain.runtime_status import RuntimePhase
 from relay_engine.infrastructure.json_diagnostics import diagnostic_line
 from relay_engine.infrastructure.json_log_file import open_log_file
@@ -32,15 +33,16 @@ _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 async def _drain[T](operation: Awaitable[T]) -> T:
     task = asyncio.ensure_future(operation)
     collector = asyncio.gather(task, return_exceptions=True)
-    cancelled = False
+    cancelled: asyncio.CancelledError | None = None
     while not collector.done():
         try:
             await asyncio.shield(collector)
-        except asyncio.CancelledError:
-            cancelled = True
+        except asyncio.CancelledError as interruption:
+            if cancelled is None:
+                cancelled = interruption
     result = task.result()
-    if cancelled:
-        raise asyncio.CancelledError
+    if cancelled is not None:
+        raise cancelled
     return result
 
 
@@ -82,7 +84,7 @@ class _StreamHandler(logging.Handler):
 
 
 class JsonLogWriter:
-    """Serialize bounded diagnostic batches; own no record queue or caller stream lifecycle."""
+    """Serialize reports and diagnostics; own no record queue or caller stream lifecycle."""
 
     def __init__(self, level: LogLevel, stream: TextIO | None) -> None:
         self._logger = logging.Logger("relay.json.owned", _LEVELS[level])
@@ -158,6 +160,20 @@ class JsonLogWriter:
                     )
                     continue
                 self._emit((logging.DEBUG, line))
+            for handler in self._handlers:
+                handler.flush()
+
+        async with self._lock:
+            if self._closed:
+                raise ValueConstraintError("JSON log writer is closed")
+            await _drain(asyncio.get_running_loop().run_in_executor(self._executor, write))
+
+    async def publish_llm_debug(self, record: LlmDebugRecord) -> None:
+        """Drain an explicitly enabled, already redacted full record regardless of engine level."""
+        def write() -> None:
+            self._logger.handle(logging.LogRecord(
+                self._logger.name, logging.DEBUG, "", 0, record.model_dump_json(), (), None,
+            ))
             for handler in self._handlers:
                 handler.flush()
 

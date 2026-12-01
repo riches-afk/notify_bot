@@ -18,6 +18,7 @@ from relay_engine.application.runtime_support import (
 )
 from relay_engine.application.runtime_support import SessionFactory as SessionFactory
 from relay_engine.application.runtime_tasks import RuntimeTasks
+from relay_engine.contracts.llm_debug import LlmDebugSink
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.domain.matrix_trust import RequiredMatrixRoom
 
@@ -131,13 +132,18 @@ class Runtime:
                     parsed, settings, publisher=publisher, tasks=self._tasks,
                     stopped=self._stopped, timing=self._settings,
                 )
-                factory = self._factory
-                if not self._supplied_factory:
-                    factory = bind_streaming_session(
-                        self._services.diagnostics, required_matrix_room=required_room,
+                diagnostics = self._services.diagnostics
+
+                def bind_logger(sink: LlmDebugSink) -> SessionFactory:
+                    return bind_streaming_session(
+                        diagnostics, required_matrix_room=required_room,
                         llm_config_path=self._config_path, llm_environment=environment,
+                        llm_debug_sink=sink,
                     )
-                await self._services.run(factory, secrets)
+                await self._services.run(
+                    self._factory, secrets,
+                    bind_logger=None if self._supplied_factory else bind_logger,
+                )
             completed = True
         finally:
             self._tasks.capture(completed)

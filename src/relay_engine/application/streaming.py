@@ -21,6 +21,7 @@ from relay_engine.application.routing_compiler import RoutingCompiler
 from relay_engine.application.streaming_source_runtime import open_streaming_source_runtime
 from relay_engine.application.ws_supervisor import WebSocketSupervisor
 from relay_engine.contracts.diagnostics import DiagnosticObserver
+from relay_engine.contracts.llm_debug import LlmDebugSink
 from relay_engine.contracts.observability import OutcomeObserver
 from relay_engine.contracts.polling import PollingReporter, PollingStorage
 from relay_engine.contracts.scheduler import PollingScheduler, PollJob
@@ -52,6 +53,7 @@ async def open_streaming(
     required_matrix_room: RequiredMatrixRoom | None = None,
     llm_service: LlmService | None = None, llm_config_path: Path | None = None,
     llm_environment: Mapping[str, str] | None = None,
+    llm_debug_sink: LlmDebugSink | None = None,
 ) -> AsyncIterator[PollingSession]:
     """Compose streaming; diagnostics is the optional built-in binding seam for worker observers."""
     config = parsed.config
@@ -67,7 +69,11 @@ async def open_streaming(
     session_owner: PollingSession | None = None
     completed = False
     try:
-        service = await resources.enter_async_context(open_polymarket_llm(
+        llm_opener = (open_polymarket_llm if config.llm is None or not config.llm.debug
+                      or llm_debug_sink is None else partial(
+                          open_polymarket_llm, llm_debug_sink=llm_debug_sink,
+                      ))
+        service = await resources.enter_async_context(llm_opener(
             parsed, registry=registry, llm_service=llm_service,
             llm_config_path=llm_config_path, llm_environment=llm_environment,
         ))
