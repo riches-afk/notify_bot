@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
+from pydantic import JsonValue, ValidationError
 
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.infrastructure.config import parse_configuration
@@ -93,6 +94,59 @@ def test_preserves_exact_snapshot_when_only_llm_configuration_changes(
     # Then exact historical UTF-8 bytes and the independently captured hash are unchanged.
     assert parsed.snapshot.rules_json.encode("utf-8") == rules.encode("utf-8")
     assert parsed.snapshot.config_hash == config_hash
+
+
+@pytest.mark.parametrize("debug", [None, False, True], ids=["omitted", "false", "true"])
+def test_preserves_snapshot_when_root_llm_debug_selects_diagnostics(debug: bool | None) -> None:
+    # Given a root-only switch and a names-only environment.
+    section: dict[str, JsonValue] = {"default_node": "primary", "nodes": {"primary": NODE}}
+    if debug is not None:
+        section["debug"] = debug
+    environment = MembershipEnvironment(frozenset((*ENVIRONMENT, KEY_NAME)))
+
+    # When the public full parser consumes the diagnostics setting.
+    parsed = parse_configuration(MINIMAL + "\nllm: " + json.dumps(section),
+                                 builtin_registry(), environment)
+
+    # Then the strict default is off and historical routing bytes are unchanged.
+    assert parsed.config.llm is not None
+    assert parsed.config.llm.model_dump()["debug"] is (debug is True)
+    assert parsed.snapshot.rules_json == PHASE2_RULES_JSON
+    assert parsed.snapshot.config_hash == PHASE2_CONFIG_HASH
+
+
+@pytest.mark.parametrize("debug", ["true", "false", 0, 1, None, [], {}])
+def test_rejects_boolean_coercion_when_root_llm_debug_is_not_boolean(debug: JsonValue) -> None:
+    # Given one invalid root switch on an otherwise valid shared document.
+    text = MINIMAL + "\nllm: " + json.dumps({
+        "default_node": "primary", "nodes": {"primary": NODE}, "debug": debug,
+    })
+
+    # When the shared schema parses the switch.
+    with pytest.raises(ValidationError) as raised:
+        RelayConfig.model_validate(load_yaml(text))
+
+    # Then it rejects the value as a boolean rather than treating the switch as unknown.
+    errors = raised.value.errors(include_input=False)
+    assert [(error["loc"], error["type"]) for error in errors] == [
+        (("llm", "debug"), "bool_type"),
+    ]
+
+
+@pytest.mark.parametrize("section", [
+    {"default_node": "primary", "nodes": {"primary": NODE}, "options": {"debug": True}},
+    {"default_node": "primary", "nodes": {"primary": {**NODE, "debug": True}}},
+])
+def test_rejects_misplaced_switch_when_debug_is_under_options_or_node(section: JsonValue) -> None:
+    # Given a misplaced switch without root llm.debug.
+    text = MINIMAL + "\nllm: " + json.dumps(section)
+
+    # When parsing through the normal public configuration boundary.
+    with pytest.raises(ConfigurationError) as raised:
+        parse_configuration(text, builtin_registry(), {**ENVIRONMENT, KEY_NAME: "key"})
+
+    # Then neither alternate location silently enables diagnostics.
+    assert (raised.value.path, raised.value.reason) == ("config.llm", "invalid value")
 
 
 @pytest.mark.parametrize("location", ["node", "field", "list"])

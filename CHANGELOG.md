@@ -37,6 +37,11 @@
   `riches-afk/matrix-nio` repair commit and uses runner-temporary source copies
   to isolate state/caches from operator `runtime/`; the manifest and Python
   3.14/Linux lock remain unchanged.
+- Added default-off, strict-boolean root `llm.debug` for complete invocation,
+  HTTP-attempt, response and error-chain diagnostics with credential/auth/cookie
+  redaction. Runtime reuses its configured JSON sink independently of engine level;
+  standalone calls use the same format on stderr. Existing safe errors and historical
+  routing snapshots remain unchanged; no stored-data migration is required.
 - Added verified-TLS native Polymarket/LLM integration coverage for polling and
   streaming, including compact delivery, classified provider failure and invalid
   reply fallback with preserved durable text, identity and checkpoint progress.

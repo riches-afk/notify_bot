@@ -16,15 +16,21 @@ from openai import (
     AsyncOpenAI,
     DefaultAsyncHttpx2Client,
 )
-from openai.types import CompletionUsage
-from openai.types.chat import ChatCompletion, ChatCompletionMessage, ChatCompletionMessageParam
-from openai.types.chat.chat_completion import Choice
-from openai.types.chat.chat_completion_message import FunctionCall
+from openai.types.chat import ChatCompletionMessageParam
 from openai.types.chat.completion_create_params import CompletionCreateParamsNonStreaming
 
 from relay_engine.contracts.llm import LlmService
-from relay_engine.domain.llm import LlmError, LlmReply, LlmUsage
+from relay_engine.contracts.llm_debug import LlmDebugSink
+from relay_engine.domain.llm import LlmError, LlmReply
+from relay_engine.infrastructure.json_logging import open_json_logger
 from relay_engine.infrastructure.llm_config import ResolvedLlmConfiguration
+from relay_engine.infrastructure.llm_debug import (
+    LlmDiagnostics,
+    record_request,
+    record_response,
+    trace_call,
+)
+from relay_engine.infrastructure.llm_response import reply_from_completion
 from relay_engine.infrastructure.llm_schema import LlmNodeConfig
 
 _OWNED: Final = ContextVar("relay_llm_operation", default=False)
@@ -76,6 +82,7 @@ class _NativeLlmService:
         self.default_node = default_node
         self.nodes = nodes
         self.closed = False
+        self.diagnostics: LlmDiagnostics | None = None
 
     async def complete(
         self, prompt: str, *, system: str | None = None, node: str | None = None,
@@ -106,112 +113,62 @@ class _NativeLlmService:
                     parameters["max_completion_tokens"] = config.max_output_tokens
                 case unreachable:
                     assert_never(unreachable)
-        failure = None
-        budget = asyncio.timeout(config.timeout_seconds)
-        try:
-            async with budget, selected.semaphore:
-                if self.closed:
-                    raise LlmError("service_closed")
-                with _logging_scope():
-                    try:
-                        response = await selected.client.chat.completions.create(**parameters)
-                    except APITimeoutError:
-                        failure = LlmError("request_timeout")
-                    except APIConnectionError:
-                        failure = LlmError("connection_failed")
-                    except (APIResponseValidationError, JSONDecodeError, UnicodeDecodeError):
-                        failure = LlmError("invalid_response")
-                    except APIStatusError as error:
-                        status = error.status_code
-                        match status:
-                            case 401:
-                                failure = LlmError("authentication_failed", status)
-                            case 403:
-                                failure = LlmError("permission_denied", status)
-                            case 429:
-                                failure = LlmError("rate_limited", status)
-                            case _ if 500 <= status < 600:
-                                failure = LlmError("provider_error", status)
-                            case _:
-                                failure = LlmError("request_rejected", status)
-        except TimeoutError:
-            if not budget.expired():
-                raise
-            failure = LlmError("total_timeout")
-        if failure is not None:
-            raise failure
-        return _reply(response, name)
-
-
-def _text(value: object) -> str | None:
-    return value if isinstance(value, str) and value.strip() else None
-
-
-def _tokens(value: object) -> int | None:
-    return value if type(value) is int and value >= 0 else None
-
-
-def _reply(response: ChatCompletion, node: str) -> LlmReply:
-    """Check consumed fields because native non-strict parsing can leave unusable model values."""
-    choices = getattr(response, "choices", None)
-    if (
-        not isinstance(response, ChatCompletion)
-        or not isinstance(choices, list) or len(choices) != 1
-    ):
-        raise LlmError("invalid_response")
-    choice = choices[0]
-    message = getattr(choice, "message", None)
-    finish = getattr(choice, "finish_reason", None)
-    if (
-        not isinstance(choice, Choice) or not isinstance(message, ChatCompletionMessage)
-        or getattr(message, "role", None) != "assistant" or not isinstance(finish, str)
-    ):
-        raise LlmError("invalid_response")
-    refusal = message.refusal
-    if refusal is not None and not isinstance(refusal, str):
-        raise LlmError("invalid_response")
-    if refusal or finish == "content_filter":
-        raise LlmError("refused")
-    tools = message.tool_calls
-    function = message.function_call
-    if (
-        (tools is not None and not isinstance(tools, list))
-        or (function is not None and not isinstance(function, FunctionCall))
-    ):
-        raise LlmError("invalid_response")
-    if tools or function is not None:
-        raise LlmError("unsupported_response")
-    content = message.content
-    match finish:
-        case "stop":
-            if not isinstance(content, str):
-                raise LlmError("invalid_response")
-            text, complete = content, True
-        case "length":
-            if content is not None and not isinstance(content, str):
-                raise LlmError("invalid_response")
-            text, complete = content if content is not None else "", False
-        case _:
-            raise LlmError("unsupported_response")
-    usage = getattr(response, "usage", None)
-    consumed_usage = None
-    if isinstance(usage, CompletionUsage):
-        counts = (
-            _tokens(getattr(usage, "prompt_tokens", None)),
-            _tokens(getattr(usage, "completion_tokens", None)),
-            _tokens(getattr(usage, "total_tokens", None)),
-        )
-        if any(value is not None for value in counts):
-            consumed_usage = LlmUsage(*counts)
-    return LlmReply(
-        text=text, node=node, finish_reason=finish, complete=complete,
-        model=_text(getattr(response, "model", None)),
-        response_id=_text(getattr(response, "id", None)), usage=consumed_usage,
-    )
+        async with trace_call(self.diagnostics, name, parameters) as diagnostic:
+            failure = None
+            budget = asyncio.timeout(config.timeout_seconds)
+            try:
+                async with budget, selected.semaphore:
+                    if self.closed:
+                        raise LlmError("service_closed")
+                    with _logging_scope():
+                        try:
+                            response = await selected.client.chat.completions.create(**parameters)
+                        except APITimeoutError as error:
+                            if diagnostic is not None:
+                                diagnostic.record_error(error)
+                            failure = LlmError("request_timeout")
+                        except APIConnectionError as error:
+                            if diagnostic is not None:
+                                diagnostic.record_error(error)
+                            failure = LlmError("connection_failed")
+                        except (APIResponseValidationError, JSONDecodeError,
+                                UnicodeDecodeError) as error:
+                            if diagnostic is not None:
+                                diagnostic.record_error(error)
+                            failure = LlmError("invalid_response")
+                        except APIStatusError as error:
+                            if diagnostic is not None:
+                                diagnostic.record_error(error)
+                            status = error.status_code
+                            match status:
+                                case 401:
+                                    failure = LlmError("authentication_failed", status)
+                                case 403:
+                                    failure = LlmError("permission_denied", status)
+                                case 429:
+                                    failure = LlmError("rate_limited", status)
+                                case _ if 500 <= status < 600:
+                                    failure = LlmError("provider_error", status)
+                                case _:
+                                    failure = LlmError("request_rejected", status)
+            except TimeoutError as error:
+                if not budget.expired():
+                    raise
+                if diagnostic is not None:
+                    diagnostic.record_error(error)
+                failure = LlmError("total_timeout")
+            if failure is not None:
+                raise failure
+            reply = reply_from_completion(response, name)
+            if diagnostic is not None:
+                diagnostic.reply = reply
+            return reply
 
 
 @asynccontextmanager
-async def open_llm_service(resolved: ResolvedLlmConfiguration) -> AsyncIterator[LlmService]:
+async def open_llm_service(
+    resolved: ResolvedLlmConfiguration, *, debug_sink: LlmDebugSink | None = None,
+) -> AsyncIterator[LlmService]:
     """Own native clients; callers must drain business calls before leaving this context."""
     stack = AsyncExitStack()
     nodes: dict[str, _Node] = {}
@@ -225,6 +182,11 @@ async def open_llm_service(resolved: ResolvedLlmConfiguration) -> AsyncIterator[
             first_close_failure = outcome
 
     try:
+        if resolved.config.debug:
+            sink = debug_sink
+            if sink is None:
+                sink = await stack.enter_async_context(open_json_logger("DEBUG"))
+            service.diagnostics = LlmDiagnostics(sink, tuple(resolved.api_keys.values()))
         with _logging_scope():
             for name, config in resolved.config.nodes.items():
                 owner = AsyncExitStack()
@@ -233,6 +195,8 @@ async def open_llm_service(resolved: ResolvedLlmConfiguration) -> AsyncIterator[
                     trust_env=False, follow_redirects=False, verify=True,
                 )
                 owner.push_async_callback(http.aclose)
+                if service.diagnostics is not None:
+                    http.event_hooks = {"request": [record_request], "response": [record_response]}
                 client = AsyncOpenAI(
                     api_key=resolved.api_keys[config.api_key_env], base_url=config.base_url,
                     max_retries=config.max_retries, timeout=config.request_timeout_seconds,

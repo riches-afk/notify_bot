@@ -75,7 +75,10 @@ configuration or replacing that snapshot; drain before close.
 - Cold inspection opens existing state read-only, without secret resolution, plugin/SDK discovery or
   DB/sidecar creation/migration. Invalid observations must not hide SQL gauges; freshness isn't provider health.
 - Keep credentials out of YAML literals; exclude credentials, authorization values, complete URLs, payloads
-  and raw expected SDK errors from logs/inspection. Use safe typed reports. Preserve SDK logger scopes and
+  and raw expected SDK errors from logs/inspection. Use safe typed reports. The opt-in exception is
+  explicit root `llm.debug: true` for full LLM prompt/request and response/error body diagnostics with observed
+  provider metadata; credential/auth/cookie values remain redacted. Ordinary content may be sensitive by design;
+  engine DEBUG alone never enables payloads. Preserve SDK logger scopes and
   global shared-`aiosqlite` suppression while owned storage is active. Plugins/Entry Points are trusted, not sandboxed.
 - Keep TLS verification and credential-origin boundaries; don't forward credentials across untrusted origins
   or downgrades. Preserve required E2EE/device trust and documented proxy remote-DNS/no-direct-fallback safety.

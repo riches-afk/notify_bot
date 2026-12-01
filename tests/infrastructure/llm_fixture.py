@@ -34,6 +34,7 @@ class Response:
     status: int = 200
     headers: tuple[tuple[str, str], ...] = ()
     gate: Gate | None = None
+    content_type: str = "application/json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +120,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not response.gate.release.wait(5):
                 raise AssertionError("LLM response gate timed out")
         self.send_response(response.status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", response.content_type)
         self.send_header("Content-Length", str(len(response.body)))
         for name, value in response.headers:
             self.send_header(name, value)
@@ -156,9 +157,14 @@ def node(server: LlmServer, **options: JsonValue) -> LlmNodeConfig:
     })
 
 
-def resolved(nodes: dict[str, LlmNodeConfig]) -> ResolvedLlmConfiguration:
+def resolved(
+    nodes: dict[str, LlmNodeConfig], *, debug: bool | None = None,
+) -> ResolvedLlmConfiguration:
+    config = LlmConfig(default_node="primary", nodes=nodes)
+    if debug is not None:
+        config = config.model_copy(update={"debug": debug})
     return ResolvedLlmConfiguration(
-        LlmConfig(default_node="primary", nodes=nodes),
+        config,
         MappingProxyType({"LLM_KEY": "key-canary", "OTHER_KEY": "other-key-canary"}),
     )
 
