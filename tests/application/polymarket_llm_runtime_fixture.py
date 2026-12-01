@@ -8,7 +8,10 @@ from typing import TYPE_CHECKING
 
 from relay_engine.application.polling import open_polling
 from relay_engine.application.polling_session import PollingSession
-from relay_engine.application.polymarket_llm_runtime import open_polymarket_llm
+from relay_engine.application.polymarket_llm_runtime import (
+    PolymarketLlmContext,
+    open_polymarket_llm,
+)
 from relay_engine.application.streaming import open_streaming
 from relay_engine.domain.models import JsonValue
 from relay_engine.infrastructure.config import ParsedConfiguration
@@ -38,7 +41,7 @@ class LlmContextCapture:
         self, parsed: ParsedConfiguration, *, registry: Registry | None = None,
         llm_service: LlmService | None = None, llm_config_path: Path | None = None,
         llm_environment: Mapping[str, str] | None = None,
-    ) -> AsyncIterator[LlmService | None]:
+    ) -> AsyncIterator[PolymarketLlmContext | None]:
         self.calls.append((llm_config_path, llm_environment))
         async with open_polymarket_llm(
             parsed, registry=registry, llm_service=llm_service,

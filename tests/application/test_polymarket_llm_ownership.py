@@ -103,7 +103,7 @@ class PolymarketLlmOwnershipTests(PolymarketLlmRuntimeFixture):
             return observation
 
         async def complete(
-            acquired: PreparedObservation, received: LlmService, *, node: str,
+            acquired: PreparedObservation, received: LlmService, *, system_prompt: str, node: str,
             timeout_seconds: float, source_id: str, reporter: PollingReporter | None,
         ) -> SourceBatch:
             self.assertIs(acquired, observation)

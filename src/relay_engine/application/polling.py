@@ -69,12 +69,12 @@ async def open_polling(
                       or llm_debug_sink is None else partial(
                           open_polymarket_llm, llm_debug_sink=llm_debug_sink,
                       ))
-        service = await resources.enter_async_context(llm_opener(
+        llm_context = await resources.enter_async_context(llm_opener(
             parsed, registry=registry, llm_service=llm_service,
             llm_config_path=llm_config_path, llm_environment=llm_environment,
         ))
-        source_opener = (open_source_runtime if service is None else partial(
-            open_source_runtime, llm_service=service,
+        source_opener = (open_source_runtime if llm_context is None else partial(
+            open_source_runtime, llm_context=llm_context,
         ))
         sources = await resources.enter_async_context(source_opener(
             parsed, secrets=secrets, registry=registry, reporter=reporter,

@@ -6,6 +6,26 @@
 
 ## Unreleased
 
+### 2026-12-01
+
+#### Added
+
+- Added an editable UTF-8 Polymarket prompt resource shipped with the package and
+  loaded once at eligible native startup. Edits take effect after restart; missing,
+  unreadable, invalid UTF-8 or blank resources reject startup.
+
+#### Changed
+
+- Polymarket title shortening now calls the LLM sequentially for each parent event,
+  using `title` and `markets[{id,label}]` in requests and replies. Request-local child
+  IDs retain their original integer values and order. Each event has its own timeout
+  and expected-failure fallback; the result remains one durable digest notification.
+- Title and market-label length budgets now apply to each event's combined code-point
+  and UTF-8 totals, allowing shared conditions to move into the parent title. Each
+  candidate also checks final rendering limits without discarding successful siblings.
+  Checkpoints, deduplication IDs, stored formats and historical delivery text remain
+  compatible; no data migration is required.
+
 ### 2026-11-30
 
 #### Changed

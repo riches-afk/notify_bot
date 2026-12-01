@@ -15,24 +15,18 @@ type JsonObject = dict[str, JsonValue]
 
 
 class ShorteningChild(FrozenModel):
-    ordinal: int = Field(ge=1)
+    id: int = Field(ge=1)
     label: str = Field(min_length=1, repr=False)
 
 
-class ShorteningParent(FrozenModel):
-    ordinal: int = Field(ge=1, le=10)
-    title: str = Field(min_length=1, repr=False)
-    children: list[ShorteningChild] = Field(max_length=3)
-
-
 class ShorteningReply(FrozenModel):
-    version: int = Field(ge=1, le=1)
-    parents: list[ShorteningParent] = Field(min_length=1, max_length=10)
+    title: str = Field(min_length=1, repr=False)
+    markets: list[ShorteningChild] = Field(max_length=3)
 
 
 _FIELDS: Final[dict[str, SummaryShorteningField]] = {
     name: name for name in (
-        "version", "parents", "ordinal", "title", "children", "label",
+        "title", "markets", "id", "label",
     )
 }
 _MAX_JSON_DEPTH: Final = 32
@@ -65,24 +59,20 @@ def _finite_float(text: str) -> float:
 def _schema_detail(error: ValidationError) -> SummaryShorteningDetail:
     issue = error.errors(include_url=False, include_context=False, include_input=False)[0]
     location = issue["loc"]
-    parent_slot = None
     child_slot = None
-    if (len(location) >= 2 and location[0] == "parents"
-            and isinstance(location[1], int) and 0 <= location[1] < 10):
-        parent_slot = location[1] + 1
-        if (len(location) >= 4 and location[2] == "children"
-                and isinstance(location[3], int) and 0 <= location[3] < 3):
-            child_slot = location[3] + 1
+    if (len(location) >= 2 and location[0] == "markets"
+            and isinstance(location[1], int) and 0 <= location[1] < 3):
+        child_slot = location[1] + 1
     field = _FIELDS.get(str(location[-1]), "document") if location else "document"
     if issue["type"] == "string_unicode" and field in {"title", "label"}:
         return SummaryShorteningDetail(
             stage="label", failure_code="invalid_label", field=field,
-            parent_slot=parent_slot, child_slot=child_slot,
+            parent_slot=1 if child_slot is not None else None, child_slot=child_slot,
         )
     return SummaryShorteningDetail(
         stage="schema", failure_code="schema_invalid",
         field=field,
-        parent_slot=parent_slot, child_slot=child_slot,
+        parent_slot=1 if child_slot is not None else None, child_slot=child_slot,
     )
 
 

@@ -7,7 +7,6 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING
 
 from relay_engine.application.network_runtime import preflight_network
 from relay_engine.application.polling_tasks import collect
@@ -15,7 +14,10 @@ from relay_engine.application.polymarket_factory import (
     PolymarketTop10Factory,
     report_parse_fallback,
 )
-from relay_engine.application.polymarket_llm_runtime import bind_polymarket_acquire
+from relay_engine.application.polymarket_llm_runtime import (
+    PolymarketLlmContext,
+    bind_polymarket_acquire,
+)
 from relay_engine.application.source_factory import HttpJsonPollFactory
 from relay_engine.application.source_registry import source_registry
 from relay_engine.application.source_runtime import OwnedPollingSource, _Closeable, _dedup
@@ -41,9 +43,6 @@ from relay_engine.infrastructure.registry import Registry
 from relay_engine.infrastructure.source_credentials import is_secret_header
 from relay_engine.infrastructure.source_options_validation import _validate_source_options
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
-
-if TYPE_CHECKING:
-    from relay_engine.contracts.llm import LlmService
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +71,7 @@ async def open_streaming_source_runtime(
     max_message_bytes: int = 1_048_576,
     max_event_bytes: int = MAX_EVENT_BYTES,
     polling_reporter: PollingReporter | None = None,
-    llm_service: LlmService | None = None,
+    llm_context: PolymarketLlmContext | None = None,
 ) -> AsyncIterator[StreamingSources]:
     proxy = preflight_network(parsed.config, secrets=secrets, registry=registry)
     for value, maximum in ((max_decoded_response_bytes, 33_554_432),
@@ -162,7 +161,7 @@ async def open_streaming_source_runtime(
                     match adapter, item.polymarket_options:
                         case PolymarketTop10Source(), PolymarketTop10Options() as native_options:
                             acquire = bind_polymarket_acquire(
-                                adapter, native_options, service=llm_service,
+                                adapter, native_options, context=llm_context,
                                 source_id=source.id, reporter=polling_reporter,
                             )
                     polling.append(OwnedPollingSource(adapter, PollBinding(

@@ -4,7 +4,10 @@ from typing import TYPE_CHECKING
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
-from relay_engine.application.polymarket_llm_runtime import bind_polymarket_acquire
+from relay_engine.application.polymarket_llm_runtime import (
+    PolymarketLlmContext,
+    bind_polymarket_acquire,
+)
 from relay_engine.domain.models import JsonValue, SourceBatch
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.polymarket_rendering import PreparedObservation
@@ -34,7 +37,8 @@ class PolymarketLlmBinderTests(IsolatedAsyncioTestCase):
         source = PolymarketTop10Source(PolymarketSettings())
         acquire = bind_polymarket_acquire(source, PolymarketTop10Options.model_validate({
             "llm_summary": {"enabled": True, "node": "summary"},
-        }), service=UnusedLlmService(), source_id="top10", reporter=None)
+        }), context=PolymarketLlmContext(UnusedLlmService(), "Test policy"),
+            source_id="top10", reporter=None)
         assert acquire is not None
         with (patch.object(PolymarketTop10Source, "fetch_observation", fetch),
               patch.object(PolymarketTop10Source, "fetch",
@@ -67,10 +71,11 @@ class PolymarketLlmBinderTests(IsolatedAsyncioTestCase):
             return next(pending)
 
         async def complete(
-            observation: PreparedObservation, llm: LlmService, *, node: str,
+            observation: PreparedObservation, llm: LlmService, *, system_prompt: str, node: str,
             timeout_seconds: float, source_id: str, reporter: PollingReporter | None,
         ) -> SourceBatch:
             self.assertIs(llm, service)
+            self.assertEqual(system_prompt, "Test policy")
             self.assertEqual((node, timeout_seconds, source_id, reporter),
                              ("summary", 0.25, "top10", None))
             received.append(observation)
@@ -79,7 +84,7 @@ class PolymarketLlmBinderTests(IsolatedAsyncioTestCase):
         source = PolymarketTop10Source(PolymarketSettings())
         acquire = bind_polymarket_acquire(source, PolymarketTop10Options.model_validate({
             "llm_summary": {"enabled": True, "node": "summary", "timeout_seconds": 0.25},
-        }), service=service, source_id="top10", reporter=None)
+        }), context=PolymarketLlmContext(service, "Test policy"), source_id="top10", reporter=None)
         assert acquire is not None
         with (patch.object(PolymarketTop10Source, "fetch_observation", fetch),
               patch.object(polymarket_summary, "shorten_observation", complete)):
