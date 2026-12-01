@@ -254,7 +254,7 @@ Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 
 ## Polymarket 标题精简
 
 先在操作 YAML 配置实际 `llm.nodes`，再为目标 `polymarket_top10` Source 显式设置
-`options.llm_summary.enabled: true` 和 `node`。默认关闭，完整字段、可见标题冻结与整份回退
+`options.llm_summary.enabled: true` 和 `node`。默认关闭，完整字段、可见标题冻结与逐事件回退
 见[配置指南](configuration-validation.md#polymarket-llm-title-shortening)。启用意味着 provider
 会处理标题及必要上下文；它使用独立服务的直连 HTTPS，不受 Matrix E2EE 或 pipeline 代理保护。
 
@@ -273,13 +273,22 @@ Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 
 不修改进程环境，也不改变注入 `SessionFactory` 的 keyword 契约。显式 opener 调用方须自行传入
 借用服务或 owned 路径及所需环境。修改配置、node 或凭证后，按停止、drain、重启流程重新打开。
 
-精简在采集 deadline 结束后使用独立预算，默认八秒；node 自身超时可更早生效。
-一个 logical call 可含 native SDK 重试，功能自身不重试、拆批或补问。
-预算到期后须取消并等待实际调用排空，随后才提交原文、接纳该来源的下一轮或关闭 owned service；
+提示词独立存放于 `src/relay_engine/infrastructure/prompts/polymarket_shortening.txt`。
+启用 native 精简时，每次启动在服务、Sources 和 SQLite 创建前读取一次 UTF-8 文本，
+同一会话的所有来源与轮询复用它。修改文件后按停止、drain、重启流程生效；运行中不自动重读。
+文件缺失、不可读、UTF-8 无效或内容为空会拒绝启动；只读 `config check` 不读取提示词。
+使用已安装包时须修改实际部署包内对应的 `prompts/polymarket_shortening.txt`。
+
+精简在采集 deadline 结束后按父事件顺序执行；每个事件独立调用一次，使用默认八秒预算，
+整份摘要的耗时会累加，node 自身超时可更早生效。请求与回复均为
+`title` 和 `markets[{id,label}]`，ID 沿用当前父事件内原始子项序号，必须原样返回且顺序一致。
+一个 logical call 可含 native SDK 重试，功能自身不重试或补问。
+预算到期后须取消并等待实际调用排空，随后才回退当前事件并继续后续事件；
 不能提前释放单来源执行占用。退出 opener 前先 drain 已接纳的 poll/completion work，再关闭自有服务，
 反复取消也不能跳过 physical drain。其他已入库投递仍可继续处理。
 
-最终选择的精简或原文正文与 checkpoint 原子提交。checkpoint v1、有序 parent IDs signature、
+预期失败只保留当前父事件原文，其他成功事件仍保留精简结果；最终合成一份通知，
+正文与 checkpoint 原子提交。checkpoint v1、有序 parent IDs signature、
 revision 与 external ID 行为保持原样，LLM 配置和 prompt 不进入 routing snapshot。
 正常模式下回退已提交后，相同有序 IDs 会抑制再次推理；provider 恢复或修改 node、prompt、标题
 不会补发。`options.debug` 仍为每次有效观察生成新 revision 并采用该 Source 的 `external_id` 去重，

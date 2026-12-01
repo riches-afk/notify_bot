@@ -104,12 +104,14 @@ Runtime 使用既有配置的 JSON sink，不受 `engine.log_level` 阈值过滤
 ### Polymarket 标题精简回退
 
 可选 `llm_summary` 的预期调用失败、独立超时或结果校验失败，报告
-`code=summary_shortening_fallback` 并保留整份原始摘要。每份失败摘要至多一条有界 ERROR，
-只报告首个确定问题。默认 Runtime 使用既有 JSON sink、级别过滤和有界 observation buffer；
+`code=summary_shortening_fallback` 并保留当前父事件原文，其他事件的有效精简继续使用。
+每个失败父事件至多一条有界 ERROR，只报告该事件的首个确定问题。
+默认 Runtime 使用既有 JSON sink、级别过滤和有界 observation buffer；
 `CRITICAL` 会过滤此记录，显式 opener 的 reporter 输出由调用方负责。
 
 详情只含配置的安全 `source_id`、固定 `fallback: true`、枚举 `stage` / `failure_code`、
 静态字段类别、有界 parent/child 显示位置、数量和实测耗时，未观察值保持 `null`。
+`parent_slot` 指原榜单位置，`parent_count` 为 `1`，`child_count` 为当前事件的可见子项数。
 JSON 语法位置可含行列，不含片段。独立服务的 `LlmError` 仅提供安全 `code` 和可选
 `status_code`；不能据此推断 SDK attempts、退避时间或远端执行次数。
 这条安全回退报告即使在 DEBUG 下也不记录标题、prompt、模型输出、上游或 provider response IDs、
