@@ -37,8 +37,9 @@ stderr 输出 `invalid runtime configuration`，不附路径或操作系统错�
 
 ## 选择级别
 
-阈值按 `DEBUG < INFO < WARNING < ERROR < CRITICAL` 过滤，仅减少输出，
+常规引擎记录按 `DEBUG < INFO < WARNING < ERROR < CRITICAL` 阈值过滤，仅减少输出，
 不改变重试、DLQ、持久化或退出码。配置不支持 hot reload，修改级别或路径须停止、drain 后重启。
+显式 `llm.debug: true` 的调用诊断独立于此阈值，见下文。
 
 | `engine.log_level` | 保留的级别 | 用途与盲区 |
 | --- | --- | --- |
@@ -55,15 +56,41 @@ stderr 输出 `invalid runtime configuration`，不附路径或操作系统错�
 落库操作成功也可能只是保存失败结果，不能当作所有目标已送达或远端已读。
 重试、终态和不确定发送须对照持久化队列与 DLQ 历史；没有 ERROR 不等于投递成功。
 
-DEBUG 仅增加安全 ID、数量、内容种类和实测耗时等白名单细节，不是原始协议跟踪。
+`engine.log_level: DEBUG` 仅增加安全 ID、数量、内容种类和实测耗时等白名单细节，不是原始协议跟踪。
 日志时间可能是观察时间或批次发布时间，不是远端收取时间；不能据此推算单条工作的端到端延迟，
 未测量的耗时也不是 `0`。取消或缺少完成记录不证明事务已回滚。
 Apprise 的 Boolean 失败不能证明 HTTP 状态、Retry-After 或远端消息 ID。
 
-**即使 DEBUG，也不得记录请求/响应正文、完整消息或 payload、授权值、token、凭证、
-完整 URL，以及预期 SDK 错误字符串原文。** 配置 ID 本身也不能含秘密。
+**除下述用户显式启用的 LLM 调用诊断外，即使 DEBUG，也不得记录请求/响应正文、完整消息或
+payload、授权值、token、凭证、完整 URL，以及预期 SDK 错误字符串原文。** 配置 ID 本身也不能含秘密。
 仅使用可信插件；引擎白名单与 SDK 日志保护不是第三方日志或 traceback 的沙箱。
 分享记录前人工核查，只保留时间、退出码、安全类别及必要的关联 ID。
+
+### LLM 完整调用诊断
+
+根 `llm.debug` 是严格布尔值，默认 `false`，与 Source `options.debug` 无关。
+关闭时继续抑制 owned SDK/HTTP logger，保留现有安全报告与错误；引擎 DEBUG 不会开启正文记录。
+显式设为 `true` 后，同一次 logical call 通过 `call_id` 关联以下完整调用记录：
+
+- 完整 system/user prompts 与实际请求参数；每次实际 HTTP attempt（含 SDK 重试）带 attempt ordinal，
+  不把配置的 `max_retries` 当作已发生次数。
+- 收到的完整 response/error body，不截断；实际 HTTP status、安全 headers 与实测耗时。
+  没有 HTTP response 的错误明确标记，不编造 status、body 或 provider/SDK metadata。
+- 可用的 model、response ID、usage、finish reason 和 provider extras，只记录实际返回或观察到的数据，
+  不补造缺失信息。
+- 调用成功、失败、超时或取消的终态；预期 SDK 失败的底层异常链保存在终态
+  `payload.sdk_errors` 中，错误正文与凭据先脱敏，公开 `LlmError` 仍只含安全信息。
+
+每条记录包含 `stage`（`call`、`request`、`response`、`result`）、`timestamp_ms`、`duration_ms`、
+node 和 `call_id`；HTTP 尝试另带 `attempt_no`。`body` 保留完整正文，`payload` 保留解析后的内容。
+`body_complete: false` 表示响应正文读取中断；非 UTF-8 正文用可逆的 Latin-1 表示，并注明 `body_encoding`。
+同次调用的记录在调用结束后统一脱敏、按观察顺序写入，以遮蔽稍后响应中识别出的凭据回显；
+调用进行中尚未写出记录，不代表没有发起请求。不同调用仍按各自 `call_id` 关联。
+
+Runtime 使用既有配置的 JSON sink，不受 `engine.log_level` 阈值过滤；独立 `open_llm()`
+向 stderr 输出相同记录 schema 的 JSON。凭证、授权和 cookie 值始终脱敏，包括认证 header
+及 `Cookie` / `Set-Cookie`；普通 prompt/response 内容按设计完整保留，可能包含敏感信息。
+此 opt-in 仅放开 LLM 调用正文与 provider 元数据，不改变其他日志、inspection 或安全 `LlmError` 的边界。
 
 ### Polymarket 可选详情解析回退
 
@@ -85,8 +112,9 @@ Apprise 的 Boolean 失败不能证明 HTTP 状态、Retry-After 或远端消息
 静态字段类别、有界 parent/child 显示位置、数量和实测耗时，未观察值保持 `null`。
 JSON 语法位置可含行列，不含片段。独立服务的 `LlmError` 仅提供安全 `code` 和可选
 `status_code`；不能据此推断 SDK attempts、退避时间或远端执行次数。
-DEBUG 也不记录标题、prompt、模型输出、上游或 provider response IDs、model metadata、
-完整 URL、凭证、原始异常、校验输入或 traceback。
+这条安全回退报告即使在 DEBUG 下也不记录标题、prompt、模型输出、上游或 provider response IDs、
+model metadata、完整 URL、凭证、原始异常、校验输入或 traceback。
+显式开启 `llm.debug` 时，完整调用信息由上述调用诊断记录输出。
 
 这条报告与 `parent_parse_fallback` 独立，不增加 source-fetch failure 计数或更新 last-success。
 原文成功提交后仍走既有 `poll_ok`；日志本身不证明入库、投递或模型语义正确。
@@ -105,7 +133,7 @@ INFO 周期聚合包含 `observation_records_dropped_total`、`diagnostic_record
 
 运行中已知的写入、flush、关闭错误仅尽力计数，不递归写日志；文件故障不会回退到 stderr。
 故障期间或最后一次聚合后的错误可能无法报告，计数不是完整故障审计。
-持续监控日志空间及采集链路，尤其是 DEBUG 期间。
+持续监控日志空间及采集链路，尤其是 DEBUG 或 `llm.debug: true` 期间。
 
 日志 I/O 在事件循环外串行执行。停止时须等待实际 SDK、数据库和日志 I/O 收尾，即物理 drain；
 宽限期到期或重复取消不能跳过它。归档、替换、截断日志或修改输出路径前，
@@ -122,7 +150,8 @@ INFO 周期聚合包含 `observation_records_dropped_total`、`diagnostic_record
    `health` 检查近期运行观测与数据库可读性，不代表来源、SDK 或 provider 健康。
    运行观测失效时仍应查看数据库 gauges。
 4. 需要细节时，在获准维护窗口停止并 drain，切到 DEBUG 后正常重启唯一 Runtime。
-   按工作 ID 和阶段关联，结合丢弃、写入失败计数及队列/DLQ 判断缺口，不索取正文或原始异常。
+   按工作 ID 和阶段关联，结合丢弃、写入失败计数及队列/DLQ 判断缺口；常规排错只使用安全字段。
+   LLM 完整调用诊断须另行显式设置 `llm.debug: true`，仅切换引擎 DEBUG 不会开启。
    通用 `ws_json` 没有 replay/checkpoint，`gap_risk` 只表示可能丢失，不证明已恢复。
-5. 处理后按同样启停流程恢复 INFO，继续观察队列、DLQ 和空间趋势。
+5. 处理后按同样启停流程恢复 INFO，并将启用过的 `llm.debug` 恢复为 `false`，继续观察队列、DLQ 和空间趋势。
    DLQ 重投是写操作，应按运行手册另行评估，不能作为检查日志的步骤。

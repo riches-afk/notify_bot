@@ -225,11 +225,19 @@ asyncio.run(main())
 `length` 保留部分文本并设为 `False`，null content 转为空部分文本，不自动续写。
 可选 `model`、`response_id`、`usage` 只保留可用 provider 数据；`LlmUsage` 的 `prompt_tokens`、
 `completion_tokens`、`total_tokens` 各自可为 `None`，不推算缺失总数。repr 隐藏正文、元数据与计数；
-业务正文须显式读取 `reply.text`，不要写入诊断日志。
+业务正文须显式读取 `reply.text`；默认不写入诊断日志，完整调用记录仅由下述显式 opt-in 开启。
 
 预期失败为 `LlmError`，只含安全 `code`、可选最终 HTTP `status_code` 与固定 `message`；
 `str(error)` 不含 provider 原文或 SDK 响应。调用方取消和未识别的程序错误继续传播。
 配置或凭证预检失败使用 `ConfigurationError`；成功进入 context 不证明凭证有效或 provider 可用。
+
+根 `llm.debug` 是严格布尔值，默认 `false`，与 Source `options.debug` 无关。
+显式设为 `true` 才记录完整 prompts、请求参数、实际 HTTP attempts/重试及不截断的 response/error body，
+并附实际可用的状态、安全 headers、耗时与 provider 元数据；凭证、授权和 cookie 值始终脱敏，
+普通内容可能包含敏感信息。没有 HTTP response 时明确标记，不编造 provider status 或 SDK 元数据。
+Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 `open_llm()` 向 stderr
+输出相同记录 schema。关闭时保留 SDK 日志抑制及现有安全报告、`LlmError`；引擎 DEBUG 本身不会开启正文。
+完整字段与隐私例外见[LLM 调用诊断](logging.md#llm-完整调用诊断)。
 
 离开 context 前须停止提交新调用，并等待全部在途调用完成，或逐个 `cancel()` 后
 `await asyncio.gather(*tasks, return_exceptions=True)`。服务不登记或自动排空业务调用；
@@ -274,7 +282,7 @@ asyncio.run(main())
 最终选择的精简或原文正文与 checkpoint 原子提交。checkpoint v1、有序 parent IDs signature、
 revision 与 external ID 行为保持原样，LLM 配置和 prompt 不进入 routing snapshot。
 正常模式下回退已提交后，相同有序 IDs 会抑制再次推理；provider 恢复或修改 node、prompt、标题
-不会补发。debug 仍为每次有效观察生成新 revision 并采用该 Source 的 `external_id` 去重，
+不会补发。`options.debug` 仍为每次有效观察生成新 revision 并采用该 Source 的 `external_id` 去重，
 非空观察可每轮推理，空列表零调用。正常模式 `content_window` 仍按正文弱去重，精简可改变内容 hash。
 
 投递重试和重启续跑复用 durable 正文，不重新调用模型；推理完成但提交前崩溃则可能再次推理和计费。

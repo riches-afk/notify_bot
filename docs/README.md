@@ -109,10 +109,12 @@ restoring the inbox; never resume the same device from an old crypto-state backu
 
 Supply credentials through supported secret references or private credential
 files. Keep secrets out of public configuration literals and historical snapshots;
-validation and hashing aren't arbitrary-secret scanners. Engine logs and inspection
-output exclude credentials, authorization values, complete URLs, payloads and raw
-expected SDK errors. Databases and backups still contain message content and need
-access controls; Matrix E2EE doesn't encrypt the local inbox as a whole.
+validation and hashing aren't arbitrary-secret scanners. Normal engine logs and
+inspection output exclude credentials, authorization values, complete URLs, payloads
+and raw expected SDK errors. Explicit `llm.debug: true` permits full LLM call
+diagnostics with credential redaction; see [logging](logging.md#llm-完整调用诊断).
+Databases, backups and enabled full-call diagnostics contain message content and
+need access controls; Matrix E2EE doesn't encrypt the local inbox as a whole.
 
 Keep TLS verification and credential-origin boundaries intact. Don't forward
 credentials across an untrusted origin or TLS downgrade. When explicitly enabled,

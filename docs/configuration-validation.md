@@ -72,12 +72,13 @@ for explicitly enabled native Polymarket title shortening, which defaults to off
 The [general example](../configs/relay.example.yaml) has a commented two-node block;
 use actual endpoints/models in your `runtime/` relay file.
 
-The first two fields below belong to `llm`; the rest belong to each `llm.nodes` entry.
+The first three fields below belong to `llm`; the rest belong to each `llm.nodes` entry.
 
 | Field | Required/default | Meaning |
 | --- | --- | --- |
 | `nodes` | Required, nonempty mapping | ASCII names matching `^[A-Za-z0-9_-]+$`. |
 | `default_node` | Required | Exact configured node name; no first-entry fallback. |
+| `debug` | `false` | Strict boolean; explicit `true` enables full invocation diagnostics for configured nodes. Separate from Source `options.debug`. |
 | `base_url` | Required | HTTPS API root with host and valid port; no embedded credentials, query, fragment, backslashes, whitespace or control characters. The SDK appends the operation path to this root. |
 | `api_key_env` | Required | Bare environment name matching `^[A-Za-z_][A-Za-z0-9_]*$`; no literal key or interpolation. |
 | `model` | Required | Nonblank valid Unicode, preserved exactly. Neither model nor base URL may contain `${`. |
@@ -92,6 +93,13 @@ The first two fields below belong to `llm`; the rest belong to each `llm.nodes` 
 LLM numeric fields reject booleans and numeric strings; integer fields don't coerce
 floats. Unknown fields are rejected. Absent/null `max_output_tokens` and
 `temperature` are omitted from requests. LLM retries are independent of pipeline `retry`.
+
+`llm.debug` rejects strings, numbers and null; omission keeps it off.
+`engine.log_level: DEBUG` alone never enables prompt/body logging. Explicit
+`llm.debug: true` permits full prompts, request parameters and untruncated
+response/error bodies, with credential/auth/cookie values redacted. Ordinary
+content may contain sensitive information by design. Attempt correlation, metadata
+and output destinations are described in [LLM diagnostics](logging.md#llm-完整调用诊断).
 
 `config check` checks only that each configured LLM key name exists, without reading
 values or constructing clients. Empty or unusable values pass this names-only stage;

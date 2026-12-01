@@ -115,11 +115,12 @@ routes:
           missing_field: reject
     target_ids: [telegram_alerts]
 
-# Optional independent LLM service; pipeline run never invokes it.
+# Optional LLM service; native title shortening must be enabled separately.
 # Use the same runtime/ relay file. Replace these .example endpoints and
 # non-operational demonstration model names with your provider's settings.
 # Direct verified HTTPS only; network.proxy and environment proxies don't apply.
 # llm:
+#   debug: false  # Strict boolean; true opts in to full invocation diagnostics.
 #   default_node: primary
 #   nodes:
 #     primary:
