@@ -1,6 +1,5 @@
 import asyncio
 import json
-import os
 import sqlite3
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, closing
@@ -37,6 +36,7 @@ class PolymarketLlmDeliveryFixture(IsolatedAsyncioTestCase):
             def __init__(self) -> None:
                 self.calls: list[tuple[str, str | None, str | None]] = []
                 self.text = COMPACT_REPLY
+                self.texts: list[str] = []
                 self.complete_reply = True
                 self.finish_reason: Literal["stop", "length"] = "stop"
                 self.error: LlmError | RuntimeError | TimeoutError | None = None
@@ -63,7 +63,8 @@ class PolymarketLlmDeliveryFixture(IsolatedAsyncioTestCase):
                         raise self.error
                     assert node is not None
                     return LlmReply(
-                        text=self.text, node=node, model="private-model-canary",
+                        text=self.texts.pop(0) if self.texts else self.text,
+                        node=node, model="private-model-canary",
                         response_id="private-response-canary", finish_reason=self.finish_reason,
                         complete=self.complete_reply, usage=None,
                     )
@@ -72,7 +73,7 @@ class PolymarketLlmDeliveryFixture(IsolatedAsyncioTestCase):
 
         self.service = BorrowedService()
         directory = self.enterContext(TemporaryDirectory(
-            prefix="polymarket-delivery-", dir=os.environ.get("TMPDIR", "runtime"),
+            prefix="polymarket-delivery-",
         ))
         self.root = Path(directory)
         self.path = self.root / "inbox.db"

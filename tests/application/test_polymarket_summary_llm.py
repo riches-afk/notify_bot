@@ -24,7 +24,7 @@ class PolymarketSummaryGuardTests(IsolatedAsyncioTestCase):
             # When optional completion is requested.
             result = await shorten_observation(
                 prepared, service, node="summary", timeout_seconds=1,
-                source_id="feed", reporter=reports,
+                source_id="feed", reporter=reports, system_prompt="Test policy",
             )
             # Then it is a silent identity operation without inference dependencies.
             self.assertIs(result, prepared.original_batch)
@@ -40,7 +40,7 @@ class PolymarketSummaryGuardTests(IsolatedAsyncioTestCase):
         ):
             result = await shorten_observation(
                 prepared, service, node="summary", timeout_seconds=1,
-                source_id="feed", reporter=reports,
+                source_id="feed", reporter=reports, system_prompt="Test policy",
             )
         # Then the original survives, with one measured, safe report and no call.
         self.assertIs(result, prepared.original_batch)
@@ -64,7 +64,7 @@ class PolymarketSummaryGuardTests(IsolatedAsyncioTestCase):
         with self.assertLogs("relay_engine.application.polymarket_summary", level="ERROR") as logs:
             result = await shorten_observation(
                 prepared, service, node="summary", timeout_seconds=1,
-                source_id="feed", reporter=None,
+                source_id="feed", reporter=None, system_prompt="Test policy",
             )
         # Then exactly one safe record explains the fallback without payload or traceback.
         self.assertIs(result, prepared.original_batch)
@@ -79,15 +79,13 @@ class PolymarketSummaryGuardTests(IsolatedAsyncioTestCase):
 class PolymarketSummaryReplyTests(IsolatedAsyncioTestCase):
     async def test_shortens_one_digest_and_preserves_metadata_when_reply_is_valid(self) -> None:
         # Given an eligible digest and one real public reply value.
-        from relay_engine.domain.polymarket_shortening import POLYMARKET_SHORTENING_SYSTEM_PROMPT
-
         prepared, service, reports = observation(), Service(), Reports()
         service.result = reply(reply_text())
         original = prepared.original_batch.model_dump_json()
         # When the single logical completion succeeds.
         result = await shorten_observation(
             prepared, service, node="summary", timeout_seconds=1,
-            source_id="feed", reporter=reports,
+            source_id="feed", reporter=reports, system_prompt="Test policy",
         )
         # Then only the visible titles change; every identity and quote survives.
         self.assertEqual(result.events[0].content, TextContent(text=(
@@ -102,9 +100,9 @@ class PolymarketSummaryReplyTests(IsolatedAsyncioTestCase):
                           prepared.original_batch.checkpoint))
         self.assertEqual(prepared.original_batch.model_dump_json(), original)
         (prompt, system, node), = service.calls
-        self.assertEqual((system, node), (POLYMARKET_SHORTENING_SYSTEM_PROMPT, "summary"))
+        self.assertEqual((system, node), ("Test policy", "summary"))
         request = json.loads(prompt)
-        self.assertEqual([child["ordinal"] for child in request["parents"][0]["children"]], [7, 2])
+        self.assertEqual([child["id"] for child in request["markets"]], [7, 2])
         self.assertEqual(reports.items, [])
 
     async def test_returns_original_without_report_when_all_titles_are_unchanged(self) -> None:
@@ -114,7 +112,7 @@ class PolymarketSummaryReplyTests(IsolatedAsyncioTestCase):
         # When the validator accepts the unchanged patch.
         result = await shorten_observation(
             prepared, service, node="summary", timeout_seconds=1,
-            source_id="feed", reporter=reports,
+            source_id="feed", reporter=reports, system_prompt="Test policy",
         )
         # Then identity is preserved without treating the result as a failure.
         self.assertIs(result, prepared.original_batch)
@@ -135,7 +133,7 @@ class PolymarketSummaryReplyTests(IsolatedAsyncioTestCase):
                 # When one reply is rejected, including parseable truncated replies.
                 result = await shorten_observation(
                     prepared, service, node="summary", timeout_seconds=1,
-                    source_id="feed", reporter=reports,
+                    source_id="feed", reporter=reports, system_prompt="Test policy",
                 )
                 # Then fallback is whole-batch identity, with actual UTF-8 measurements.
                 self.assertIs(result, prepared.original_batch)
@@ -164,7 +162,7 @@ class PolymarketSummaryReplyTests(IsolatedAsyncioTestCase):
             SummaryShorteningDetail(stage="label", failure_code="label_expanded", field="label",
                                     parent_slot=1, child_slot=2),
             SummaryShorteningDetail(stage="render", failure_code="render_limit",
-                                    field="serialized_event"),
+                                    field="serialized_event", parent_slot=1),
         )
         for issue in issues:
             prepared, service, reports = observation(), Service(), Reports()
@@ -176,7 +174,7 @@ class PolymarketSummaryReplyTests(IsolatedAsyncioTestCase):
             )):
                 result = await shorten_observation(
                     prepared, service, node="summary", timeout_seconds=1,
-                    source_id="feed", reporter=reports,
+                    source_id="feed", reporter=reports, system_prompt="Test policy",
                 )
                 # Then the whole original returns and the exact safe issue location survives.
                 self.assertIs(result, prepared.original_batch)
@@ -203,7 +201,7 @@ class PolymarketSummaryReplyTests(IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError) as raised:
             await shorten_observation(
                 observation(oversized=True), Service(), node="summary", timeout_seconds=1,
-                source_id="feed", reporter=BrokenReporter(),
+                source_id="feed", reporter=BrokenReporter(), system_prompt="Test policy",
             )
         # Then the fault propagates rather than manufacturing a successful fallback.
         self.assertIs(raised.exception, fault)

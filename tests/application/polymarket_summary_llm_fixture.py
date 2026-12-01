@@ -44,14 +44,13 @@ def reply_text(*, unchanged: bool = False) -> str:
     plan = prepared.render_plan
     assert plan is not None
     parent = plan.parents[0]
-    return json.dumps({"version": 1, "parents": [{
-        "ordinal": 1,
+    return json.dumps({
         "title": parent.title if unchanged else "2027 French presidential election winner",
-        "children": [
-            {"ordinal": 7, "label": parent.children[0].label if unchanged else "Camille Dupont"},
-            {"ordinal": 2, "label": parent.children[1].label if unchanged else "Alex Martin"},
+        "markets": [
+            {"id": 7, "label": parent.children[0].label if unchanged else "Camille Dupont"},
+            {"id": 2, "label": parent.children[1].label if unchanged else "Alex Martin"},
         ],
-    }]})
+    })
 
 
 def reply(

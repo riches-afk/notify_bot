@@ -14,7 +14,7 @@ type SummaryShorteningFailureCode = Literal[
 ]
 type SummaryShorteningField = Literal[
     "input", "reply", "complete", "finish_reason", "text", "document", "version", "parents",
-    "ordinal", "title", "children", "label", "rendered_text", "serialized_event",
+    "ordinal", "title", "children", "label", "rendered_text", "serialized_event", "id", "markets",
 ]
 type SummaryShorteningStopReason = Literal[
     "non_retryable", "attempts_exhausted", "deadline_exceeded", "retry_after_exceeds_budget",

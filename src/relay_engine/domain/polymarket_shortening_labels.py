@@ -1,13 +1,11 @@
-from dataclasses import replace
 from typing import Final
 from unicodedata import category, normalize
 
-from relay_engine.domain.polymarket_rendering import ParentTitleSlot
+from relay_engine.domain.polymarket_rendering import ParentTitleReplacement, ParentTitleSlot
 from relay_engine.domain.polymarket_shortening_errors import (
     SummaryShorteningDetail,
     SummaryShorteningError,
 )
-from relay_engine.domain.polymarket_shortening_schema import ShorteningParent
 
 _UNSAFE_CATEGORIES: Final = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 
@@ -20,9 +18,6 @@ def validate_shortened_label(
     if (not candidate.strip() or candidate != " ".join(candidate.split())
             or any(category(character) in _UNSAFE_CATEGORIES for character in candidate)):
         raise SummaryShorteningError(location)
-    if (len(candidate) > len(original)
-            or len(candidate.encode("utf-8")) > len(original.encode("utf-8"))):
-        raise SummaryShorteningError(replace(location, failure_code="label_expanded"))
 
 
 def _identity(label: str) -> str:
@@ -30,7 +25,7 @@ def _identity(label: str) -> str:
 
 
 def validate_shortened_children(
-    original: ParentTitleSlot, candidate: ShorteningParent, parent_slot: int,
+    original: ParentTitleSlot, candidate: ParentTitleReplacement, parent_slot: int,
 ) -> None:
     for child_slot, (child, replacement) in enumerate(zip(
         original.children, candidate.children, strict=True,

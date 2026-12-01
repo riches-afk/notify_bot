@@ -175,7 +175,7 @@ feature. The [profile](../configs/polymarket-matrix.example.yaml) shows these de
 | --- | --- |
 | `enabled` | Strict boolean, default `false`. |
 | `node` | Default `null`; when provided, a valid node name. An enabled Source requires an explicit node in root `llm.nodes`, without fallback to `llm.default_node`. |
-| `timeout_seconds` | Default `8`; finite positive number, rejecting booleans and numeric strings. A separate shortening budget after acquisition finishes. |
+| `timeout_seconds` | Default `8`; finite positive number, rejecting booleans and numeric strings. A separate budget for each parent event after acquisition finishes. |
 
 Unknown fields are rejected. Configure actual endpoints, models and credential
 references under [Independent LLM Nodes](#independent-llm-nodes) in your operational
@@ -187,27 +187,43 @@ Cold inspection doesn't acquire an LLM-secret dependency.
 
 After validation, classification and unchanged-ID suppression, original rendering
 admits whole detail blocks under the existing budgets and freezes all visible title
-slots. One eligible nonempty digest makes at most one logical `complete()` call for
-all its visible titles. Disabled, suppressed and empty observations make none.
+slots. Each selected parent event makes one independent logical `complete()` call,
+including title-only parents. Calls run sequentially with separate deadlines, so
+total shortening time accumulates across parents. Disabled, suppressed and empty
+observations make none.
 The model can replace titles only: parent order, selected children, outcome labels,
 quotes, counts, links and volume stay local and unchanged. Shorter titles never
 admit detail blocks omitted from the original digest. There's no global LLM Processor.
 
-Only a complete `stop` reply containing one strict JSON result is accepted. Every
-title must retain its original slot, order and parent association; changed labels
-must satisfy text, length and sibling-distinction checks. No partial result or
-repair is used. Input/reply text limits are `32768`/`65536` UTF-8 bytes; final text
+Each request and reply has exactly `title` and `markets`, with each market containing
+an integer `id` and a `label`. IDs retain the original child ordinals within that
+parent; they are request-local identifiers, not upstream market IDs. A complete
+`stop` reply must contain one strict JSON result with exactly the supplied IDs,
+count and order. Changed text must satisfy safety and sibling-distinction checks.
+Individual titles or labels may grow only when that parent's combined title/label
+code-point count and UTF-8 bytes both do not grow; budgets cannot move between parents.
+Input/reply text limits are `32768`/`65536` UTF-8 bytes per call; the final aggregate
 must still fit `6000` bytes and the actual caller/engine serialized-event limit.
-An expected `LlmError`, owned timeout or any result/budget failure rejects the whole
-model result and retains the original digest. Invalid original rendering remains
-a Source failure. External cancellation and unexpected faults propagate.
+An expected `LlmError`, owned timeout or result/budget failure retains only that
+parent's original text, preserving successful siblings. No invalid parent result
+is partially applied or repaired. Invalid original rendering remains a Source
+failure. External cancellation and unexpected faults propagate.
+
+The system prompt is an editable UTF-8 package resource at
+`src/relay_engine/infrastructure/prompts/polymarket_shortening.txt` in a source checkout.
+Eligible native startup reads it once, before opening services, sources or SQLite,
+and shares that text across sources and polls for the session. Missing, unreadable,
+invalid UTF-8 or blank resources reject startup. Disabled native shortening and
+custom-registry composition do not load it. Edits take effect on the next startup;
+offline configuration checks do not load the resource. For a packaged deployment,
+edit the deployed package resource rather than an unused source checkout.
 
 The feature owns no retry loop. The selected node's native SDK `max_retries` may
 produce several HTTP attempts within one logical call and the shortening budget.
 Logical timeout requests cancellation; physical drain can exceed that budget.
 Structural checks can't prove semantic fidelity: valid output can still change
-negation, conditions, names, thresholds or dates. The provider receives visible
-titles and necessary ordinal/classification/outcome-label context; Matrix E2EE
+negation, conditions, names, thresholds or dates. The provider receives one event's
+visible title, selected market labels and request-local IDs; Matrix E2EE
 doesn't cover that processing. See [runtime ownership and recovery](operating-runbook.md#polymarket-标题精简)
 and [fallback diagnostics](logging.md#polymarket-标题精简回退).
 

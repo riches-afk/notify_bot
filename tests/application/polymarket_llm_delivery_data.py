@@ -31,12 +31,12 @@ COMPACT_TEXT: Final = (
     "Camille Dupont (market-implied probabilities):\n  Yes: 60.00%\n"
     "Alex Martin (market-implied probabilities):\n  Yes: 40.00%"
 )
-COMPACT_REPLY: Final = json.dumps({"version": 1, "parents": [{
-    "ordinal": 1, "title": "2027 French presidential election winner", "children": [
-        {"ordinal": 7, "label": "Camille Dupont"},
-        {"ordinal": 2, "label": "Alex Martin"},
+COMPACT_REPLY: Final = json.dumps({
+    "title": "2027 French presidential election winner", "markets": [
+        {"id": 7, "label": "Camille Dupont"},
+        {"id": 2, "label": "Alex Martin"},
     ],
-}]})
+})
 
 
 def election_page(identifier: str = "election") -> list[dict[str, JsonValue]]:

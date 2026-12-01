@@ -190,12 +190,12 @@ def test_delivers_selected_durable_text_when_native_summary_uses_real_llm_transp
     assert isinstance(user, dict) and user["role"] == "user"
     prompt = user["content"]
     assert isinstance(prompt, str)
-    assert json.loads(prompt)["parents"] == [{
-        "ordinal": 1, "title": PARENT_TITLE, "kind": "unknown", "children": [
-            {"ordinal": 7, "label": CAMILLE_QUESTION, "outcome_label": "Yes"},
-            {"ordinal": 2, "label": ALEX_QUESTION, "outcome_label": "Yes"},
+    assert json.loads(prompt) == {
+        "title": PARENT_TITLE, "markets": [
+            {"id": 7, "label": CAMILLE_QUESTION},
+            {"id": 2, "label": ALEX_QUESTION},
         ],
-    }]
+    }
     assert transport.source.records.qsize() == 1
     if outcome.fallback is None:
         assert [report.code for report in transport.reports.items] == ["poll_ok"]

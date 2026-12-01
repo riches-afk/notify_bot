@@ -21,7 +21,7 @@ dev = ["pytest", "pytest-xdist==3.8.0", "ruff", "mypy", "types-PyYAML"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"relay_engine.infrastructure" = ["migrations/*.sql"]
+"relay_engine.infrastructure" = ["migrations/*.sql", "prompts/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

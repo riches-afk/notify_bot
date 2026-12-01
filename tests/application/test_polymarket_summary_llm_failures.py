@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from relay_engine.application.polymarket_summary import shorten_observation
 from relay_engine.domain.llm import LlmError, LlmErrorCode
-from relay_engine.domain.polymarket_rendering import PreparedObservation
+from relay_engine.domain.polymarket_rendering import ParentTitleSlot
 from tests.application.polymarket_summary_llm_fixture import (
     Reports,
     Service,
@@ -29,7 +29,7 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
                 # When complete raises a classified error without application retries.
                 result = await shorten_observation(
                     prepared, service, node="summary", timeout_seconds=1,
-                    source_id="feed", reporter=reports,
+                    source_id="feed", reporter=reports, system_prompt="Test policy",
                 )
                 # Then one identity fallback copies only permitted observed scalar fields.
                 self.assertIs(result, prepared.original_batch)
@@ -57,7 +57,7 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
                 with self.assertRaises(type(fault)) as raised:
                     await shorten_observation(
                         prepared, service, node="summary", timeout_seconds=1,
-                        source_id="feed", reporter=reports,
+                        source_id="feed", reporter=reports, system_prompt="Test policy",
                     )
                 # Then its original identity propagates and no fallback is announced.
                 self.assertIs(raised.exception, fault)
@@ -73,7 +73,7 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
         # When the owned deadline cancels the one admitted completion.
         running = asyncio.create_task(shorten_observation(
             prepared, service, node="summary", timeout_seconds=0.01,
-            source_id="feed", reporter=reports,
+            source_id="feed", reporter=reports, system_prompt="Test policy",
         ))
         self.addAsyncCleanup(settle, service, running)
         try:
@@ -105,7 +105,7 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
                 before = asyncio.all_tasks()
                 running = asyncio.create_task(shorten_observation(
                     prepared, service, node="summary", timeout_seconds=timeout,
-                    source_id="feed", reporter=reports,
+                    source_id="feed", reporter=reports, system_prompt="Test policy",
                 ))
                 self.addAsyncCleanup(settle, service, running)
                 try:
@@ -140,7 +140,7 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
                 service.error = fault
                 running = asyncio.create_task(shorten_observation(
                     observation(), service, node="summary", timeout_seconds=0.01,
-                    source_id="feed", reporter=reports,
+                    source_id="feed", reporter=reports, system_prompt="Test policy",
                 ))
                 self.addAsyncCleanup(settle, service, running)
                 # When the cancelled operation is physically released and raises that defect.
@@ -163,7 +163,7 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
         monotonic = loop.time
         elapsed = 0.0
 
-        def build(prepared: PreparedObservation) -> str:
+        def build(parent: ParentTitleSlot, *, system_prompt: str) -> str:
             nonlocal elapsed
             elapsed = 2.0
             raise fault
@@ -174,7 +174,7 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
               self.assertRaises(TimeoutError) as raised):
             await shorten_observation(
                 observation(), service, node="summary", timeout_seconds=1,
-                source_id="feed", reporter=reports,
+                source_id="feed", reporter=reports, system_prompt="Test policy",
             )
         # Then timeout provenance preserves identity with no inference or fallback.
         self.assertIs(raised.exception, fault)
@@ -190,17 +190,17 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
         monotonic = loop.time
         elapsed = 0.0
 
-        def build(prepared: PreparedObservation) -> str:
+        def build(parent: ParentTitleSlot, *, system_prompt: str) -> str:
             nonlocal elapsed
             elapsed = 2.0
-            return build_shortening_prompt(prepared)
+            return build_shortening_prompt(parent, system_prompt=system_prompt)
 
         # When synchronous pure work crosses the deadline before a reply can settle.
         with (patch.object(loop, "time", side_effect=lambda: monotonic() + elapsed),
               patch("relay_engine.domain.polymarket_shortening.build_shortening_prompt", build)):
             result = await shorten_observation(
                 prepared, service, node="summary", timeout_seconds=1,
-                source_id="feed", reporter=reports,
+                source_id="feed", reporter=reports, system_prompt="Test policy",
             )
         # Then the elapsed pure work selects timeout fallback rather than a successful patch.
         report, = reports.items
@@ -218,7 +218,7 @@ class PolymarketSummaryFailureTests(IsolatedAsyncioTestCase):
                     side_effect=fault), self.assertRaises(RuntimeError) as raised):
             await shorten_observation(
                 observation(), service, node="summary", timeout_seconds=1,
-                source_id="feed", reporter=reports,
+                source_id="feed", reporter=reports, system_prompt="Test policy",
             )
         # Then its identity propagates without a fallback or service admission.
         self.assertIs(raised.exception, fault)

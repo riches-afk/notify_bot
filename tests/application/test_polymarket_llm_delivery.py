@@ -44,12 +44,12 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                 self.assertEqual(node, "summary")
                 self.assertIsNotNone(system)
                 document = json.loads(prompt)
-                self.assertEqual(document["parents"], [{
-                    "ordinal": 1, "title": PARENT_TITLE, "kind": "unknown", "children": [
-                        {"ordinal": 7, "label": CAMILLE_QUESTION, "outcome_label": "Yes"},
-                        {"ordinal": 2, "label": ALEX_QUESTION, "outcome_label": "Yes"},
+                self.assertEqual(document, {
+                    "title": PARENT_TITLE, "markets": [
+                        {"id": 7, "label": CAMILLE_QUESTION},
+                        {"id": 2, "label": ALEX_QUESTION},
                     ],
-                }])
+                })
                 self.assertEqual([item.code for item in self.reports.items], ["poll_ok"])
                 self.reports.items.clear()
         self.assertEqual(self.server.records.qsize(), 2)
@@ -70,7 +70,7 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                     code="rate_limited", status_code=429,
                 ) if case == "provider" else None)
                 self.service.text = ("private-output-canary{" if case == "json" else json.dumps({
-                    "version": 1, "parents": [{"ordinal": 1, "title": "Election", "children": []}],
+                    "title": "Election", "markets": [],
                 }))
                 before = len(self.service.calls)
                 self.server.enqueue(response(election_page()))
@@ -102,9 +102,7 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
         identity = f"polymarket-top10:v1:1:{signature}"
         original = SourceEvent(external_id=identity, content=TextContent(text=text))
         cap = len(original.model_dump_json().encode("utf-8"))
-        self.service.text = json.dumps({"version": 1, "parents": [{
-            "ordinal": 1, "title": '"' * 80, "children": [],
-        }]})
+        self.service.text = json.dumps({"title": '"' * 80, "markets": []})
         for streaming in (False, True):
             with self.subTest(streaming=streaming):
                 self.path = self.root / f"caller-cap-{streaming}.db"
@@ -141,10 +139,8 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                      "markets": [quoted_market(question="h" * 900)]}
                     for index in range(2)
                 ]
-                self.service.text = json.dumps({"version": 1, "parents": [
-                    {"ordinal": 1, "title": "P1", "children": []},
-                    {"ordinal": 2, "title": "P2", "children": []},
-                ]})
+                self.service.texts = [json.dumps({"title": title, "markets": []})
+                                      for title in ("P1", "P2")]
                 self.server.enqueue(response(parents))
                 # When very short replacements are rendered against the frozen admission plan.
                 async with self.scope(self.configure()) as session:
@@ -153,9 +149,8 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                 # Then formerly omitted quotes, volume and URLs are still absent in durable text.
                 expected = "Polymarket Top 10 by 24h volume\n1. P1\n2. P2"
                 self.assertEqual(request.content, TextContent(text=expected))
-                self.assertEqual([item["children"] for item in json.loads(
-                    self.service.calls[-1][0],
-                )["parents"]], [[], []])
+                self.assertEqual([json.loads(prompt)["markets"]
+                                  for prompt, _, _ in self.service.calls[-2:]], [[], []])
                 signature = sha256(b'["0","1"]').hexdigest()
                 self.assert_durable(request, expected,
                                     identity=f"polymarket-top10:v1:1:{signature}")
