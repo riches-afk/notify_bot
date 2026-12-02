@@ -17,7 +17,7 @@ from tests.sources.polymarket_fixture import event, polymarket_source, response
 from tests.sources.polymarket_summary_fixture import binary_parent, digest_text
 
 POLICY: Final = frozenset({"100639", "21", "1"})
-HEADER: Final = "Polymarket Top 10 by 24h volume (excluding configured tags)"
+HEADER: Final = "Polymarket · TOP 10"
 BASE_QUERY: Final = [
     ("active", "true"), ("closed", "false"), ("archived", "false"),
     ("order", "volume24hr"), ("ascending", "false"), ("limit", "10"), ("offset", "0"),
@@ -48,9 +48,11 @@ class PolymarketTagFilterTests(IsolatedAsyncioTestCase):
                         ("exclude_tag_id", "1"), ("exclude_tag_id", "21"),
                         ("exclude_tag_id", "100639"),
                     ])
-                    lines = [f"{rank}. Eligible {identifier}"
+                    lines = [f"{rank:02d} · Eligible {identifier} "
+                             f"(https://polymarket.com/event/event-{identifier})\n"
+                             f"Vol：{rank - 1} · Mkts：0/0"
                              for rank, identifier in enumerate(selected, 1)]
-                    self.assertEqual(digest_text(batch), "\n".join([
+                    self.assertEqual(digest_text(batch), "\n\n".join([
                         HEADER, *(lines or ["No matching active events available."]),
                     ]))
                     signature = hashlib.sha256(json.dumps(
@@ -93,9 +95,11 @@ class PolymarketTagFilterTests(IsolatedAsyncioTestCase):
 
         expected = ("b", "d", "f", "h", "j", "k", "l", "m", "n", "o")
         self.assertEqual(len(requests), 1)
-        self.assertEqual(digest_text(batch).splitlines(), [
+        self.assertEqual(digest_text(batch).split("\n\n"), [
             HEADER,
-            *(f"{rank}. Catalog {identifier}" for rank, identifier in enumerate(expected, 1)),
+            *(f"{rank:02d} · Catalog {identifier} "
+              f"(https://polymarket.com/event/event-{identifier})\nVol：12.5 · Mkts：0/0"
+              for rank, identifier in enumerate(expected, 1)),
         ])
         signature = hashlib.sha256(b'["b","d","f","h","j","k","l","m","n","o"]').hexdigest()
         self.assertEqual(batch.events[0].external_id, f"polymarket-top10:v1:1:{signature}")
@@ -114,8 +118,9 @@ class PolymarketTagFilterTests(IsolatedAsyncioTestCase):
                             batch = await source.fetch(None)
                         self.assertEqual(server.records.qsize(), 1)
                         self.assertEqual(parse_qsl(server.records.get_nowait().query), BASE_QUERY)
-                        self.assertEqual(digest_text(batch), "Polymarket Top 10 by 24h volume\n" + (
-                            "1. Original title" if populated else "No active events available."
+                        self.assertEqual(digest_text(batch), "Polymarket · TOP 10\n\n" + (
+                            "01 · Original title (https://polymarket.com/event/event-legacy)\n"
+                            "Vol：12.5 · Mkts：0/0" if populated else "No active events available."
                         ))
 
     async def test_ignores_malformed_tags_when_policy_is_disabled(self) -> None:
@@ -128,43 +133,43 @@ class PolymarketTagFilterTests(IsolatedAsyncioTestCase):
                         server.enqueue(response([{**event("legacy"), "tags": tags}]))
                         batch = await source.fetch(None)
                         self.assertEqual(digest_text(batch),
-                                         "Polymarket Top 10 by 24h volume\n1. Parent event")
+                                         "Polymarket · TOP 10\n\n01 · Parent event "
+                                         "(https://polymarket.com/event/event-legacy)\n"
+                                         "Vol：12.5 · Mkts：0/0")
 
 
 class PolymarketTagBudgetTests(TestCase):
-    def test_rejects_complete_titles_when_enabled_header_exceeds_text_budget(self) -> None:
-        """Given ten titles fitting only the legacy header; When enabled; Then reject, never cut."""
+    def test_rejects_complete_titles_when_title_links_exceed_text_budget(self) -> None:
+        """Given ten oversized linked titles; When rendered under either policy; Then reject."""
         page = prepare_page(
             [event(str(index), "x" * 592) for index in range(10)],
             now=datetime(2026, 11, 26, tzinfo=UTC),
         )
-        legacy = observation_batch(page, None, MAX_EVENT_BYTES)
-        self.assertLessEqual(len(digest_text(legacy).encode()), 6000)
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled), self.assertRaises(SourceError) as raised:
+                observation_batch(page, None, MAX_EVENT_BYTES, tag_filter_enabled=enabled)
+            self.assertEqual(raised.exception.code, "limit")
 
-        with self.assertRaises(SourceError) as raised:
-            observation_batch(page, None, MAX_EVENT_BYTES, tag_filter_enabled=True)
-
-        self.assertEqual(raised.exception.code, "limit")
-
-    def test_rejects_complete_event_when_enabled_header_exceeds_serialized_budget(self) -> None:
-        """Given a serialized cap fitting legacy text; When enabled; Then include header bytes."""
-        page = prepare_page([event("1", "Full title")], now=datetime(2026, 11, 26, tzinfo=UTC))
+    def test_rejects_complete_event_when_linked_titles_exceed_serialized_budget(self) -> None:
+        """Given a cap one byte below the linked base; When rendered; Then reject the event."""
+        page = prepare_page([{"id": "1", "title": "Full title", "markets": {}}],
+                            now=datetime(2026, 11, 26, tzinfo=UTC))
         legacy = observation_batch(page, None, MAX_EVENT_BYTES)
         cap = len(legacy.events[0].model_dump_json().encode())
 
         with self.assertRaises(SourceError) as raised:
-            observation_batch(page, None, cap, tag_filter_enabled=True)
+            observation_batch(page, None, cap - 1, tag_filter_enabled=True)
 
         self.assertEqual(raised.exception.code, "limit")
 
-    def test_omits_optional_block_when_enabled_header_consumes_remaining_budget(self) -> None:
-        """Given a cap fitting legacy details; When enabled; Then retain the complete title only."""
+    def test_preserves_optional_block_when_tag_policy_uses_the_same_compact_header(self) -> None:
+        """Given a cap fitting unfiltered details; When enabled; Then preserve the same content."""
         page = prepare_page([binary_parent()], now=datetime(2026, 11, 26, tzinfo=UTC))
         legacy = observation_batch(page, None, MAX_EVENT_BYTES)
         cap = len(legacy.events[0].model_dump_json().encode())
-        self.assertIn("Yes: 25.50%", digest_text(legacy))
+        self.assertIn("— 25.50%", digest_text(legacy))
 
         batch = observation_batch(page, None, cap, tag_filter_enabled=True)
 
-        self.assertEqual(digest_text(batch), HEADER + "\n1. Signal arrival")
+        self.assertEqual(batch.events[0].content, legacy.events[0].content)
         self.assertLessEqual(len(batch.events[0].model_dump_json().encode()), cap)

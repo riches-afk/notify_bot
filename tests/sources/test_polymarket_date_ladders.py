@@ -46,7 +46,7 @@ def test_recognizes_bounded_grammar_when_deadline_is_absolute(deadline: str, ver
     assert summary.kind == "date_ladder"
     assert summary.markets == tuple(MarketSummary(
         ordinal, f"date-{ordinal}", f"wIlL Signal 42 {verb.upper()} BeFoRe {value}?",
-        ProbabilityQuote("Yes", Decimal(ordinal) / 10),
+        ProbabilityQuote("Yes", Decimal(ordinal) / 10), False,
     ) for ordinal, value in ((2, deadline), (1, later)))
 
 
@@ -117,5 +117,5 @@ def test_retains_date_family_when_only_one_original_node_is_usable(fields: WireO
     assert (summary.kind, summary.total_markets, summary.eligible_markets) == ("date_ladder", 2, 1)
     assert summary.markets == (MarketSummary(
         2, None, "Will the signal happen by 2027-01-01 UTC?",
-        ProbabilityQuote("Yes", Decimal("0.2")),
+        ProbabilityQuote("Yes", Decimal("0.2")), False,
     ),)

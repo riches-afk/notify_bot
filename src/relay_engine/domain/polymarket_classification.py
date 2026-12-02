@@ -79,7 +79,7 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
                 selected.append(MarketSummary(
                     child.ordinal, child.id,
                     structure.group_item_title or structure.question or parent_title,
-                    child.quotes[structure.yes_index],
+                    child.quotes[structure.yes_index], show_outcome_label=False,
                 ))
     else:
         dates = date_family(parent)
@@ -101,7 +101,7 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
                     assert child.structure.yes_index is not None and child.structure.question
                     selected.append(MarketSummary(
                         child.ordinal, child.id, child.structure.question,
-                        child.quotes[child.structure.yes_index],
+                        child.quotes[child.structure.yes_index], show_outcome_label=False,
                     ))
         elif numeric is not None and numeric.valid and unique:
             kind = "numeric_ladder"
@@ -113,7 +113,7 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
                     assert child.structure.yes_index is not None and child.structure.question
                     thresholds.append((numeric_node.quantity.value, MarketSummary(
                         child.ordinal, child.id, child.structure.question,
-                        child.quotes[child.structure.yes_index],
+                        child.quotes[child.structure.yes_index], show_outcome_label=False,
                     )))
             thresholds.sort(key=lambda pair: (pair[0], pair[1].ordinal))
             if thresholds:
@@ -138,7 +138,7 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
                 assert child.structure.yes_index is not None and child.structure.group_item_title
                 selected.append(MarketSummary(
                     child.ordinal, child.id, child.structure.group_item_title,
-                    child.quotes[child.structure.yes_index],
+                    child.quotes[child.structure.yes_index], show_outcome_label=False,
                 ))
             selected.sort(key=lambda market: market.quote.price, reverse=True)
             markets = tuple(selected[:3])
@@ -157,6 +157,7 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
                              else max(child.quotes, key=lambda quote: quote.price))
                     selected.append(MarketSummary(
                         child.ordinal, child.id, structure.question, quote,
+                        show_outcome_label=yes_index is None,
                     ))
             markets = tuple(selected[:3])
         case unreachable:

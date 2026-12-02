@@ -184,5 +184,6 @@ def test_keeps_frozen_omission_when_shorter_titles_free_budget() -> None:
     candidate = render_replacements(prepared, replacements)
     # Then no child headings or new blocks are manufactured.
     assert digest_text(candidate) == (
-        "Polymarket Top 10 by 24h volume\n1. Short\n2. " + "x" * 2700
+        "Polymarket · TOP 10\n\n01 · Short (https://polymarket.com/event/signal-arrival)"
+        "\n\n02 · " + "x" * 2700 + " (https://polymarket.com/event/signal-arrival)"
     )

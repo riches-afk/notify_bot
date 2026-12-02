@@ -13,7 +13,7 @@ from tests.application.polymarket_per_event_fixture import (
     REQUESTS,
     SHORT_BLOCKS,
     RecordingService,
-    expected_batch,
+    assert_expected_batch,
     observation,
 )
 from tests.application.polymarket_summary_llm_fixture import Reports, reply
@@ -33,7 +33,7 @@ class PolymarketPerEventTests(IsolatedAsyncioTestCase):
             source_id="feed", reporter=Reports(), system_prompt="test instruction",
         )
         # Then one durable event retains local quotes, details, metadata and checkpoint.
-        self.assertEqual(result, expected_batch("\n".join((HEADER, *SHORT_BLOCKS))))
+        assert_expected_batch(result, "\n\n".join((HEADER, *SHORT_BLOCKS)))
         self.assertEqual(prepared.original_batch.model_dump_json(), original)
         self.assertEqual(
             [json.dumps(json.loads(prompt), sort_keys=True) for prompt, _, _ in service.calls],
@@ -64,9 +64,9 @@ class PolymarketPerEventTests(IsolatedAsyncioTestCase):
                     source_id="feed", reporter=Reports(), system_prompt="test instruction",
                 )
                 # Then only that parent falls back, and the later parent still succeeds.
-                self.assertEqual(result, expected_batch("\n".join((
+                assert_expected_batch(result, "\n\n".join((
                     HEADER, SHORT_BLOCKS[0], ORIGINAL_SECOND, SHORT_BLOCKS[2],
-                ))))
+                )))
                 self.assertEqual(len(service.calls), 3)
 
     async def test_rejects_parent_patch_when_market_ids_are_not_exact_ordered_integers(
@@ -97,9 +97,9 @@ class PolymarketPerEventTests(IsolatedAsyncioTestCase):
                     source_id="feed", reporter=Reports(), system_prompt="test instruction",
                 )
                 # Then correspondence failure cannot alter child mapping or successful siblings.
-                self.assertEqual(result, expected_batch("\n".join((
+                assert_expected_batch(result, "\n\n".join((
                     HEADER, SHORT_BLOCKS[0], SHORT_BLOCKS[1], ORIGINAL_THIRD,
-                ))))
+                )))
 
     async def test_uses_parent_combined_budget_when_title_and_market_lengths_trade_space(
         self,
@@ -116,7 +116,7 @@ class PolymarketPerEventTests(IsolatedAsyncioTestCase):
             with self.subTest(title=title, label=label, changed_label=changed_label):
                 parent = ParentTitleSlot(
                     1, title, "unknown",
-                    children=(ChildTitleSlot(7, label, "Yes", "  Yes: 60.00%"),),
+                    children=(ChildTitleSlot(7, label, "Yes", "60.00%", False),),
                 )
                 prepared = observation((parent, *PARENTS[1:]))
                 first_reply = json.dumps({
@@ -129,8 +129,7 @@ class PolymarketPerEventTests(IsolatedAsyncioTestCase):
                     (changed_title, changed_label) if accepted else (title, label)
                 )
                 first_block = (
-                    f"1. {expected_title}\n{expected_label} "
-                    "(market-implied probabilities):\n  Yes: 60.00%"
+                    f"01 · {expected_title}\n- {expected_label} — 60.00%"
                 )
                 # When redistribution must fit both codepoints and UTF-8 bytes within this parent.
                 result = await shorten_observation(
@@ -138,9 +137,9 @@ class PolymarketPerEventTests(IsolatedAsyncioTestCase):
                     source_id="feed", reporter=Reports(), system_prompt="test instruction",
                 )
                 # Then title growth can use child savings, but cannot borrow sibling savings.
-                self.assertEqual(result, expected_batch("\n".join((
+                assert_expected_batch(result, "\n\n".join((
                     HEADER, first_block, SHORT_BLOCKS[1], SHORT_BLOCKS[2],
-                ))))
+                )))
 
     async def test_rejects_parent_patch_when_changed_text_is_unsafe_or_collides(self) -> None:
         # Given unsafe title/child text and newly casefold- or NFC-equivalent child labels.
@@ -168,6 +167,6 @@ class PolymarketPerEventTests(IsolatedAsyncioTestCase):
                     source_id="feed", reporter=Reports(), system_prompt="test instruction",
                 )
                 # Then reject the whole affected parent without losing its siblings' changes.
-                self.assertEqual(result, expected_batch("\n".join((
+                assert_expected_batch(result, "\n\n".join((
                     HEADER, SHORT_BLOCKS[0], SHORT_BLOCKS[1], ORIGINAL_THIRD,
-                ))))
+                )))

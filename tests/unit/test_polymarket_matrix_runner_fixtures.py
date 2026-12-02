@@ -10,7 +10,6 @@ from unittest import IsolatedAsyncioTestCase, TestCase
 import httpx
 
 from relay_engine.domain.errors import ConfigurationError
-from relay_engine.domain.models import TextContent
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
@@ -37,7 +36,7 @@ class PolymarketRunnerFixtureTests(IsolatedAsyncioTestCase):
                 await source.aclose()
 
             self.assertEqual(len(batch.events), 1)
-            self.assertEqual(batch.events[0].content, TextContent(text=A.body))
+            self.assertEqual(batch.events[0].content, A.content)
             self.assertEqual(batch.events[0].external_id, A.external_id(1))
             self.assertEqual(batch.checkpoint, {
                 "version": 1, "revision": 1, "last_signature": A.signature,
@@ -85,12 +84,19 @@ class PolymarketRunnerInputTests(TestCase):
 
                     self.assertEqual(source_failure_reported(path), expected)
 
-    def test_expects_title_only_digest_when_parent_details_are_unrecognized(self) -> None:
-        """Given unknown children; When building expected text; Then retain only ranked titles."""
-        expected = ["Polymarket Top 10 by 24h volume"]
-        expected.extend(f"{rank}. {parent.title}" for rank, parent in enumerate(A.parents, 1))
-
-        self.assertEqual(A.body.splitlines(), expected)
+    def test_expects_metadata_digest_when_parent_details_are_unrecognized(self) -> None:
+        # Given unknown children and known original counts in the manual fixture.
+        expected = ["Polymarket · TOP 10", ""]
+        volumes = ("9.99K", "9.98K", "9.96K", "9.95K", "9.94K",
+                   "9.92K", "9.91K", "9.9K", "9.89K", "9.88K")
+        for rank, (parent, volume) in enumerate(zip(A.parents, volumes, strict=True), 1):
+            expected.extend((f"{rank:02d} · {parent.title} "
+                             f"(https://polymarket.com/event/{parent.slug})",
+                             f"Vol：{volume} · Mkts：0/1", ""))
+        # When the independently specified fixture body is assembled.
+        body = A.body
+        # Then title links and exact compact metadata match the acceptance contract.
+        self.assertEqual(body.splitlines(), expected[:-1])
 
     def test_retains_malformed_child_when_rankings_and_metadata_change(self) -> None:
         """Given one corrupt child; When serializing every phase; Then preserve its wire failure."""
@@ -116,13 +122,16 @@ class PolymarketRunnerInputTests(TestCase):
         self.assertFalse(parent.detail_failure)
         self.assertNotIn(DETAIL_CANARY, json.dumps(parent.wire()))
 
-    def test_preserves_title_body_when_only_volume_and_slug_change(self) -> None:
-        """Given stable IDs/titles; When optional metadata changes; Then expected text is stable."""
+    def test_changes_body_when_only_volume_and_slug_change(self) -> None:
+        # Given stable IDs/titles and changed displayed metadata.
         changed = Digest(tuple(replace(
             parent, volume=parent.volume + 500, slug="changed-" + parent.slug,
         ) for parent in A.parents))
 
-        self.assertEqual(A.body, changed.body)
+        # When expected source bodies are compared.
+        equal = A.body == changed.body
+        # Then metadata changes the body without changing ordered-ID identity.
+        self.assertFalse(equal)
         self.assertEqual(A.signature, changed.signature)
 
     def test_preserves_signature_when_only_fixture_metadata_changes(self) -> None:

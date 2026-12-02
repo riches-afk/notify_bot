@@ -10,22 +10,23 @@ from relay_engine.domain.polymarket_rendering import (
     PolymarketRenderPlan,
     PreparedObservation,
 )
+from tests.sources.polymarket_summary_fixture import assert_rich_content
 
-HEADER: Final = "Polymarket Top 10 by 24h volume"
+HEADER: Final = "Polymarket · TOP 10"
 PARENTS: Final = (
     ParentTitleSlot(
         1, "Who will win the 2027 French presidential election?", "unknown",
         children=(
             ChildTitleSlot(
                 7, "Will Camille Dupont win the 2027 French presidential election?",
-                "Yes", "  Yes: 60.00%",
+                "Yes", "60.00%", False,
             ),
             ChildTitleSlot(
                 2, "Will Alex Martin win the 2027 French presidential election?",
-                "No", "  No: 40.00%",
+                "No", "40.00%",
             ),
         ),
-        detail_lines=("24h volume: 123.45", "Markets shown: 2/9"),
+        detail_lines=("Vol：123.45 · Mkts：2/9",),
     ),
     ParentTitleSlot(2, "Which city will host the 2032 international games?", None),
     ParentTitleSlot(
@@ -33,11 +34,11 @@ PARENTS: Final = (
         children=(
             ChildTitleSlot(
                 1, "Will North City win the 2028 continental championship?",
-                "Yes", "  Yes: 75.00%",
+                "Yes", "75.00%", False,
             ),
             ChildTitleSlot(
                 11, "Will South Town win the 2028 continental championship?",
-                "Yes", "  Yes: 25.00%",
+                "Yes", "25.00%", False,
             ),
         ),
         detail_lines=("Settlement: regulation time only",),
@@ -60,30 +61,24 @@ REPLIES: Final = (
     '{"id":1,"label":"North City"},{"id":11,"label":"South Town"}]}',
 )
 SHORT_BLOCKS: Final = (
-    "1. 2027 French election winner\n24h volume: 123.45\nMarkets shown: 2/9\n"
-    "Camille Dupont (market-implied probabilities):\n  Yes: 60.00%\n"
-    "Alex Martin (market-implied probabilities):\n  No: 40.00%",
-    "2. 2032 host city",
-    "3. 2028 championship winner\nSettlement: regulation time only\n"
-    "North City (market-implied probabilities):\n  Yes: 75.00%\n"
-    "South Town (market-implied probabilities):\n  Yes: 25.00%",
+    "01 · 2027 French election winner\nVol：123.45 · Mkts：2/9\n"
+    "- Camille Dupont — 60.00%\n- Alex Martin — No 40.00%",
+    "02 · 2032 host city",
+    "03 · 2028 championship winner\nSettlement: regulation time only\n"
+    "- North City — 75.00%\n- South Town — 25.00%",
 )
-ORIGINAL_SECOND: Final = "2. Which city will host the 2032 international games?"
+ORIGINAL_SECOND: Final = "02 · Which city will host the 2032 international games?"
 ORIGINAL_FIRST: Final = (
-    "1. Who will win the 2027 French presidential election?\n"
-    "24h volume: 123.45\nMarkets shown: 2/9\n"
-    "Will Camille Dupont win the 2027 French presidential election? "
-    "(market-implied probabilities):\n  Yes: 60.00%\n"
-    "Will Alex Martin win the 2027 French presidential election? "
-    "(market-implied probabilities):\n  No: 40.00%"
+    "01 · Who will win the 2027 French presidential election?\n"
+    "Vol：123.45 · Mkts：2/9\n"
+    "- Will Camille Dupont win the 2027 French presidential election? — 60.00%\n"
+    "- Will Alex Martin win the 2027 French presidential election? — No 40.00%"
 )
 ORIGINAL_THIRD: Final = (
-    "3. Which team will win the 2028 continental championship?\n"
+    "03 · Which team will win the 2028 continental championship?\n"
     "Settlement: regulation time only\n"
-    "Will North City win the 2028 continental championship? "
-    "(market-implied probabilities):\n  Yes: 75.00%\n"
-    "Will South Town win the 2028 continental championship? "
-    "(market-implied probabilities):\n  Yes: 25.00%"
+    "- Will North City win the 2028 continental championship? — 75.00%\n"
+    "- Will South Town win the 2028 continental championship? — 25.00%"
 )
 
 
@@ -104,7 +99,18 @@ def expected_batch(text: str) -> SourceBatch:
 
 def observation(parents: tuple[ParentTitleSlot, ...] = PARENTS) -> PreparedObservation:
     plan = PolymarketRenderPlan(HEADER, parents, MAX_EVENT_BYTES)
-    return PreparedObservation(expected_batch(plan.render_text()), plan)
+    batch = expected_batch(plan.render_text())
+    event = batch.events[0].model_copy(update={"content": plan.render_content()})
+    return PreparedObservation(batch.model_copy(update={"events": (event,)}), plan)
+
+
+def assert_expected_batch(batch: SourceBatch, text: str) -> None:
+    assert len(batch.events) == 1
+    content = assert_rich_content(batch.events[0].content, text)
+    expected = expected_batch(text)
+    assert batch == expected.model_copy(update={"events": (
+        expected.events[0].model_copy(update={"content": content}),
+    )})
 
 
 class RecordingService:

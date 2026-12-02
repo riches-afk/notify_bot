@@ -17,6 +17,7 @@ from tests.application.polymarket_llm_delivery_data import (
 )
 from tests.application.polymarket_llm_delivery_fixture import PolymarketLlmDeliveryFixture
 from tests.sources.polymarket_fixture import response
+from tests.sources.polymarket_summary_fixture import assert_rich_content
 
 
 class PolymarketLlmDeliveryRecoveryTests(PolymarketLlmDeliveryFixture):
@@ -46,8 +47,9 @@ class PolymarketLlmDeliveryRecoveryTests(PolymarketLlmDeliveryFixture):
                             "SELECT id, content_json, status, attempts, next_attempt_at_ms "
                             "FROM deliveries",
                         ).fetchone()
-                    self.assertEqual(InboundMessage.model_validate_json(payload).content,
-                                     TextContent(text=expected))
+                    content = assert_rich_content(
+                        InboundMessage.model_validate_json(payload).content, expected,
+                    )
                     if stage == "event":
                         self.assertIsNone(delivery)
                     else:
@@ -64,7 +66,7 @@ class PolymarketLlmDeliveryRecoveryTests(PolymarketLlmDeliveryFixture):
                     request = self.clients.clients[-1].requests.get_nowait()
                     self.assertEqual(await session.repository.get_checkpoint("feed"), CHECKPOINT)
                 # Then event/delivery identities and bytes are reused with durable attempt history.
-                self.assertEqual(request.content, TextContent(text=expected))
+                self.assertEqual(request.content, content)
                 self.assertEqual(len(self.service.calls), before + 1)
                 with closing(sqlite3.connect(self.path)) as connection:
                     event = connection.execute(
@@ -77,7 +79,7 @@ class PolymarketLlmDeliveryRecoveryTests(PolymarketLlmDeliveryFixture):
                     assert final is not None
                     self.assertEqual(final[0], request.delivery_id)
                     self.assertEqual(TextContent.model_validate_json(final[1]),
-                                     TextContent(text=expected))
+                                     content)
                     self.assertEqual(final[2:], ("succeeded", 2 if stage == "retry" else 1))
                     if delivery is not None:
                         self.assertEqual(final[:2], delivery[:2])

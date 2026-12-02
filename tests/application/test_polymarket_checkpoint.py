@@ -7,7 +7,7 @@ from unittest.mock import patch
 from relay_engine.application.source_runner import SourceRunner
 from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
 from relay_engine.domain.inbox import ContentWindowDedup, DedupPolicy, ExternalIdDedup
-from relay_engine.domain.models import SourceBatch, TextContent
+from relay_engine.domain.models import SourceBatch
 from relay_engine.domain.polling import PollBinding
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.repository import BatchCommit
@@ -21,7 +21,7 @@ from tests.application.source_runtime_fixture import source_configuration
 from tests.sources.http_fixture import HttpResponse, https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
 from tests.sources.polymarket_mixed_fixture import MIXED_NOW, MIXED_TEXT, mixed_page
-from tests.sources.polymarket_summary_fixture import quoted_market
+from tests.sources.polymarket_summary_fixture import assert_rich_content, quoted_market
 
 
 class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
@@ -66,7 +66,7 @@ class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
                     checkpoints.append(await inbox.get_checkpoint("top10"))
                     pending = await inbox.list_due_events(9_000_000_000_000, 10)
                     self.assertEqual(len(pending), 1)
-                    self.assertEqual(pending[0].content, TextContent(text=MIXED_TEXT))
+                    assert_rich_content(pending[0].content, MIXED_TEXT)
                     self.assertEqual(pending[0].route_config_hash, parsed.snapshot.config_hash)
                     self.assertEqual(await inbox.load_snapshot(parsed.snapshot.config_hash),
                                      parsed.snapshot)

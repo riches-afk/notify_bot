@@ -1,9 +1,10 @@
 import json
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from hashlib import sha256
 from typing import Final
 
-from relay_engine.domain.models import JsonValue
+from relay_engine.domain.models import JsonValue, TextContent, TextPresentation, TextSpan
 
 BODY_CANARY: Final = "acceptance-private-parent-32e9c1"
 DETAIL_CANARY: Final = "acceptance-private-detail-7b2d60"
@@ -42,10 +43,26 @@ class Digest:
 
     @property
     def body(self) -> str:
-        lines = ["Polymarket Top 10 by 24h volume"]
+        lines = ["Polymarket · TOP 10"]
         for rank, parent in enumerate(self.parents, 1):
-            lines.append(f"{rank}. {parent.title}")
-        return "\n".join(lines)
+            volume = format((Decimal(str(parent.volume)) / 1000).quantize(Decimal("0.01")), "f")
+            lines.append(f"{rank:02d} · {parent.title} "
+                         f"(https://polymarket.com/event/{parent.slug})\n"
+                         f"Vol：{volume.rstrip('0').rstrip('.')}K · Mkts：0/1")
+        return "\n\n".join(lines)
+
+    @property
+    def content(self) -> TextContent:
+        spans = [TextSpan(text="Polymarket · TOP 10", bold=True)]
+        for rank, parent in enumerate(self.parents, 1):
+            volume = format((Decimal(str(parent.volume)) / 1000).quantize(Decimal("0.01")), "f")
+            spans.extend((
+                TextSpan(text=f"\n\n{rank:02d} · "),
+                TextSpan(text=parent.title, bold=True,
+                         url=f"https://polymarket.com/event/{parent.slug}"),
+                TextSpan(text=f"\nVol：{volume.rstrip('0').rstrip('.')}K · Mkts：0/1"),
+            ))
+        return TextContent(text=self.body, presentation=TextPresentation(spans=tuple(spans)))
 
     def external_id(self, revision: int) -> str:
         return f"polymarket-top10:v1:{revision}:{self.signature}"

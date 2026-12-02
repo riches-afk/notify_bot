@@ -159,7 +159,10 @@ def test_delivers_selected_durable_text_when_native_summary_uses_real_llm_transp
                 assert await session._dispatcher.run_once() == 1
             request = transport.destination.clients[0].requests.get_nowait()
             # Then the selected text and original identity reach storage and the fake destination.
-            assert request.content == TextContent(text=outcome.text)
+            content = request.content
+            assert isinstance(content, TextContent)
+            assert content.text == outcome.text
+            assert content.presentation is not None
             assert (request.route_id, request.target_id) == ("forward", "destination")
             assert await session.repository.get_checkpoint("feed") == CHECKPOINT
         with closing(sqlite3.connect(transport.path)) as connection:
@@ -171,8 +174,8 @@ def test_delivers_selected_durable_text_when_native_summary_uses_real_llm_transp
             ).fetchone()
             assert row is not None
             stored = InboundMessage.model_validate_json(row[0])
-            assert stored.content == TextContent(text=outcome.text)
-            assert TextContent.model_validate_json(row[1]) == TextContent(text=outcome.text)
+            assert stored.content == content
+            assert TextContent.model_validate_json(row[1]) == content
             assert row[2:] == (IDENTITY, transport.parsed.snapshot.config_hash,
                                "routed", "succeeded", 1)
 

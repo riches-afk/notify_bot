@@ -37,7 +37,7 @@ def check_intake(fixture: PipelineFixture, digests: tuple[Digest, ...]) -> Intak
         assert source == "top10" and external == dedup == digest.external_id(revision), "event_id"
         assert config_hash == snapshot.config_hash and status == "routed", "event_snapshot"
         message = InboundMessage.model_validate_json(STRING.validate_python(payload))
-        assert message.content == TextContent(text=digest.body), "input_digest_body"
+        assert message.content == digest.content, "input_digest_body"
         assert (message.id, message.source_id, message.dedup_key, message.route_config_hash) == (
             identifier, source, dedup, config_hash,
         ), "payload_identity"
@@ -58,7 +58,7 @@ def check_intake(fixture: PipelineFixture, digests: tuple[Digest, ...]) -> Intak
     for identifier, event_id, route, target, client, content, destination in deliveries:
         assert (route, target, client) == ("digest", "room", "matrix"), "delivery_binding"
         body = TextContent.model_validate_json(STRING.validate_python(content))
-        assert body.text == expected[STRING.validate_python(event_id)].body, "delivery_body"
+        assert body == expected[STRING.validate_python(event_id)].content, "delivery_body"
         assert JSON_RECORD.validate_json(STRING.validate_python(destination)) == {
             "url_env": "MATRIX_ROOM",
         }, "delivery_destination"

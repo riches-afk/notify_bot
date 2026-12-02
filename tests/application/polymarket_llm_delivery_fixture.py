@@ -25,6 +25,7 @@ from tests.application.polling_fixture import GatedScheduler, Reports
 from tests.application.polymarket_llm_delivery_data import COMPACT_REPLY
 from tests.application.ws_supervisor_fixture import StreamReports
 from tests.sources.http_fixture import https_server
+from tests.sources.polymarket_summary_fixture import assert_rich_content
 
 
 class PolymarketLlmDeliveryFixture(IsolatedAsyncioTestCase):
@@ -194,7 +195,7 @@ routes:
     def assert_durable(
         self, request: DeliveryRequest, expected: str, *, identity: str,
     ) -> None:
-        self.assertEqual(request.content, TextContent(text=expected))
+        content = assert_rich_content(request.content, expected)
         self.assertEqual((request.route_id, request.target_id), ("forward", "destination"))
         with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute(
@@ -205,8 +206,8 @@ routes:
             ).fetchone()
             assert row is not None
             self.assertEqual(InboundMessage.model_validate_json(row[0]).content,
-                             TextContent(text=expected))
-            self.assertEqual(TextContent.model_validate_json(row[1]), TextContent(text=expected))
+                             content)
+            self.assertEqual(TextContent.model_validate_json(row[1]), content)
             self.assertEqual(row[2:4], (identity, self.parsed.snapshot.config_hash))
             self.assertEqual(row[4:], ("routed", "succeeded", 1))
             attempts = connection.execute(

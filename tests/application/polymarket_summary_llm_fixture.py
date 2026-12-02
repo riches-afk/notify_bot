@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
 from relay_engine.contracts.polling import PollingReport
-from relay_engine.domain.models import SourceBatch, SourceEvent, TextContent
+from relay_engine.domain.models import SourceBatch, SourceEvent
 from relay_engine.domain.polymarket_rendering import (
     ChildTitleSlot,
     ParentTitleSlot,
@@ -24,17 +24,17 @@ def observation(*, oversized: bool = False) -> PreparedObservation:
         1, "Who will win the 2027 French presidential election?", "unknown",
         children=(
             ChildTitleSlot(7, "Will Camille Dupont win the 2027 French presidential election?",
-                           "Yes", "  Yes: 60.00%"),
+                           "Yes", "60.00%", False),
             ChildTitleSlot(2, "Will Alex Martin win the 2027 French presidential election?",
-                           "Yes", "  Yes: 40.00%"),
+                           "Yes", "40.00%", False),
         ),
     )
     if oversized:
         parent = ParentTitleSlot(1, "\x01" * 5800, None)
-    plan = PolymarketRenderPlan("Polymarket Top 10 by 24h volume", (parent,), 262144)
+    plan = PolymarketRenderPlan("Polymarket · TOP 10", (parent,), 262144)
     batch = SourceBatch(events=(SourceEvent(
         external_id="occurrence-identity", occurred_at=datetime(2026, 11, 27, tzinfo=UTC),
-        content=TextContent(text=plan.render_text()), attributes={"source": [7, 2]},
+        content=plan.render_content(), attributes={"source": [7, 2]},
     ),), has_checkpoint=True, checkpoint={"version": 1, "revision": 3})
     return PreparedObservation(batch, plan)
 

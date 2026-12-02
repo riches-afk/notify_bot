@@ -18,6 +18,14 @@
   the existing encrypted message, retaining its plain-text body and guarded send
   path. Text-only historical messages omit the HTML fields.
 
+#### Changed
+
+- Polymarket digests use linked, emphasized event titles, compact K/M/B volume,
+  displayed/total market counts and emphasized probabilities. Binary Yes/No
+  markets omit the Yes label; other selected outcomes retain their names.
+  Frozen detail admission and title shortening render both saved representations
+  together, preserving selection, checkpoints and historical pending content.
+
 ### 2026-12-01
 
 #### Added

@@ -20,6 +20,7 @@ from tests.application.test_polymarket_llm_transport import (
 )
 from tests.infrastructure.llm_fixture import Response, choice, completion
 from tests.sources.polymarket_fixture import event, response
+from tests.sources.polymarket_summary_fixture import assert_rich_content
 
 
 @pytest.mark.parametrize("streaming", [False, True], ids=["polling", "streaming"])
@@ -45,7 +46,10 @@ def test_persists_one_mixed_digest_when_one_parent_provider_call_fails(
     transport.llm.enqueue(Response(completion(choices=choice(message={
         "role": "assistant", "content": replies[1],
     }))))
-    expected = COMPACT_TEXT + f"\n2. {second}\n3. 2028 championship winner"
+    expected = (COMPACT_TEXT + f"\n\n02 · {second} "
+                "(https://polymarket.com/event/event-games)\nVol：12.5 · Mkts：0/0\n\n"
+                "03 · 2028 championship winner (https://polymarket.com/event/event-championship)\n"
+                "Vol：12.5 · Mkts：0/0")
     signature = sha256(b'["election","games","championship"]').hexdigest()
 
     async def exercise() -> None:
@@ -59,7 +63,7 @@ def test_persists_one_mixed_digest_when_one_parent_provider_call_fails(
                 request = transport.destination.clients[0].requests.get_nowait()
                 await transport.scheduler.jobs[0].operation()
             # Then a single mixed notification and checkpoint are committed without reinference.
-            assert request.content == TextContent(text=expected)
+            content = assert_rich_content(request.content, expected)
             assert await session.repository.get_checkpoint("feed") == {
                 "version": 1, "last_signature": signature, "revision": 1,
             }
@@ -72,8 +76,8 @@ def test_persists_one_mixed_digest_when_one_parent_provider_call_fails(
             ).fetchall()
             assert len(row) == 1
             stored, delivered, identity, config_hash, event_state, delivery_state = row[0]
-            assert InboundMessage.model_validate_json(stored).content == TextContent(text=expected)
-            assert TextContent.model_validate_json(delivered) == TextContent(text=expected)
+            assert InboundMessage.model_validate_json(stored).content == content
+            assert TextContent.model_validate_json(delivered) == content
             assert identity == f"polymarket-top10:v1:1:{signature}"
             assert config_hash == transport.parsed.snapshot.config_hash
             assert (event_state, delivery_state) == ("routed", "succeeded")

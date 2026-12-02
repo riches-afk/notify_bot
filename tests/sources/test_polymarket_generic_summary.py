@@ -27,7 +27,7 @@ def test_retains_provenance_when_recovered_unknown_has_unrenderable_eligible_chi
     assert page.parse_fallbacks == (1,)
     assert page.parents[0].details == GenericSummary(
         "unknown", (MarketSummary(3, None, "Will the signal arrive?",
-                                  ProbabilityQuote("Yes", Decimal("0.255"))),),
+                                  ProbabilityQuote("Yes", Decimal("0.255")), False),),
         3, 2, 120.5, "signal-arrival",
     )
 
@@ -47,7 +47,8 @@ def test_refuses_binary_promotion_when_original_multi_market_structure_is_unread
     assert isinstance(details, GenericSummary)
     assert (details.kind, details.total_markets, details.eligible_markets) == ("unknown", 2, 1)
     assert details.markets == (MarketSummary(
-        2, "blue", "Will the selected color be Blue?", ProbabilityQuote("Yes", Decimal("0.3")),
+        2, "blue", "Will the selected color be Blue?",
+        ProbabilityQuote("Yes", Decimal("0.3")), False,
     ),)
 
 
@@ -82,8 +83,8 @@ def test_selects_named_other_when_original_group_has_an_actual_other_option() ->
     assert isinstance(details, GenericSummary)
     assert details.kind == "categorical"
     assert details.markets == (
-        MarketSummary(2, "other", "Other", ProbabilityQuote("Yes", Decimal("0.8"))),
-        MarketSummary(1, "red", "Red", ProbabilityQuote("Yes", Decimal("0.1"))),
+        MarketSummary(2, "other", "Other", ProbabilityQuote("Yes", Decimal("0.8")), False),
+        MarketSummary(1, "red", "Red", ProbabilityQuote("Yes", Decimal("0.1")), False),
     )
 
 

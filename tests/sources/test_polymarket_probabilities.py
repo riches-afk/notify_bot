@@ -32,8 +32,11 @@ class PolymarketProbabilityTests(IsolatedAsyncioTestCase):
         self.assertEqual(len(batch.events), 1)
         content = batch.events[0].content
         assert isinstance(content, TextContent)
-        self.assertIn("Polymarket Top 10 by 24h volume", content.text)
-        self.assertEqual(content.text.splitlines()[1:], ["1. First parent", "2. Second parent"])
+        self.assertIn("Polymarket · TOP 10", content.text)
+        self.assertEqual(content.text.split("\n\n")[1:], [
+            "01 · First parent (https://polymarket.com/event/event-2)\nVol：1 · Mkts：0/2",
+            "02 · Second parent (https://polymarket.com/event/event-1)\nVol：999 · Mkts：0/1",
+        ])
 
     async def test_formats_percentages_when_prices_include_numbers_endpoints_and_small_values(
         self,
@@ -70,7 +73,10 @@ class PolymarketProbabilityTests(IsolatedAsyncioTestCase):
                         batch = await source.fetch(None)
                         content = batch.events[0].content
                         assert isinstance(content, TextContent)
-                        self.assertEqual(content.text.splitlines()[1:], ["1. Parent event"])
+                        self.assertEqual(content.text.split("\n\n")[1:], [
+                            "01 · Parent event (https://polymarket.com/event/event-1)\n"
+                            "Vol：12.5 · Mkts：0/1",
+                        ])
 
     async def test_keeps_title_only_when_market_names_are_unavailable(self) -> None:
         """Given unnamed markets without type proof; When fetched; Then do not invent groups."""
@@ -86,7 +92,9 @@ class PolymarketProbabilityTests(IsolatedAsyncioTestCase):
                 batch = await source.fetch(None)
         content = batch.events[0].content
         assert isinstance(content, TextContent)
-        self.assertEqual(content.text.splitlines()[1:], ["1. Parent event"])
+        self.assertEqual(content.text.split("\n\n")[1:], [
+            "01 · Parent event (https://polymarket.com/event/event-1)\nVol：12.5 · Mkts：0/2",
+        ])
 
     async def test_keeps_title_only_when_array_or_individual_prices_are_null(self) -> None:
         """Given missing prices without proof; When fetched; Then never invent probabilities."""
@@ -106,7 +114,10 @@ class PolymarketProbabilityTests(IsolatedAsyncioTestCase):
                         batch = await source.fetch(None)
                         content = batch.events[0].content
                         assert isinstance(content, TextContent)
-                        self.assertEqual(content.text.splitlines()[1:], ["1. Parent event"])
+                        self.assertEqual(content.text.split("\n\n")[1:], [
+                            "01 · Parent event (https://polymarket.com/event/event-1)\n"
+                            "Vol：12.5 · Mkts：0/1",
+                        ])
 
     async def test_preserves_parent_only_output_when_market_is_not_explicitly_open(self) -> None:
         """Given closed/unknown statuses; When fetched; Then show no live market probabilities."""
@@ -124,7 +135,10 @@ class PolymarketProbabilityTests(IsolatedAsyncioTestCase):
                         batch = await source.fetch(None)
                         content = batch.events[0].content
                         assert isinstance(content, TextContent)
-                        self.assertEqual(content.text.splitlines()[1:], ["1. Parent event"])
+                        self.assertEqual(content.text.split("\n\n")[1:], [
+                            "01 · Parent event (https://polymarket.com/event/event-1)\n"
+                            "Vol：12.5 · Mkts：0/1",
+                        ])
 
     async def test_preserves_parent_only_output_when_markets_or_outcomes_are_unavailable(
         self,
@@ -144,7 +158,12 @@ class PolymarketProbabilityTests(IsolatedAsyncioTestCase):
                         batch = await source.fetch(None)
                         content = batch.events[0].content
                         assert isinstance(content, TextContent)
-                        self.assertEqual(content.text.splitlines()[1:], ["1. Parent event"])
+                        markets = fields.get("markets")
+                        total = len(markets) if isinstance(markets, list) else 0
+                        self.assertEqual(content.text.split("\n\n")[1:], [
+                            "01 · Parent event (https://polymarket.com/event/event-1)\n"
+                            f"Vol：12.5 · Mkts：0/{total}",
+                        ])
 
     async def test_suppresses_digest_when_only_market_prices_change(self) -> None:
         """Given unchanged ordered parent IDs; When only prices change; Then advance nothing."""

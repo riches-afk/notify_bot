@@ -48,11 +48,10 @@ class PolymarketRenderPlanTests(TestCase):
                          [[1], [2, 3, 1], [6, 3, 5], [6, 7, 1], [3, 4, 5], [3], [], [], [], []])
         expected = MIXED_TEXT
         for parent in plan.parents:
-            expected = expected.replace(f"{parent.ordinal}. {parent.title}",
-                                        f"{parent.ordinal}. P{parent.ordinal}")
+            expected = expected.replace(f"{parent.ordinal:02d} · {parent.title}",
+                                        f"{parent.ordinal:02d} · P{parent.ordinal}")
             for child in parent.children:
-                expected = expected.replace(f"{child.label} (market-implied probabilities):",
-                                            f"C{child.ordinal} (market-implied probabilities):")
+                expected = expected.replace(f"- {child.label} —", f"- C{child.ordinal} —")
         # When only recorded title slots are replaced.
         candidate = shortened(observation)
         # Then every non-title character and the original batch remain intact.
@@ -71,7 +70,8 @@ class PolymarketRenderPlanTests(TestCase):
                 for index in range(2)
             ]
             page = prepare_page(parents, now=MIXED_NOW)
-            base_page = prepare_page([event(str(index), title) for index in range(2)],
+            base_page = prepare_page([{**binary_parent(), "id": str(index), "title": title,
+                                      "markets": []} for index in range(2)],
                                      now=MIXED_NOW)
             base = observation_batch(base_page, None, MAX_EVENT_BYTES)
             cap = (MAX_EVENT_BYTES if mode == "text"
@@ -85,7 +85,9 @@ class PolymarketRenderPlanTests(TestCase):
             with self.subTest(budget=mode):
                 self.assertEqual([parent.children for parent in plan.parents], [(), ()])
                 self.assertEqual(digest_text(candidate),
-                                 "Polymarket Top 10 by 24h volume\n1. P1\n2. P2")
+                                 "Polymarket · TOP 10\n\n01 · P1 "
+                                 "(https://polymarket.com/event/signal-arrival)\n\n02 · P2 "
+                                 "(https://polymarket.com/event/signal-arrival)")
                 short_page = replace(page, parents=tuple(replace(parent, title="P")
                                                         for parent in page.parents))
                 fresh = prepare_observation(short_page, None, cap)
@@ -113,7 +115,7 @@ class PolymarketRenderPlanTests(TestCase):
         self.assertEqual((candidate.has_checkpoint, candidate.checkpoint),
                          (original.has_checkpoint, original.checkpoint))
         self.assertTrue(digest_text(candidate).startswith(
-            "Polymarket Top 10 by 24h volume (excluding configured tags)\n1. P1\n",
+            "Polymarket · TOP 10\n\n01 · P1 (https://polymarket.com/event/signal-arrival)\n",
         ))
 
     def test_returns_exact_original_when_every_replacement_is_unchanged(self) -> None:
@@ -166,8 +168,9 @@ class PolymarketRenderPlanTests(TestCase):
     def test_rechecks_actual_caps_when_replacement_serialization_expands(self) -> None:
         # Given exact text and serialized-event boundaries, including JSON escaping.
         for mode in ("text", "event"):
-            header = "Polymarket Top 10 by 24h volume\n1. "
-            title = "x" * (6000 - len(header) if mode == "text" else 100)
+            header = "Polymarket · TOP 10\n\n01 · "
+            link = " (https://polymarket.com/event/event-limit)"
+            title = "x" * (6000 - len((header + link).encode()) if mode == "text" else 100)
             page = prepare_page([event("limit", title)], now=MIXED_NOW)
             original = observation_batch(page, None, MAX_EVENT_BYTES)
             cap = (MAX_EVENT_BYTES if mode == "text"

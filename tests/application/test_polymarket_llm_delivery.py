@@ -1,7 +1,13 @@
 import json
 from hashlib import sha256
 
-from relay_engine.domain.models import JsonValue, SourceEvent, TextContent
+from relay_engine.domain.models import (
+    JsonValue,
+    SourceEvent,
+    TextContent,
+    TextPresentation,
+    TextSpan,
+)
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
 from tests.application.polymarket_llm_delivery_data import (
     ALEX_QUESTION,
@@ -14,7 +20,7 @@ from tests.application.polymarket_llm_delivery_data import (
     election_page,
 )
 from tests.application.polymarket_llm_delivery_fixture import PolymarketLlmDeliveryFixture
-from tests.sources.polymarket_fixture import event, response
+from tests.sources.polymarket_fixture import response
 from tests.sources.polymarket_summary_fixture import binary_parent, quoted_market
 
 
@@ -97,17 +103,22 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
 
     async def test_delivers_original_when_candidate_exceeds_stricter_caller_cap(self) -> None:
         # Given an original fitting the caller cap exactly, with a larger engine limit.
-        text = "Polymarket Top 10 by 24h volume\n1. " + "x" * 80
+        text = "Polymarket · TOP 10\n\n01 · " + "x" * 80
         signature = sha256(b'["bounded"]').hexdigest()
         identity = f"polymarket-top10:v1:1:{signature}"
-        original = SourceEvent(external_id=identity, content=TextContent(text=text))
+        original = SourceEvent(external_id=identity, content=TextContent(
+            text=text, presentation=TextPresentation(spans=(
+                TextSpan(text="Polymarket · TOP 10", bold=True), TextSpan(text="\n\n01 · "),
+                TextSpan(text="x" * 80, bold=True),
+            )),
+        ))
         cap = len(original.model_dump_json().encode("utf-8"))
         self.service.text = json.dumps({"title": '"' * 80, "markets": []})
         for streaming in (False, True):
             with self.subTest(streaming=streaming):
                 self.path = self.root / f"caller-cap-{streaming}.db"
                 self.settings = SqliteSettings(self.path, max_event_bytes=cap)
-                self.server.enqueue(response([event("bounded", "x" * 80)]))
+                self.server.enqueue(response([{"id": "bounded", "title": "x" * 80}]))
                 # When equal-length title quoting expands the serialized candidate.
                 async with self.scope(self.configure(), streaming=streaming) as session:
                     await self.poll()
@@ -132,7 +143,7 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
             with self.subTest(text_budget=text_budget):
                 self.path = self.root / f"omission-{text_budget}.db"
                 self.settings = SqliteSettings(self.path)
-                self.max_event_bytes = 262_144 if text_budget else 1000
+                self.max_event_bytes = 262_144 if text_budget else 2200
                 parents: list[dict[str, JsonValue]] = [
                     {**binary_parent(), "id": str(index),
                      "title": "x" * (2700 if text_budget else 300),
@@ -146,9 +157,10 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                 async with self.scope(self.configure()) as session:
                     await self.poll()
                     request = await self.deliver(session)
-                # Then formerly omitted quotes, volume and URLs are still absent in durable text.
-                expected = "Polymarket Top 10 by 24h volume\n1. P1\n2. P2"
-                self.assertEqual(request.content, TextContent(text=expected))
+                # Then omitted detail blocks stay absent while reserved title links survive.
+                expected = ("Polymarket · TOP 10\n\n01 · P1 "
+                            "(https://polymarket.com/event/signal-arrival)\n\n02 · P2 "
+                            "(https://polymarket.com/event/signal-arrival)")
                 self.assertEqual([json.loads(prompt)["markets"]
                                   for prompt, _, _ in self.service.calls[-2:]], [[], []])
                 signature = sha256(b'["0","1"]').hexdigest()

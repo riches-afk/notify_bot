@@ -30,7 +30,7 @@ def test_recognizes_exact_forms_when_all_original_numeric_evidence_matches(
     assert summary.markets == tuple(MarketSummary(
         ordinal, f"numeric-{ordinal}",
         f"Will Signal 42 {predicate.upper()} {quantity} {temporal.upper()} 2027-01-01 UTC?",
-        ProbabilityQuote("Yes", Decimal(price)),
+        ProbabilityQuote("Yes", Decimal(price)), False,
     ) for ordinal, quantity, price in ((2, "-100.25 bps", "0.2"), (1, "+200.5 bps", "0.1")))
 
 
@@ -60,7 +60,7 @@ def test_selects_consecutive_usable_window_when_pivot_is_at_endpoint_interior_or
     assert summary.markets == tuple(MarketSummary(
         ordinal, f"numeric-{ordinal}",
         f"Will Signal 42 be above {quantities[ordinal - 1]} by 2027-01-01 UTC?",
-        ProbabilityQuote("yEs", Decimal(prices[ordinal - 1])),
+        ProbabilityQuote("yEs", Decimal(prices[ordinal - 1])), False,
     ) for ordinal in ordinals)
 
 
