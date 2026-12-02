@@ -10,6 +10,8 @@
 
 #### Added
 
+- Added typed Matrix identity registration interactions that announce the retained
+  client ID while reusing canonical terminal input and hidden password handling.
 - Added exact Matrix identity file manifests and exclusive terminal cleanup,
   rejecting unsafe aliases and changed files while preserving root coordination
   state and pending-deletion recovery.
