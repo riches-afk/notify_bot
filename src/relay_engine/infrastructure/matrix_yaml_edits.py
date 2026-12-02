@@ -5,6 +5,7 @@ from typing import Literal, assert_never
 
 import yaml
 from pydantic import JsonValue, ValidationError
+from yaml.error import Mark
 from yaml.events import CollectionEndEvent, CollectionStartEvent
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from yaml.tokens import (
@@ -48,6 +49,12 @@ def _node(node: Node | None) -> SourceNode:
     if not isinstance(node, (ScalarNode, SequenceNode, MappingNode)):
         raise MatrixYamlError('document')
     return node
+
+
+def _mark(value: object) -> Mark:
+    if not isinstance(value, Mark):
+        raise MatrixYamlError('document')
+    return value
 
 
 def _children(node: SourceNode) -> tuple[SourceNode, ...]:
@@ -106,10 +113,10 @@ class SourceEdits:
         return _children(node)
 
     def content_end(self, node: SourceNode) -> int:
-        return max(token.end_mark.index for token in self.tokens if isinstance(
+        return max(_mark(token.end_mark).index for token in self.tokens if isinstance(
             token, (ScalarToken, AliasToken, FlowMappingEndToken, FlowSequenceEndToken),
-        ) and node.start_mark.index <= token.start_mark.index
-                   and token.end_mark.index <= node.end_mark.index)
+        ) and _mark(node.start_mark).index <= _mark(token.start_mark).index
+                   and _mark(token.end_mark).index <= _mark(node.end_mark).index)
 
     def line_end(self, position: int) -> int:
         if position and self.text[position - 1] == '\n':
@@ -120,11 +127,11 @@ class SourceEdits:
     def indentation(self, node: MappingNode | SequenceNode) -> int:
         match node:
             case MappingNode():
-                return node.value[0][0].start_mark.column
+                return _mark(node.value[0][0].start_mark).column
             case SequenceNode():
-                return next(token.start_mark.column for token in self.tokens
+                return next(_mark(token.start_mark).column for token in self.tokens
                             if isinstance(token, BlockEntryToken)
-                            and node.start_mark.index <= token.start_mark.index
+                            and _mark(node.start_mark).index <= _mark(token.start_mark).index
                             <= self.entry_spans(node)[0][0])
             case unreachable:
                 assert_never(unreachable)
@@ -132,18 +139,18 @@ class SourceEdits:
     def entry_spans(self, node: MappingNode | SequenceNode) -> tuple[tuple[int, int], ...]:
         index = next(i for i, event in enumerate(self.events)
                      if isinstance(event, CollectionStartEvent)
-                     and event.start_mark.index == node.start_mark.index)
+                     and _mark(event.start_mark).index == _mark(node.start_mark).index)
         depth, opening = 0, 0
         spans: list[tuple[int, int]] = []
         for event in self.events[index + 1:]:
             if depth == 0:
                 if isinstance(event, CollectionEndEvent):
                     break
-                opening = event.start_mark.index
+                opening = _mark(event.start_mark).index
             depth += int(isinstance(event, CollectionStartEvent))
             depth -= int(isinstance(event, CollectionEndEvent))
             if depth == 0:
-                spans.append((opening, event.end_mark.index))
+                spans.append((opening, _mark(event.end_mark).index))
         if isinstance(node, MappingNode):
             return tuple((spans[i][0], spans[i + 1][1]) for i in range(0, len(spans), 2))
         return tuple(spans)
@@ -153,9 +160,9 @@ class SourceEdits:
         if not isinstance(node, (MappingNode, SequenceNode)):
             raise MatrixYamlError('unsafe_yaml')
         if node.flow_style:
-            end = node.end_mark.index - 1
+            end = _mark(node.end_mark).index - 1
             previous = next(token for token in reversed(self.tokens)
-                            if token.start_mark.index < end)
+                            if _mark(token.start_mark).index < end)
             trailing = isinstance(previous, FlowEntryToken)
             prefix = ', ' if node.value and not trailing else ''
             self.changes.append((end, end, prefix + fragment))
@@ -202,14 +209,15 @@ class SourceEdits:
             kept = [i for i in range(len(entries)) if i not in indices]
             for i, (_, end) in enumerate(spans):
                 right = (spans[i + 1][0] if i + 1 < len(entries)
-                         else node.end_mark.index - 1)
+                          else _mark(node.end_mark).index - 1)
                 keep_comma = bool(kept) and (
                     (i + 1 in kept and kept[0] <= i) or i + 1 == len(entries)
                 )
                 for token in self.tokens:
                     if (isinstance(token, FlowEntryToken)
-                            and end <= token.start_mark.index < right and not keep_comma):
-                        self.changes.append((token.start_mark.index, token.end_mark.index, ''))
+                            and end <= _mark(token.start_mark).index < right and not keep_comma):
+                        self.changes.append((_mark(token.start_mark).index,
+                                             _mark(token.end_mark).index, ''))
 
     def remove_root(self, name: str, indices: set[int]) -> None:
         if indices:

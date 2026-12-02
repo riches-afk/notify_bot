@@ -13,6 +13,20 @@ from relay_engine.infrastructure.matrix_yaml import (
 )
 
 
+def test_capture_normalizes_path_when_config_reference_contains_parent_components(
+    tmp_path: Path,
+) -> None:
+    # Given an existing config referenced through a local parent-directory component.
+    directory = tmp_path / 'configs'
+    directory.mkdir()
+    path = tmp_path / 'relay.yaml'
+    path.write_text('schema_version: 1\n')
+    # When capturing the reference for registration or durable deletion binding.
+    capture = capture_matrix_yaml(directory / '..' / path.name)
+    # Then the durable binding receives one canonical absolute path without parent components.
+    assert capture.path == path
+
+
 def test_publication_preserves_mode_when_original_capture_matches(tmp_path: Path) -> None:
     # Given a real owned configuration with deliberate group-readable permissions.
     path = tmp_path / 'relay.yaml'

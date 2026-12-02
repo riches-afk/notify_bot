@@ -54,6 +54,9 @@
 
 #### Fixed
 
+- Matrix YAML cleanup can replay known-ID reference removal after the client
+  entry is gone, and captures canonical configuration paths for durable retry
+  bindings. Source metadata is checked at the parser boundary.
 - Presentation URL validation uses the domain's permitted Pydantic dependency,
   retaining HTTPS, authority and port checks without normalizing stored links.
 - Native Polymarket optional-detail parse fallback reports accept parent ordinals through

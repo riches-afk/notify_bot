@@ -11,7 +11,8 @@ from relay_engine.domain.matrix_options import MatrixOptions
 from relay_engine.domain.matrix_storage import parse_matrix_client_id
 from relay_engine.domain.runtime_status import FileIdentity, RuntimeStateError
 from relay_engine.infrastructure.config_schema import RelayConfig
-from relay_engine.infrastructure.matrix_yaml_edits import MatrixYamlError, SourceEdits, parse_config
+from relay_engine.infrastructure.matrix_yaml_edits import MatrixYamlError as MatrixYamlError
+from relay_engine.infrastructure.matrix_yaml_edits import SourceEdits, parse_config
 from relay_engine.infrastructure.runtime_files import (
     FILE_FLAGS,
     database_at,
@@ -105,7 +106,7 @@ class MatrixYamlDocument:
                                     registration=registration, matrix_inserted=matrix_inserted)
         return MatrixYamlEdit(editor.render(), preview, self.text)
 
-    def prepare_deletion(self, client_id: str) -> MatrixYamlEdit:
+    def prepare_deletion(self, client_id: str, *, allow_missing: bool = False) -> MatrixYamlEdit:
         try:
             parse_matrix_client_id(client_id)
         except ValueConstraintError:
@@ -113,7 +114,8 @@ class MatrixYamlDocument:
         editor = self._editor()
         selected = {i for i, client in enumerate(self.config.clients)
                     if client.id == client_id and client.plugin == 'matrix_e2ee'}
-        if len(selected) != 1:
+        if (any(client.id == client_id and client.plugin != 'matrix_e2ee'
+                for client in self.config.clients) or (len(selected) != 1 and not allow_missing)):
             raise MatrixYamlError('binding')
         targets = tuple(target.id for target in self.config.targets
                         if target.client_id == client_id)
@@ -186,7 +188,7 @@ def _read(parent: int, name: str) -> tuple[bytes, os.stat_result]:
 def capture_matrix_yaml(path: Path) -> MatrixYamlCapture:
     """Capture one existing owned regular file without following filesystem aliases."""
     try:
-        path = path.absolute()
+        path = Path(os.path.abspath(path))
         with parent_directory(path) as parent:
             raw, info = _read(parent, path.name)
             document = MatrixYamlDocument.parse(raw.decode('utf-8'))

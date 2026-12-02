@@ -262,3 +262,24 @@ def test_registration_preserves_anchors_when_first_block_entry_is_an_alias() -> 
     value = RelayConfig.model_validate(load_yaml(edit.text))
     assert [client.id for client in value.clients] == ['other', '8']
     assert text in edit.text
+
+
+def test_deletion_cleans_dangling_bindings_when_ledger_authorizes_missing_client() -> None:
+    # Given a crash-retry document with the client removed but its direct references remaining.
+    text = SOURCE.replace("  - {id: '7', plugin: matrix_e2ee, options: {}}\n", '')
+    document = MatrixYamlDocument.parse(text)
+    # When the lifecycle-aware caller explicitly permits missing-client cleanup.
+    edit = document.prepare_deletion('7', allow_missing=True)
+    # Then remaining references disappear and unrelated bindings survive.
+    value = MatrixYamlDocument.parse(edit.text).config
+    assert [target.id for target in value.targets] == ['keep']
+    assert [(route.id, route.target_ids) for route in value.routes] == [
+        ('mixed', ('keep',)), ('untouched', ('keep',)),
+    ]
+    assert value.workers.delivery_client_rate_limits == {'other': 3}
+    assert set(value.workers.delivery_target_limits) == {'keep'}
+    repeated = MatrixYamlDocument.parse(edit.text).prepare_deletion('7', allow_missing=True)
+    assert repeated.text == edit.text
+    conflicting = MatrixYamlDocument.parse(text.replace('id: other', "id: '7'"))
+    with pytest.raises(MatrixYamlError, match='binding'):
+        conflicting.prepare_deletion('7', allow_missing=True)
