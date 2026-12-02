@@ -2,8 +2,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from relay_engine.domain.errors import ConfigurationError
+from relay_engine.domain.matrix_errors import MatrixYamlError
 from relay_engine.infrastructure.matrix_yaml import capture_matrix_yaml
-from relay_engine.infrastructure.matrix_yaml_edits import MatrixYamlError
 
 
 @dataclass(frozen=True, slots=True)

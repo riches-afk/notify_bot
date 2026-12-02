@@ -7,11 +7,11 @@ from typing import Self
 from uuid import uuid4
 
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.matrix_errors import MatrixYamlError as MatrixYamlError
 from relay_engine.domain.matrix_options import MatrixOptions
 from relay_engine.domain.matrix_storage import parse_matrix_client_id
 from relay_engine.domain.runtime_status import FileIdentity, RuntimeStateError
 from relay_engine.infrastructure.config_schema import RelayConfig
-from relay_engine.infrastructure.matrix_yaml_edits import MatrixYamlError as MatrixYamlError
 from relay_engine.infrastructure.matrix_yaml_edits import SourceEdits, parse_config
 from relay_engine.infrastructure.runtime_files import (
     FILE_FLAGS,

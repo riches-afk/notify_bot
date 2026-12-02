@@ -10,21 +10,22 @@ import pytest
 
 from relay_engine.cli import main
 from relay_engine.cli_arguments import Arguments, build_parser
-from relay_engine.contracts.ctrl_process import ProcessError
-from relay_engine.contracts.matrix_identity import MatrixIdentityInteraction
 from relay_engine.domain.ctrl_commands import COMMANDS
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.domain.matrix_deletion import MatrixDeletionError
-from relay_engine.domain.matrix_errors import MatrixSessionError
+from relay_engine.domain.matrix_errors import (
+    MatrixOnboardingTerminalError,
+    MatrixSessionError,
+    MatrixYamlError,
+)
 from relay_engine.domain.matrix_identity import MatrixIdentityError, MatrixIdentityRegistration
 from relay_engine.domain.matrix_lifecycle import MatrixStorageError
 from relay_engine.domain.matrix_onboarding import MatrixOnboardingError
 from relay_engine.domain.matrix_onboarding_verification import MatrixVerificationError
 from relay_engine.domain.matrix_storage import parse_matrix_client_id
 from relay_engine.domain.runtime_status import RuntimeStateError
-from relay_engine.infrastructure.matrix_onboarding_terminal import MatrixOnboardingTerminalError
-from relay_engine.infrastructure.matrix_yaml import MatrixYamlError, capture_matrix_yaml
+from relay_engine.infrastructure.matrix_yaml import capture_matrix_yaml
 
 
 def test_accepts_controller_contract_when_matrix_commands_are_forwarded() -> None:
@@ -84,7 +85,7 @@ def test_rejects_id_without_diagnostics_when_id_is_not_canonical(
     (MatrixStorageError('locked'), {'category': 'storage', 'reason': 'locked'}),
     (CtrlError('ownership'), {'category': 'controller', 'reason': 'ownership'}),
     (RuntimeStateError('ownership'), {'category': 'runtime', 'reason': 'ownership'}),
-    (ProcessError('identity'), {'category': 'process', 'reason': 'identity'}),
+    (CtrlError('binding'), {'category': 'controller', 'reason': 'binding'}),
     (MatrixYamlError('publication', published=True),
      {'category': 'yaml', 'reason': 'publication', 'published': True}),
     (MatrixOnboardingError('state'), {'category': 'onboarding', 'reason': 'state'}),
@@ -130,9 +131,7 @@ def test_returns_failure_after_cleanup_when_service_is_interrupted(
     # Given a service interruption with an observable async cleanup before propagation.
     cleaned = []
 
-    async def interrupted(
-        request: MatrixIdentityRegistration, prompts: MatrixIdentityInteraction,
-    ) -> None:
+    async def interrupted(request: MatrixIdentityRegistration) -> None:
         try:
             raise interruption
         finally:

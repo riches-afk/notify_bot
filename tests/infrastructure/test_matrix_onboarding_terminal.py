@@ -5,9 +5,9 @@ import termios
 import unittest
 
 from relay_engine.contracts.matrix_onboarding_login import MatrixOnboardingPrompts
+from relay_engine.domain.matrix_errors import MatrixOnboardingTerminalError
 from relay_engine.infrastructure.matrix_onboarding_terminal import (
     MatrixOnboardingTerminal,
-    MatrixOnboardingTerminalError,
 )
 from tests.infrastructure.matrix_onboarding_terminal_fixture import terminal_pair, turn
 

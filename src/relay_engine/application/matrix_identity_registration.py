@@ -8,6 +8,7 @@ from relay_engine.application.matrix_identity_signals import identity_signals
 from relay_engine.application.matrix_onboarding import complete_matrix_onboarding
 from relay_engine.contracts.matrix_identity import MatrixIdentityInteraction
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.matrix_errors import MatrixYamlError
 from relay_engine.domain.matrix_identity import (
     MatrixIdentity,
     MatrixIdentityError,
@@ -28,6 +29,7 @@ from relay_engine.domain.matrix_storage import (
     parse_matrix_client_id,
 )
 from relay_engine.infrastructure.config_schema import MatrixConfig, RelayConfig
+from relay_engine.infrastructure.matrix_identity_console import MatrixIdentityConsole
 from relay_engine.infrastructure.matrix_managed_config import validate_matrix_storage
 from relay_engine.infrastructure.matrix_onboarding_config import (
     MatrixOnboardingTarget,
@@ -43,7 +45,6 @@ from relay_engine.infrastructure.matrix_yaml import (
     capture_matrix_yaml,
     publish_matrix_yaml,
 )
-from relay_engine.infrastructure.matrix_yaml_edits import MatrixYamlError
 from relay_engine.infrastructure.runtime_sidecar import open_runtime_owner
 
 
@@ -82,9 +83,11 @@ def _publish(capture: MatrixYamlCapture, edit: MatrixYamlEdit, identity: MatrixI
 
 
 async def register_identity(
-    request: MatrixIdentityRegistration, prompts: MatrixIdentityInteraction,
+    request: MatrixIdentityRegistration, prompts: MatrixIdentityInteraction | None = None,
 ) -> MatrixIdentity:
     """Reserve and announce a new ID, complete onboarding, then publish its prepared YAML."""
+    if prompts is None:
+        prompts = MatrixIdentityConsole()
     with _identity_root(request.config_path) as (capture, root):
         async with open_runtime_owner(Path(capture.document.config.storage.sqlite_path)):
             client_id = root.reserve_id(_registered_ids(capture.document.config))
@@ -104,9 +107,11 @@ async def register_identity(
 
 
 async def resume_identity(
-    request: MatrixIdentityResume, prompts: MatrixIdentityInteraction,
+    request: MatrixIdentityResume, prompts: MatrixIdentityInteraction | None = None,
 ) -> MatrixIdentity:
     """Publish unregistered Ready state offline; registered Ready resumes fresh verification."""
+    if prompts is None:
+        prompts = MatrixIdentityConsole()
     with _identity_root(request.config_path) as (capture, root):
         async with open_runtime_owner(Path(capture.document.config.storage.sqlite_path)):
             client_id = request.client_id

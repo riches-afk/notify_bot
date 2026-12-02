@@ -2,12 +2,12 @@ from typing import Final
 
 import pytest
 
+from relay_engine.domain.matrix_errors import MatrixYamlError
 from relay_engine.domain.matrix_options import MatrixOptions
 from relay_engine.infrastructure.config_schema import RelayConfig
 from relay_engine.infrastructure.matrix_yaml import (
     MatrixRegistration,
     MatrixYamlDocument,
-    MatrixYamlError,
     RouteTargetChange,
 )
 from relay_engine.infrastructure.yaml_loader import load_yaml

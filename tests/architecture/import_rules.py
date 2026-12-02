@@ -27,6 +27,7 @@ PROJECT_LAYERS = {
 }
 CLI_MODULE_LAYERS = {
     "cli": "cli", "cli_arguments": "cli", "cli_operations": "cli", "cli_matrix": "cli",
+    "cli_matrix_identity": "cli",
     "cli_ctrl": "cli", "cli_ctrl_child": "cli",
 }
 STORAGE_AND_SCHEDULING = frozenset({"sqlite3", "aiosqlite", "sqlalchemy", "apscheduler", "peewee"})

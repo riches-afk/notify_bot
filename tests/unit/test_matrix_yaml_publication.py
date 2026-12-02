@@ -4,10 +4,10 @@ from stat import S_IMODE, S_ISDIR
 
 import pytest
 
+from relay_engine.domain.matrix_errors import MatrixYamlError
 from relay_engine.infrastructure.matrix_yaml import (
     MatrixRegistration,
     MatrixYamlDocument,
-    MatrixYamlError,
     capture_matrix_yaml,
     publish_matrix_yaml,
 )

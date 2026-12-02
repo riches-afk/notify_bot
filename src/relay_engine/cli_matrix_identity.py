@@ -5,11 +5,14 @@ from dataclasses import asdict
 from typing import Literal, assert_never
 
 from relay_engine.cli_arguments import Arguments
-from relay_engine.contracts.ctrl_process import ProcessError
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.domain.matrix_deletion import MatrixDeletionError, MatrixIdentityDeletion
-from relay_engine.domain.matrix_errors import MatrixSessionError
+from relay_engine.domain.matrix_errors import (
+    MatrixOnboardingTerminalError,
+    MatrixSessionError,
+    MatrixYamlError,
+)
 from relay_engine.domain.matrix_identity import (
     MatrixIdentityError,
     MatrixIdentityRegistration,
@@ -25,9 +28,6 @@ from relay_engine.domain.runtime_status import RuntimeStateError
 async def invoke_identity(
     command: Literal['login', 'resume', 'deleteid'], arguments: Arguments,
 ) -> int:
-    from relay_engine.infrastructure.matrix_onboarding_terminal import MatrixOnboardingTerminalError
-    from relay_engine.infrastructure.matrix_yaml import MatrixYamlError
-
     try:
         match command:
             case 'login' | 'resume':
@@ -35,33 +35,25 @@ async def invoke_identity(
                     register_identity,
                     resume_identity,
                 )
-                from relay_engine.infrastructure.matrix_identity_console import (
-                    MatrixIdentityConsole,
-                )
-
-                console = MatrixIdentityConsole()
                 match command:
                     case 'login':
                         identity = await register_identity(MatrixIdentityRegistration(
                             arguments.config, arguments.target_id, arguments.trust_mode,
-                        ), console)
+                        ))
                     case 'resume':
                         identity = await resume_identity(MatrixIdentityResume(
                             arguments.config, parse_matrix_client_id(arguments.client_id),
                             arguments.trust_mode,
-                        ), console)
+                        ))
                     case unreachable_registration:
                         assert_never(unreachable_registration)
                 print(json.dumps(asdict(identity)))
             case 'deleteid':
                 client_id = parse_matrix_client_id(arguments.client_id)
                 from relay_engine.application.matrix_identity_deletion import delete_identity
-                from relay_engine.infrastructure.matrix_deletion_console import (
-                    MatrixDeletionConsole,
-                )
 
                 result = await delete_identity(
-                    MatrixIdentityDeletion(arguments.config, client_id), MatrixDeletionConsole(),
+                    MatrixIdentityDeletion(arguments.config, client_id),
                 )
                 print(json.dumps(asdict(result)))
                 match result.status:
@@ -92,9 +84,6 @@ async def invoke_identity(
         return 1
     except RuntimeStateError as error:
         print(json.dumps({'result': 'failed', 'category': 'runtime', 'reason': error.category}))
-        return 1
-    except ProcessError as error:
-        print(json.dumps({'result': 'failed', 'category': 'process', 'reason': error.category}))
         return 1
     except MatrixYamlError as error:
         print(json.dumps({'result': 'failed', 'category': 'yaml',

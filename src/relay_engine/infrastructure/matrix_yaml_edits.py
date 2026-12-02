@@ -1,7 +1,6 @@
 import json
 from collections import Counter
-from dataclasses import dataclass
-from typing import Literal, assert_never
+from typing import assert_never
 
 import yaml
 from pydantic import JsonValue, ValidationError
@@ -18,24 +17,11 @@ from yaml.tokens import (
 )
 
 from relay_engine.domain.errors import ConfigurationError
+from relay_engine.domain.matrix_errors import MatrixYamlError
 from relay_engine.infrastructure.config_schema import RelayConfig
 from relay_engine.infrastructure.yaml_loader import UniqueSafeLoader, load_yaml
 
 type SourceNode = ScalarNode | SequenceNode | MappingNode
-type EditErrorCode = Literal[
-    'document', 'registration', 'binding', 'unsafe_yaml', 'conflict', 'filesystem', 'publication',
-]
-
-
-@dataclass(slots=True)
-class MatrixYamlError(Exception):
-    """Safe boundary failure; published means replacement happened but durability is uncertain."""
-
-    code: EditErrorCode
-    published: bool = False
-
-    def __str__(self) -> str:
-        return f'managed Matrix YAML operation failed ({self.code})'
 
 
 def parse_config(text: str) -> RelayConfig:

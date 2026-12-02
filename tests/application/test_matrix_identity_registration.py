@@ -8,6 +8,7 @@ import pytest
 
 from relay_engine.application.matrix_identity_registration import register_identity, resume_identity
 from relay_engine.domain.errors import ConfigurationError
+from relay_engine.domain.matrix_errors import MatrixYamlError
 from relay_engine.domain.matrix_identity import (
     MatrixIdentityError,
     MatrixIdentityRegistration,
@@ -24,7 +25,6 @@ from relay_engine.infrastructure.matrix_storage import open_matrix_root
 from relay_engine.infrastructure.matrix_yaml import (
     capture_matrix_yaml,
 )
-from relay_engine.infrastructure.matrix_yaml_edits import MatrixYamlError
 from relay_engine.infrastructure.runtime_sidecar import open_runtime_owner
 from tests.application.matrix_identity_registration_fixture import (
     replace_saved,
@@ -245,9 +245,9 @@ def test_preserves_ready_when_operator_changes_yaml_during_login(tmp_path: Path)
                 case.path.write_text(case.path.read_text() + "# operator edit\n")
                 return await original()
 
-            case.prompts.read_password = password
             # When / Then
-            with pytest.raises(MatrixIdentityError) as raised:
+            with (patch.object(case.prompts, "read_password", password),
+                  pytest.raises(MatrixIdentityError) as raised):
                 await register_identity(
                     MatrixIdentityRegistration(case.path, trust_mode="tofu"), case.prompts,
                 )

@@ -75,6 +75,9 @@
 
 #### Fixed
 
+- Matrix identity CLI dependencies obey the shared CLI boundary: application
+  services construct terminal adapters, configuration capture stays in
+  infrastructure, and expected error values belong to domain policies.
 - Test fixtures use isolated temporary parents instead of the operator `runtime/`
   directory; relative log-file coverage retains a separate working directory and
   configuration directory.

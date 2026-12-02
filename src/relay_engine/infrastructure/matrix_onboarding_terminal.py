@@ -2,16 +2,9 @@ import asyncio
 import os
 import sys
 import termios
-from dataclasses import dataclass
-from typing import Literal, TextIO
+from typing import TextIO
 
-
-@dataclass(slots=True)
-class MatrixOnboardingTerminalError(Exception):
-    reason: Literal["terminal", "busy", "input", "output", "target"]
-
-    def __str__(self) -> str:
-        return f"Matrix onboarding terminal failed: {self.reason}"
+from relay_engine.domain.matrix_errors import MatrixOnboardingTerminalError
 
 
 class MatrixOnboardingTerminal:

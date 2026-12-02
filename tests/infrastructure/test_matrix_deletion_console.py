@@ -13,9 +13,9 @@ from relay_engine.domain.matrix_deletion import (
     MatrixDeletionFile,
     MatrixDeletionPlan,
 )
+from relay_engine.domain.matrix_errors import MatrixOnboardingTerminalError
 from relay_engine.domain.matrix_storage import parse_matrix_client_id
 from relay_engine.infrastructure.matrix_deletion_console import MatrixDeletionConsole
-from relay_engine.infrastructure.matrix_onboarding_terminal import MatrixOnboardingTerminalError
 from tests.infrastructure.matrix_onboarding_terminal_fixture import terminal_pair
 
 

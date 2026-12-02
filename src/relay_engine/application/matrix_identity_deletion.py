@@ -17,6 +17,7 @@ from relay_engine.domain.matrix_deletion import (
 from relay_engine.domain.matrix_lifecycle import MatrixDeletionBinding
 from relay_engine.domain.matrix_storage import MatrixClientId, MatrixStorageLayout
 from relay_engine.infrastructure.config_schema import MatrixConfig
+from relay_engine.infrastructure.matrix_deletion_console import MatrixDeletionConsole
 from relay_engine.infrastructure.matrix_deletion_files import (
     MatrixFileManifest,
     capture_matrix_files,
@@ -109,13 +110,15 @@ def _delete(root: MatrixRootLease, work: _DeletionWork) -> None:
 
 
 async def delete_identity(
-    request: MatrixIdentityDeletion, interaction: MatrixDeletionInteraction,
+    request: MatrixIdentityDeletion, interaction: MatrixDeletionInteraction | None = None,
 ) -> MatrixDeletionResult:
     """Hold stopped-instance leases through preview, confirmation and physically drained cleanup.
 
     Persist retirement intent before YAML publication and file removal. Failure keeps the
     pending intent for a fresh confirmed retry; publication and cleanup are not one transaction.
     """
+    if interaction is None:
+        interaction = MatrixDeletionConsole()
     with identity_signals(), stopped_controller(Path.cwd()):
         capture = await physical_io(lambda: capture_matrix_yaml(Path(os.path.abspath(
             request.config_path,

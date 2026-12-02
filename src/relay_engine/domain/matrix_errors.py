@@ -1,7 +1,31 @@
 from dataclasses import dataclass
 from math import isfinite
+from typing import Literal
 
 from relay_engine.domain.errors import SendErrorCategory, ValueConstraintError
+
+type EditErrorCode = Literal[
+    'document', 'registration', 'binding', 'unsafe_yaml', 'conflict', 'filesystem', 'publication',
+]
+
+
+@dataclass(slots=True)
+class MatrixYamlError(Exception):
+    """Safe boundary failure; published means replacement happened but durability is uncertain."""
+
+    code: EditErrorCode
+    published: bool = False
+
+    def __str__(self) -> str:
+        return f'managed Matrix YAML operation failed ({self.code})'
+
+
+@dataclass(slots=True)
+class MatrixOnboardingTerminalError(Exception):
+    reason: Literal["terminal", "busy", "input", "output", "target"]
+
+    def __str__(self) -> str:
+        return f"Matrix onboarding terminal failed: {self.reason}"
 
 
 @dataclass(slots=True)
