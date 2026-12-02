@@ -84,7 +84,7 @@ The first three fields below belong to `llm`; the rest belong to each `llm.nodes
 | `model` | Required | Nonblank valid Unicode, preserved exactly. Neither model nor base URL may contain `${`. |
 | `timeout_seconds` | `60` | Finite positive number; outer logical timeout including queueing. |
 | `request_timeout_seconds` | `20` | Finite positive number; native SDK network-phase timeout. |
-| `max_concurrency` | `4` | Strict positive integer; independent permits per node. |
+| `max_concurrency` | `4` | Strict positive integer; caps actual node requests across callers sharing that service. |
 | `max_retries` | `2` | Strict nonnegative integer; SDK retries after the initial request. `0` disables retries. |
 | `max_output_tokens` | Unset | Optional strict positive integer. |
 | `token_limit_parameter` | `max_completion_tokens` | Choose `max_completion_tokens` or `max_tokens`; send only the selected name when `max_output_tokens` is set. |
@@ -188,7 +188,8 @@ feature. The [profile](../configs/polymarket-matrix.example.yaml) shows these de
 | --- | --- |
 | `enabled` | Strict boolean, default `false`. |
 | `node` | Default `null`; when provided, a valid node name. An enabled Source requires an explicit node in root `llm.nodes`, without fallback to `llm.default_node`. |
-| `timeout_seconds` | Default `8`; finite positive number, rejecting booleans and numeric strings. A separate budget for each parent event after acquisition finishes. |
+| `timeout_seconds` | Default `8`; finite positive number, rejecting booleans and numeric strings. Each parent's budget starts on local admission after acquisition; excludes the local pending queue, includes waiting for node allowance. |
+| `max_concurrency` | Strict positive integer, default `1`; rejects booleans, floats, numeric strings and null. Bounds admitted parent calls within one Source observation. |
 
 Unknown fields are rejected. Configure actual endpoints, models and credential
 references under [Independent LLM Nodes](#independent-llm-nodes) in your operational
@@ -201,14 +202,21 @@ Cold inspection doesn't acquire an LLM-secret dependency.
 After validation, classification and unchanged-ID suppression, original rendering
 admits whole detail blocks under the existing budgets and freezes all visible title
 slots. Each selected parent, including title-only parents, reuses cached titles on
-a hit or makes one independent logical `complete()` call on a miss. Parents are
-processed sequentially with separate deadlines; work depends on the actual returned
-parent count, and call time accumulates across cache misses. Disabled, suppressed
-and empty observations make no calls.
+a hit or makes one independent logical `complete()` call on a miss.
+`sources[].options.llm_summary.max_concurrency: 1` keeps sequential processing with
+separate deadlines, so call time accumulates across cache misses. Values above `1`
+allow bounded concurrent parent work for that observation; results retain the
+original rank order regardless of completion order. Work depends on the actual
+returned parent count. Disabled, suppressed and empty observations make no calls.
 The model can replace titles only: parent order/ranks, selected children, outcome
 labels, quotes, counts, links, volume and presentation come from the current
 observation, with its render budgets checked even on cache hits. Shorter titles
 never admit detail blocks omitted from the original digest. There's no global LLM Processor.
+
+This local limit is independent of `llm.nodes.<node>.max_concurrency`, which still
+caps actual node requests across all callers sharing that service. Neither limit
+provides an isolated provider rate quota. Calls waiting for node allowance or
+physical drain still occupy a local slot.
 
 Each request and reply has exactly `title` and `markets`, with each market containing
 an integer `id` and a `label`. IDs retain the original child ordinals within that
@@ -246,7 +254,13 @@ edit the deployed package resource rather than an unused source checkout.
 
 The feature owns no retry loop. The selected node's native SDK `max_retries` may
 produce several HTTP attempts within one logical call and the shortening budget.
-Logical timeout requests cancellation; physical drain can exceed that budget.
+Logical timeout requests cancellation; physical drain can exceed that budget and
+must finish before releasing the local slot. External cancellation drains all
+active calls before propagating.
+Results form one durable digest with the existing atomic checkpoint commit.
+Concurrency changes don't alter snapshots, checkpoints or pending messages and need
+no storage migration. Before rollback to a binary without this option, remove
+`llm_summary.max_concurrency` even when set to `1`, then check with that binary's schema.
 Structural checks can't prove semantic fidelity: valid output can still change
 negation, conditions, names, thresholds or dates. The provider receives one event's
 visible title, selected market labels and request-local IDs; Matrix E2EE
