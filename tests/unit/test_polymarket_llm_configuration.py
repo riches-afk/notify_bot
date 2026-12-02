@@ -21,6 +21,10 @@ from tests.unit.test_config_credentials import NamesOnlyEnvironment
 INVALID_TIMEOUTS: Final[tuple[JsonValue, ...]] = (
     0, -1, True, False, "8", None, [], {}, float("nan"), float("inf"), -float("inf"),
 )
+INVALID_CONCURRENCY: Final[tuple[JsonValue, ...]] = (
+    0, -1, True, False, "2", None, 1.0, 1.5, [], {},
+    float("nan"), float("inf"), -float("inf"),
+)
 
 
 def source_document(summary: JsonValue, *, enabled: bool = True) -> dict[str, JsonValue]:
@@ -47,21 +51,26 @@ def test_defaults_to_disabled_when_summary_options_are_absent_or_empty(
     parsed = PolymarketTop10Options.model_validate(options)
     # Then the feature has a complete, disabled default configuration.
     assert parsed.model_dump(mode="json")["llm_summary"] == {
-        "enabled": False, "node": None, "timeout_seconds": 8,
+        "enabled": False, "node": None, "timeout_seconds": 8, "max_concurrency": 1,
     }
+    assert type(parsed.llm_summary.model_dump()["max_concurrency"]) is int
 
 
-@pytest.mark.parametrize("timeout", (1, 0.125, 8.5))
+@pytest.mark.parametrize(("timeout", "concurrency"), ((1, 1), (0.125, 3), (8.5, 20)))
 @pytest.mark.parametrize("node", ("summary", "Summary_2-foo", "7"))
 def test_retains_explicit_selection_when_enabled_options_are_valid(
-    timeout: int | float, node: str,
+    timeout: int | float, concurrency: int, node: str,
 ) -> None:
-    # Given an explicit node and a finite positive numeric timeout.
-    summary = {"enabled": True, "node": node, "timeout_seconds": timeout}
+    # Given an explicit node, finite positive timeout and positive integer concurrency.
+    summary = {
+        "enabled": True, "node": node, "timeout_seconds": timeout,
+        "max_concurrency": concurrency,
+    }
     # When the public source options model validates them.
     parsed = PolymarketTop10Options.model_validate({"llm_summary": summary})
-    # Then node selection and the caller's numeric budget survive normalization.
+    # Then node selection, budget and integer concurrency survive normalization unchanged.
     assert parsed.model_dump(mode="json")["llm_summary"] == summary
+    assert type(parsed.llm_summary.model_dump()["max_concurrency"]) is int
 
 
 @pytest.mark.parametrize(("summary", "location"), (
@@ -77,6 +86,8 @@ def test_retains_explicit_selection_when_enabled_options_are_valid(
     )),
     *(({"timeout_seconds": value}, ("llm_summary", "timeout_seconds"))
      for value in INVALID_TIMEOUTS),
+    *(({"max_concurrency": value}, ("llm_summary", "max_concurrency"))
+     for value in INVALID_CONCURRENCY),
     ({"unknown": "private-summary-canary"}, ("llm_summary", "unknown")),
 ))
 def test_rejects_nested_options_when_values_violate_the_strict_contract(
@@ -90,16 +101,17 @@ def test_rejects_nested_options_when_values_violate_the_strict_contract(
     assert raised.value.errors(include_input=False)[0]["loc"] == location
 
 
-def test_reports_safe_option_path_when_full_parsing_rejects_a_numeric_string() -> None:
-    # Given a source whose feature budget would require numeric coercion.
+@pytest.mark.parametrize("field", ("timeout_seconds", "max_concurrency"))
+def test_reports_safe_option_path_when_full_parsing_rejects_a_numeric_string(field: str) -> None:
+    # Given a source whose numeric option would require coercion.
     text = json.dumps(source_document({
-        "enabled": True, "node": "summary", "timeout_seconds": "private-summary-canary",
+        "enabled": True, "node": "summary", field: "private-summary-canary",
     }))
     # When the real parser validates options before cross references.
     with pytest.raises(ConfigurationError) as raised:
         parse_configuration(text, builtin_registry())
     # Then the configuration error retains a safe, precise field path.
-    assert raised.value.path == "sources.0.options.llm_summary.timeout_seconds"
+    assert raised.value.path == f"sources.0.options.llm_summary.{field}"
     assert raised.value.reason == "invalid value"
     assert "private-summary-canary" not in str(raised.value)
 
@@ -116,6 +128,7 @@ def test_needs_no_root_llm_when_source_or_feature_is_disabled(
     # Then disabled configuration preserves the selected reference without binding it.
     assert parsed.config.sources[0].options["llm_summary"] == {
         "enabled": summary_enabled, "node": "unconfigured", "timeout_seconds": 8,
+        "max_concurrency": 1,
     }
 
 
@@ -141,7 +154,10 @@ def test_ignores_summary_options_when_cold_loading_opaque_plugin_configuration(
     tmp_path: Path,
 ) -> None:
     # Given intentionally invalid plugin options that cold operations must not interpret.
-    document = source_document({"enabled": True, "node": None, "timeout_seconds": "opaque"})
+    summary: dict[str, JsonValue] = {
+        "enabled": True, "node": None, "timeout_seconds": "opaque", "max_concurrency": "opaque",
+    }
+    document = source_document(summary)
     path = tmp_path / "relay.yaml"
     path.write_text(json.dumps(document), encoding="utf-8")
     # When the cold configuration loader reads only the root/storage contract.
@@ -149,9 +165,7 @@ def test_ignores_summary_options_when_cold_loading_opaque_plugin_configuration(
                side_effect=AssertionError("cold secret lookup")):
         parsed = read_dlq_configuration(path)
     # Then the opaque source payload remains intact.
-    assert parsed.sources[0].options == {
-        "llm_summary": {"enabled": True, "node": None, "timeout_seconds": "opaque"},
-    }
+    assert parsed.sources[0].options == {"llm_summary": summary}
 
 
 class TestPolymarketLlmRootConfiguration:
@@ -170,7 +184,7 @@ class TestPolymarketLlmRootConfiguration:
 
     def test_checks_names_only_when_explicit_node_exists(self, tmp_path: Path) -> None:
         # Given the promised standalone root contract and unreadable environment values.
-        document = source_document({"enabled": True, "node": "summary"})
+        document = source_document({"enabled": True, "node": "summary", "max_concurrency": 3})
         document["llm"] = configured_llm()
         document["storage"] = {"sqlite_path": str(tmp_path / "unused" / "relay.db")}
         path = tmp_path / "relay.yaml"
@@ -185,20 +199,24 @@ class TestPolymarketLlmRootConfiguration:
             parsed = check_configuration(path, environment=NamesOnlyEnvironment())
         # Then the explicit node survives without factories, provider I/O or SQLite writes.
         assert parsed.config.sources[0].options["llm_summary"] == {
-            "enabled": True, "node": "summary", "timeout_seconds": 8,
+            "enabled": True, "node": "summary", "timeout_seconds": 8, "max_concurrency": 3,
         }
         assert not (tmp_path / "unused").exists()
 
-    def test_preserves_snapshot_when_summary_node_and_budget_change(self) -> None:
+    @pytest.mark.parametrize("changes", (
+        {"node": "primary", "timeout_seconds": 0.5}, {"max_concurrency": 3},
+    ))
+    def test_preserves_snapshot_when_summary_settings_change(
+        self, changes: dict[str, JsonValue],
+    ) -> None:
         # Given the same routing identity with different enabled acquisition-only settings.
         document = source_document({"enabled": True, "node": "summary"})
         document["llm"] = configured_llm()
         baseline = parse_configuration(json.dumps(document), builtin_registry(),
                                        NamesOnlyEnvironment()).snapshot
-        document["sources"] = source_document({
-            "enabled": True, "node": "primary", "timeout_seconds": 0.5,
-        })["sources"]
-        # When a different node and budget are selected.
+        summary: dict[str, JsonValue] = {"enabled": True, "node": "summary", **changes}
+        document["sources"] = source_document(summary)["sources"]
+        # When node/budget or only source concurrency changes.
         changed = parse_configuration(json.dumps(document), builtin_registry(),
                                       NamesOnlyEnvironment()).snapshot
         # Then neither source options nor root LLM configuration affect persisted routing.

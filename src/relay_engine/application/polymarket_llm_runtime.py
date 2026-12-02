@@ -105,6 +105,7 @@ def bind_polymarket_acquire(
                 observation, context.service, system_prompt=context.system_prompt,
                 node=node, timeout_seconds=summary.timeout_seconds,
                 source_id=source_id, reporter=reporter, cache=context.cache,
+                max_concurrency=summary.max_concurrency,
             )
 
         return AcquiredWork(observation.original_batch, complete)

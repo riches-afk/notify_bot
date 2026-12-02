@@ -8,6 +8,7 @@ class PolymarketLlmSummaryOptions(StrictModel):
     enabled: bool = Field(default=False, strict=True)
     node: str | None = Field(default=None, strict=True, min_length=1, pattern=r"^[A-Za-z0-9_-]+$")
     timeout_seconds: float = Field(default=8, strict=True, gt=0, allow_inf_nan=False)
+    max_concurrency: int = Field(default=1, strict=True, gt=0)
 
     @model_validator(mode="after")
     def require_explicit_node(self) -> "PolymarketLlmSummaryOptions":

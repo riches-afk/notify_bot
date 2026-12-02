@@ -100,11 +100,16 @@ Matrix 使用加密 HTML 展示，其他文本适配器使用带公开事件 URL
 
 `polymarket_top10.options.llm_summary` 默认关闭，示例未配置 LLM provider。
 启用时须配置根 `llm.nodes` 并显式指定 node，只精简原摘要已展示的标题，保留榜单、报价和详情选择。
+`sources[].options.llm_summary.max_concurrency` 为严格正整数，默认 `1` 保留顺序调用；
+大于 `1` 时限制单个来源一次观察内并发的父事件请求。它独立于 `llm.nodes.<node>.max_concurrency`，
+后者限制同一服务中所有调用方共享的实际节点请求并发，两者均不提供独立的 provider 速率配额。
 缓存未命中时，单独传入该父事件的 `title` 和 `markets[{id,label}]`；预期调用失败、超时或结果无效时只回退该事件。
 同一会话可跨来源与轮询复用已验证标题，排名、报价等仍取本轮观察。
-最终仍生成一份完整通知；投递重试与重启复用已存正文。
+无论完成先后，最终仍按原排名生成一份完整的 durable 通知；投递重试与重启复用已存正文。
 标题会由所选 provider 处理，Matrix E2EE 不覆盖这一步，结构校验也不证明语义正确。
-每个父事件默认八秒预算，处理工作量随实际返回数量增长；缓存未命中的顺序调用耗时会累加，且须等待 physical drain。
+每个父事件默认八秒预算，从取得本地并发槽位开始计时，不含本地待接纳排队，但包含等待节点许可。
+处理工作量随实际返回数量增长，默认顺序调用的耗时跨缓存未命中的事件累加；
+physical drain 完成前保留本地槽位，外部取消须排空所有活跃调用。
 提示词位于 `src/relay_engine/infrastructure/prompts/polymarket_shortening.txt`，启动时读取一次，手工修改后须重启。
 启用字段与缓存边界见[配置指南](docs/configuration-validation.md#polymarket-llm-title-shortening)，
 服务所有权与恢复见[运行手册](docs/operating-runbook.md#polymarket-标题精简)。

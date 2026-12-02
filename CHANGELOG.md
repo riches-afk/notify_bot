@@ -10,6 +10,11 @@
 
 #### Added
 
+- Added strict positive integer `sources[].options.llm_summary.max_concurrency`,
+  defaulting to `1`; larger values allow bounded parent calls under the existing
+  node limit. Rank-ordered rendering, independent fallback and physical drain are
+  preserved. No storage migration is needed; remove the field before running an
+  older binary that does not support it.
 - Added strict integer `polymarket_top10.options.top_n` from 10 through 100, defaulting
   to 10, for the existing events query and complete ranked digest. Tag exclusions
   compose with the configured count. Original text and serialized-event limits,
