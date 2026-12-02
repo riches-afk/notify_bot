@@ -75,6 +75,9 @@
 
 #### Fixed
 
+- Password cancellation regression synchronizes on received canonical input rather
+  than PTY master-write acceptance, retaining secret non-echo, terminal restoration
+  and fresh-following-input assertions without timing sleeps or retries.
 - Controller stop observation reconciles a child that exits or releases its
   reservation while the verified process handle is opening. Physical exit and
   reservation release are both required; unverified identity remains unknown.

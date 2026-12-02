@@ -393,6 +393,10 @@ The existing [matrix_onboard_sas_flows.py](matrix_onboard_sas_flows.py) provides
 They're shared PTY helpers. `python3 -m tests.manual.matrix_onboard_acceptance`
 uses them for native SAS completion and mode-change refusal alongside its TOFU journeys.
 The helpers check completion, interrupted/repeated resume and retained identity/store.
+The password cancellation owner test acknowledges received canonical input with an
+EOF marker before canceling the pending read. Master-write completion alone does
+not mean PTY data has reached that input queue; unread-input flushing cannot cancel
+future transport arrivals after terminal ownership is restored.
 The [real CLI mode tests](../unit/test_matrix_onboard_cli_modes.py) drive these helpers and
 the main CLI through PTYs for default omitted-mode SAS, explicit modes, inferred
 v1/v2 resume and conflicts before credential changes or network. Their cold checks cover

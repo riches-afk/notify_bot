@@ -1,6 +1,7 @@
 import asyncio
 import io
 import os
+import select
 import termios
 import unittest
 
@@ -63,7 +64,10 @@ class MatrixOnboardingTerminalTests(unittest.IsolatedAsyncioTestCase):
             terminal = MatrixOnboardingTerminal(tty.input, tty.output)
             task = asyncio.create_task(terminal.read_password())
             transcript = await tty.receive()
-            tty.send(b"cancel-secret-canary")
+            # EOF commits the partial canonical input without completing a password line.
+            tty.send(b"cancel-secret-canary\x04")
+            self.assertEqual(select.select([tty.input], [], [], 3)[0], [tty.input])
+            self.assertFalse(task.done())
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
