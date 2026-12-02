@@ -9,27 +9,24 @@ PARENT_TITLE: Final = "Who will win the 2027 French presidential election?"
 CAMILLE_QUESTION: Final = "Will Camille Dupont win the 2027 French presidential election?"
 ALEX_QUESTION: Final = "Will Alex Martin win the 2027 French presidential election?"
 SIGNATURE: Final = sha256(b'["election"]').hexdigest()
-CHECKPOINT: Final = {"version": 1, "revision": 1, "last_signature": SIGNATURE}
+CHECKPOINT: Final[dict[str, JsonValue]] = {
+    "version": 1, "revision": 1, "last_signature": SIGNATURE,
+}
 IDENTITY: Final = f"polymarket-top10:v1:1:{SIGNATURE}"
 ORIGINAL_TEXT: Final = (
-    "Polymarket Top 10 by 24h volume\n"
-    "1. Who will win the 2027 French presidential election?\n"
-    "24h volume: 120.50\n"
-    "https://polymarket.com/event/election-winner\n"
-    "Markets shown: 2/7\n"
-    "Will Camille Dupont win the 2027 French presidential election? "
-    "(market-implied probabilities):\n  Yes: 60.00%\n"
-    "Will Alex Martin win the 2027 French presidential election? "
-    "(market-implied probabilities):\n  Yes: 40.00%"
+    "Polymarket · TOP 10\n\n"
+    "01 · Who will win the 2027 French presidential election? "
+    "(https://polymarket.com/event/election-winner)\n"
+    "Vol：120.5 · Mkts：2/7\n"
+    "- Will Camille Dupont win the 2027 French presidential election? — 60.00%\n"
+    "- Will Alex Martin win the 2027 French presidential election? — 40.00%"
 )
 COMPACT_TEXT: Final = (
-    "Polymarket Top 10 by 24h volume\n"
-    "1. 2027 French presidential election winner\n"
-    "24h volume: 120.50\n"
-    "https://polymarket.com/event/election-winner\n"
-    "Markets shown: 2/7\n"
-    "Camille Dupont (market-implied probabilities):\n  Yes: 60.00%\n"
-    "Alex Martin (market-implied probabilities):\n  Yes: 40.00%"
+    "Polymarket · TOP 10\n\n"
+    "01 · 2027 French presidential election winner "
+    "(https://polymarket.com/event/election-winner)\n"
+    "Vol：120.5 · Mkts：2/7\n"
+    "- Camille Dupont — 60.00%\n- Alex Martin — 40.00%"
 )
 COMPACT_REPLY: Final = json.dumps({
     "title": "2027 French presidential election winner", "markets": [

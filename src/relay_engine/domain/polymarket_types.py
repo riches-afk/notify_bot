@@ -16,6 +16,7 @@ class MarketSummary:
     id: str | None
     heading: str
     quote: ProbabilityQuote
+    show_outcome_label: bool = True
 
 
 @dataclass(frozen=True, slots=True)

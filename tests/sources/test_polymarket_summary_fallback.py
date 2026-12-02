@@ -26,7 +26,10 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
             server.enqueue(response([parent]))
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
-        self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Unclassified forecast"])
+        self.assertEqual(digest_text(batch).split("\n\n")[1:], [
+            "01 · Unclassified forecast (https://polymarket.com/event/event-unknown)\n"
+            "Vol：12.5 · Mkts：0/1",
+        ])
 
     async def test_keeps_healthy_sibling_when_one_parent_has_a_malformed_child(self) -> None:
         """Given two child defects; When fetched; Then recover with one original ordinal report."""
@@ -40,12 +43,12 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 with self.assertLogs(level="ERROR") as captured:
                     batch = await source.fetch(None)
-        broken_text, healthy = digest_text(batch).split("3. Signal arrival", 1)
-        self.assertIn("2. Safe parent title", broken_text)
-        self.assertIn("Markets shown: 1/3", broken_text)
-        self.assertIn("Will the signal arrive? (market-implied probabilities):\n  Yes: 25.50%",
+        broken_text, healthy = digest_text(batch).split("03 · Signal arrival", 1)
+        self.assertIn("02 · Safe parent title", broken_text)
+        self.assertIn("Mkts：1/3", broken_text)
+        self.assertIn("- Will the signal arrive? — 25.50%",
                       broken_text)
-        self.assertIn("Yes: 25.50%", healthy)
+        self.assertIn("— 25.50%", healthy)
         self.assertEqual(len(captured.records), 1)
         self.assertIn("parent_ordinal=2", captured.output[0])
 
@@ -82,7 +85,15 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
                         server.enqueue(response([parent]))
                         with self.assertLogs(level="ERROR"):
                             batch = await source.fetch(None)
-                        self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Safe core"])
+                        header_invalid = index < len(invalid) - len(child_errors) and index not in (
+                            2, 3, 4,
+                        )
+                        expected = "01 · Safe core"
+                        if not header_invalid:
+                            total = 1
+                            expected += (" (https://polymarket.com/event/signal-arrival)\n"
+                                         f"Vol：120.5 · Mkts：0/{total}")
+                        self.assertEqual(digest_text(batch).split("\n\n")[1:], [expected])
 
     async def test_logs_safely_when_optional_detail_parsing_fails(self) -> None:
         """Given distinct core and private canaries; When fetched; Then ERROR leaks no payload."""
@@ -97,7 +108,10 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 with self.assertLogs(level="ERROR") as captured:
                     batch = await source.fetch(None)
-        self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Safe public parent"])
+        self.assertEqual(digest_text(batch).split("\n\n")[1:], [
+            "01 · Safe public parent (https://polymarket.com/event/signal-arrival)\n"
+            "Vol：120.5 · Mkts：0/1",
+        ])
         output = "\n".join(captured.output)
         for private in (canary, private_url, server.url, "Safe public parent"):
             self.assertNotIn(private, output)
@@ -138,7 +152,10 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
                             parent.pop("title")
                         server.enqueue(response([parent]))
                         batch = await source.fetch(None)
-                        self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Event missing"])
+                        self.assertEqual(digest_text(batch).split("\n\n")[1:], [
+                            "01 · Event missing (https://polymarket.com/event/event-missing)\n"
+                            "Vol：12.5 · Mkts：0/0",
+                        ])
 
     async def test_rejects_page_when_core_is_invalid_even_with_bad_optional_details(self) -> None:
         """Given invalid core and malformed children; When fetched; Then never mask core errors."""

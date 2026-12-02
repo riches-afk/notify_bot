@@ -131,8 +131,8 @@ class PolymarketParseLoggingTests(IsolatedAsyncioTestCase):
             observation = await fetching
 
         self.assertEqual(order, ["closed", 2])
-        self.assertIn("Markets shown: 1/2", digest_text(observation.original_batch))
-        self.assertIn("Yes: 25.50%", digest_text(observation.original_batch))
+        self.assertIn("Mkts：1/2", digest_text(observation.original_batch))
+        self.assertIn("— 25.50%", digest_text(observation.original_batch))
 
     async def test_propagates_callback_defect_when_http_and_parse_have_finished(self) -> None:
         """Given callback defects; When reporting; Then never misclassify as HTTP failure."""

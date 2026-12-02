@@ -29,7 +29,7 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
                 expected = heading.get("groupItemTitle", "Will the signal arrive?")
                 if "question" in heading:
                     expected = "Signal arrival"
-                self.assertIn(f"{expected} (market-implied probabilities):\n  yEs: 12.34%", text)
+                self.assertIn(f"- {expected} — 12.34%", text)
                 self.assertEqual(re.findall(r"\d+\.\d+%", text), ["12.34%"])
 
     async def test_selects_three_options_when_actual_yes_prices_tie(self) -> None:
@@ -47,7 +47,7 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
         text = digest_text(batch)
-        self.assertEqual(re.findall(r"^(.+) \(market-implied probabilities\):", text, re.M),
+        self.assertEqual(re.findall(r"^- (.+) —", text, re.M),
                          ["Green", "Blue", "Amber"])
         self.assertEqual(re.findall(r"\d+\.\d+%", text), ["37.05%", "16.55%", "16.55%"])
 
@@ -69,8 +69,8 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
                         server.enqueue(response([parent]))
                         batch = await source.fetch(None)
                         text = digest_text(batch)
-                        self.assertIn("Blue (market-implied probabilities):\n  Yes: 37.00%", text)
-                        self.assertIn("Markets shown: 1/2", text)
+                        self.assertIn("- Blue — 37.00%", text)
+                        self.assertIn("Mkts：1/2", text)
                         self.assertEqual(text.count("%"), 1)
 
     async def test_uses_unknown_questions_when_original_group_evidence_conflicts(self) -> None:
@@ -102,8 +102,8 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
                         server.enqueue(response([parent]))
                         batch = await source.fetch(None)
                         text = digest_text(batch)
-                        self.assertIn("Will the selected color be Blue? (market-implied", text)
-                        self.assertNotIn("\nBlue (market-implied", text)
+                        self.assertIn("- Will the selected color be Blue? —", text)
+                        self.assertNotIn("\n- Blue —", text)
 
     async def test_accepts_descriptions_when_only_verified_option_spans_vary(self) -> None:
         """Given common or option-substituted rules; When fetched; Then retain category evidence."""
@@ -118,8 +118,8 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
                 async with polymarket_source(server) as source:
                     batch = await source.fetch(None)
                 text = digest_text(batch)
-                self.assertIn("\nRed (market-implied", text)
-                self.assertIn("\nBlue (market-implied", text)
+                self.assertIn("\n- Red —", text)
+                self.assertIn("\n- Blue —", text)
 
     async def test_ranks_unknown_children_when_volumes_are_zero_missing_or_tied(self) -> None:
         """Given mixed structures and volume metadata; When fetched; Then keep full questions."""
@@ -135,7 +135,7 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
         text = digest_text(batch)
-        self.assertEqual(re.findall(r"^(.+) \(market-implied probabilities\):", text, re.M),
+        self.assertEqual(re.findall(r"^- (.+) —", text, re.M),
                          ["First tied volume?", "Second tied volume?", "Zero volume?"])
         self.assertEqual(re.findall(r"\d+\.\d+%", text), ["25.50%"] * 3)
 
@@ -150,7 +150,7 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
         text = digest_text(batch)
-        self.assertIn("Which signal arrives? (market-implied probabilities):\n  Light: 70.00%",
+        self.assertIn("- Which signal arrives? — Light 70.00%",
                       text)
         self.assertEqual(re.findall(r"\d+\.\d+%", text), ["70.00%"])
 
@@ -167,8 +167,8 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 with self.assertNoLogs(level="ERROR"):
                     batch = await source.fetch(None)
-        self.assertIn("\nRed (market-implied", digest_text(batch))
-        self.assertIn("\nBlue (market-implied", digest_text(batch))
+        self.assertIn("\n- Red —", digest_text(batch))
+        self.assertIn("\n- Blue —", digest_text(batch))
 
     async def test_excludes_all_duplicate_ids_when_healthy_missing_ids_survive(self) -> None:
         """Given duplicate IDs including inactive children; When fetched; Then exclude both."""
@@ -182,9 +182,9 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
         text = digest_text(batch)
-        self.assertIn("Will the selected color be Green? (market-implied", text)
+        self.assertIn("- Will the selected color be Green? —", text)
         self.assertEqual(re.findall(r"\d+\.\d+%", text), ["40.00%"])
-        self.assertIn("Markets shown: 1/3", text)
+        self.assertIn("Mkts：1/3", text)
 
     async def test_uses_unknown_when_ordinals_supply_no_question_evidence(self) -> None:
         """Given labels and auxiliary ordinals alone; When fetched; Then do not infer a ladder."""
@@ -198,4 +198,4 @@ class PolymarketSummarySelectionTests(IsolatedAsyncioTestCase):
             server.enqueue(response([parent]))
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
-        self.assertEqual(digest_text(batch).count("Will a signal arrive soon? (market-implied"), 2)
+        self.assertEqual(digest_text(batch).count("- Will a signal arrive soon? —"), 2)

@@ -63,6 +63,16 @@ silent reinterpretation of existing data.
   must not reset data or rewrite historical snapshots to fit new rules. Pending
   work depends on compatible Source, Client, target and plugin bindings and stable
   destination-reference meaning. Snapshots don't pin plugin binaries or secret values.
+  New binaries read old text-only records, but older strict binaries can't consume
+  newly persisted presentation. Before rollback, drain pending work carrying
+  presentation or retain the new binary; don't strip presentation or rewrite stored rows.
+- **Durable presentation:** `TextContent` optionally carries version-1
+  `TextPresentation` spans alongside its plain `text` fallback. Both persist together
+  in existing SQLite JSON and are reused on retry and restart. Without presentation,
+  serialization retains exactly the original `kind`/`text` shape; old pending records
+  remain text-only. No SQL migration is needed; routing snapshots, checkpoints and
+  hash algorithms are unchanged. Filters and no-op transformations retain presentation;
+  prefix/replace transformations that change text deliberately drop it.
 - **Independent targets:** deliveries have separate durable attempts and bounded
   retry cycles. A failed target doesn't resend successful siblings. Retry exhaustion
   and DLQ transitions are atomic. Requeue validates historical bindings and relevant

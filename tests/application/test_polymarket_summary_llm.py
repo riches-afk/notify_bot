@@ -88,11 +88,12 @@ class PolymarketSummaryReplyTests(IsolatedAsyncioTestCase):
             source_id="feed", reporter=reports, system_prompt="Test policy",
         )
         # Then only the visible titles change; every identity and quote survives.
-        self.assertEqual(result.events[0].content, TextContent(text=(
-            "Polymarket Top 10 by 24h volume\n1. 2027 French presidential election winner\n"
-            "Camille Dupont (market-implied probabilities):\n  Yes: 60.00%\n"
-            "Alex Martin (market-implied probabilities):\n  Yes: 40.00%"
-        )))
+        content = result.events[0].content
+        assert isinstance(content, TextContent)
+        self.assertEqual(content.text,
+                         "Polymarket · TOP 10\n\n01 · 2027 French presidential election winner\n"
+                         "- Camille Dupont — 60.00%\n- Alex Martin — 40.00%")
+        self.assertIsNotNone(content.presentation)
         self.assertEqual(result.events[0].model_dump(exclude={"content"}),
                          prepared.original_batch.events[0].model_dump(exclude={"content"}))
         self.assertEqual((result.has_checkpoint, result.checkpoint),

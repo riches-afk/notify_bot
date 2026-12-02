@@ -79,7 +79,8 @@ class PolymarketTagRuntimeTests(IsolatedAsyncioTestCase):
                                     self.assertEqual(request.path, "/events")
                                     content = batch.events[0].content
                                     assert isinstance(content, TextContent)
-                                    self.assertIn("(excluding configured tags)", content.text)
+                                    self.assertEqual(content.text.splitlines()[0],
+                                                     "Polymarket · TOP 10")
                                     self.assertEqual(owned.binding.config_hash,
                                                      snapshot.config_hash)
                                 self.assertTrue(server.records.empty())
@@ -114,7 +115,7 @@ class PolymarketTagRuntimeTests(IsolatedAsyncioTestCase):
                                          ["1", "21"])
                         content = batch.events[0].content
                         assert isinstance(content, TextContent)
-                        self.assertIn("(excluding configured tags)", content.text)
+                        self.assertEqual(content.text.splitlines()[0], "Polymarket · TOP 10")
 
     async def test_keeps_transport_settings_when_default_bindings_enable_tag_exclusions(
         self,

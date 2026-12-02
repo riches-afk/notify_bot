@@ -116,8 +116,13 @@ async def send_matrix_message(
     olm = client.olm
     assert olm is not None
     group = olm.outbound_group_sessions[message.room_id]
+    message_content: dict[str, JsonValue] = {"msgtype": "m.text", "body": message.body}
+    if message.formatted_body is not None:
+        message_content.update({
+            "format": "org.matrix.custom.html", "formatted_body": message.formatted_body,
+        })
     event_type, content = client.encrypt(
-        message.room_id, "m.room.message", {"msgtype": "m.text", "body": message.body},
+        message.room_id, "m.room.message", message_content,
     )
     if event_type != "m.room.encrypted" or content.get("session_id") != group.id:
         raise MatrixSessionError("permanent")

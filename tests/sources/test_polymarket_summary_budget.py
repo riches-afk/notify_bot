@@ -5,7 +5,14 @@ from datetime import UTC, datetime
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
-from relay_engine.domain.models import JsonValue
+from relay_engine.domain.models import (
+    JsonValue,
+    SourceBatch,
+    SourceEvent,
+    TextContent,
+    TextPresentation,
+    TextSpan,
+)
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
 from tests.sources.http_fixture import https_server
@@ -69,14 +76,14 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
                 ],
                 "id": identifier, "title": title, "volume24hr": 1000 - rank,
             })
-            expected.append(f"{rank}. {title}")
+            expected.append(f"{rank:02d} · {title} (https://polymarket.com/event/signal-arrival)")
         with https_server() as server:
             server.enqueue(response(parents))
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
         text = digest_text(batch)
         self.assertLessEqual(len(text.encode("utf-8")), 6000)
-        self.assertEqual(text.splitlines()[1:], expected)
+        self.assertEqual(text.split("\n\n")[1:], expected)
 
     async def test_drops_whole_block_when_one_question_exceeds_plaintext_budget(self) -> None:
         """Given an oversized question and a healthy sibling; When fetched; Then omit the block."""
@@ -91,18 +98,29 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
                 batch = await source.fetch(None)
         text = digest_text(batch)
         self.assertLessEqual(len(text.encode("utf-8")), 6000)
-        first, healthy = text.split("2. Signal arrival", 1)
-        self.assertEqual(first.splitlines()[1:], ["1. Long question"])
+        first, healthy = text.split("02 · Signal arrival", 1)
+        self.assertEqual(first.split("\n\n")[1:], [
+            "01 · Long question (https://polymarket.com/event/signal-arrival)", "",
+        ])
         self.assertNotIn("Complete question ", text)
-        self.assertIn("Yes: 25.50%", healthy)
+        self.assertIn("— 25.50%", healthy)
 
     async def test_drops_details_when_caller_cap_fits_only_the_base(self) -> None:
         """Given a cap measured on the same core; When detail is added; Then fit title-only."""
         parent = binary_parent()
         with https_server() as server:
-            server.enqueue(response([{"id": parent["id"], "title": parent["title"]}]))
+            server.enqueue(response([{**parent, "markets": []}]))
             async with polymarket_source(server) as source:
                 base = await source.fetch(None)
+            presentation = TextPresentation(spans=(
+                TextSpan(text="Polymarket · TOP 10", bold=True), TextSpan(text="\n\n01 · "),
+                TextSpan(text="Signal arrival", bold=True,
+                         url="https://polymarket.com/event/signal-arrival"),
+            ))
+            base = SourceBatch(events=(SourceEvent(
+                external_id=base.events[0].external_id,
+                content=TextContent(text=presentation.render_text(), presentation=presentation),
+            ),))
             cap = len(base.events[0].model_dump_json().encode("utf-8"))
             server.enqueue(response([parent]))
             async with polymarket_source(server, PolymarketSettings(max_event_bytes=cap)) as source:

@@ -27,9 +27,11 @@ class PolymarketTagCheckpointTests(PolymarketTagCheckpointFixture):
             self.assertEqual(checkpoint, {
                 "version": 1, "revision": 1, "last_signature": sha256(b'["101"]').hexdigest(),
             })
-            self.assertEqual(pending[0].content, TextContent(
-                text="Polymarket Top 10 by 24h volume\n1. Original parent",
-            ))
+            assert isinstance(pending[0].content, TextContent)
+            self.assertEqual(pending[0].content.text,
+                             "Polymarket · TOP 10\n\n01 · Original parent "
+                             "(https://polymarket.com/event/event-101)\nVol：12.5 · Mkts：0/0")
+            self.assertIsNotNone(pending[0].content.presentation)
         async with self.session(frozenset({"1", "21"})) as (inbox, source, runner):
             self.server.enqueue(response([event("101", "Changed title")]))
             self.assertEqual(await source.fetch(await inbox.get_checkpoint("top10")),
@@ -85,10 +87,10 @@ class PolymarketTagCheckpointTests(PolymarketTagCheckpointFixture):
             self.assertTrue(batch.has_checkpoint)
             self.assertEqual(len(batch.events), 1)
             self.assertEqual(batch.events[0].external_id, f"polymarket-top10:v1:1:{signature}")
-            self.assertEqual(batch.events[0].content, TextContent(text=(
-                "Polymarket Top 10 by 24h volume (excluding configured tags)\n"
-                "No matching active events available."
-            )))
+            assert isinstance(batch.events[0].content, TextContent)
+            self.assertEqual(batch.events[0].content.text,
+                             "Polymarket · TOP 10\n\nNo matching active events available.")
+            self.assertIsNotNone(batch.events[0].content.presentation)
             self.server.enqueue(response([]))
             await runner.run_once()
             self.assertEqual(await inbox.get_checkpoint("top10"), {

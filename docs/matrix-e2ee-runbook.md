@@ -236,6 +236,11 @@ TOFU 还须严格匹配冻结的完整成员/设备/key baseline；v2 所需 bas
 这些信任失败不分享 group keys、不写 room，该投递以 `send_permanent` 进入 DLQ，Runtime 可继续处理其他工作。
 检查发生在分享/发送时，不是即时监控，也不能消除观察与网络操作之间的时间窗口。
 
+带 presentation 的文本使用原生 HTML 的 `b`/`strong`、`a` 和 `br` 展示，文本与链接属性均先转义。
+HTML `formatted_body` 与纯文本 fallback `body` 在加密前放入同一消息，经既有 E2EE 路径发送；
+没有 presentation 的旧 pending 仍按纯文本 body 加密发送。展示无需新增配置或依赖，
+不改变设备信任检查，也不增加明文发送路径。持久化与旧 binary 回退边界见[核心保证](README.md#data-and-delivery-guarantees)。
+
 当前 SDK 对跨用户相同 device ID 字符串存在 sharing 限制，覆盖不完整会拒绝发送；选用唯一专用 device ID，不忽略冲突设备。
 修复独立人工模式的设备问题后，按[运行手册](operating-runbook.md)检查并受控 requeue；
 **requeue/retrust 不能接受变化后的 TOFU baseline。** 运行中的 workers 也可能立即处理既有 pending 或重投工作。

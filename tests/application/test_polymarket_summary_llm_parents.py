@@ -14,7 +14,7 @@ from tests.application.polymarket_per_event_fixture import (
     SHORT_BLOCKS,
     GatedRecordingService,
     RecordingService,
-    expected_batch,
+    assert_expected_batch,
     observation,
     settle_gated,
 )
@@ -45,9 +45,9 @@ class PolymarketParentLifecycleTests(IsolatedAsyncioTestCase):
         # Then the next call runs after drain with a fresh budget and both successes survive.
         self.assertTrue(service.finished.is_set())
         self.assertEqual(len(service.calls), 3)
-        self.assertEqual(result, expected_batch("\n".join((
+        assert_expected_batch(result, "\n\n".join((
             HEADER, SHORT_BLOCKS[0], ORIGINAL_SECOND, SHORT_BLOCKS[2],
-        ))))
+        )))
         report, = reports.items
         assert report.detail is not None
         self.assertEqual((report.detail.failure_code, report.detail.parent_slot,
@@ -110,9 +110,9 @@ class PolymarketParentLifecycleTests(IsolatedAsyncioTestCase):
         first_block = ORIGINAL_FIRST.replace(
             "Who will win the 2027 French presidential election?", "2027 French election winner",
         )
-        self.assertEqual(result, expected_batch("\n".join((
+        assert_expected_batch(result, "\n\n".join((
             HEADER, first_block, ORIGINAL_SECOND, SHORT_BLOCKS[2],
-        ))))
+        )))
         report, = reports.items
         assert report.detail is not None
         self.assertEqual((report.detail.failure_code, report.detail.parent_slot,

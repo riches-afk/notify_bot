@@ -10,7 +10,11 @@ from tests.application.polymarket_delivery_fixture import PolymarketDeliveryFixt
 from tests.sources.http_fixture import HttpResponse, https_server
 from tests.sources.polymarket_fixture import event, response
 from tests.sources.polymarket_mixed_fixture import MIXED_NOW, MIXED_TEXT, mixed_page
-from tests.sources.polymarket_summary_fixture import binary_parent, quoted_market
+from tests.sources.polymarket_summary_fixture import (
+    assert_rich_content,
+    binary_parent,
+    quoted_market,
+)
 
 
 class PolymarketSummaryDeliveryTests(PolymarketDeliveryFixture):
@@ -51,7 +55,7 @@ class PolymarketSummaryDeliveryTests(PolymarketDeliveryFixture):
         })
         self.assertEqual(len(batches), 1)
         source_event, = batches[0].events
-        self.assertEqual(source_event.content, TextContent(text=MIXED_TEXT))
+        assert_rich_content(source_event.content, MIXED_TEXT)
         self.assertEqual(request.content, source_event.content)
         self.assertEqual(self.clients.clients[0].sent, [request])
         self.assertEqual([record.getMessage() for record in logs.records], [
@@ -87,18 +91,19 @@ class PolymarketSummaryDeliveryTests(PolymarketDeliveryFixture):
             self.assertTrue(server.records.empty())
         self.assert_settled(request, f"polymarket-top10:v1:1:{signature}")
         assert isinstance(request.content, TextContent)
-        fallback = f"1. {parent['title']}"
+        fallback = f"01 · {parent['title']}"
         self.assertIn(fallback, request.content.text)
-        self.assertIn("2. Signal arrival", request.content.text)
-        section = request.content.text.split(fallback, 1)[1].split("2. Signal arrival", 1)[0]
+        self.assertIn("02 · Signal arrival", request.content.text)
+        section = request.content.text.split(fallback, 1)[1].split("02 · Signal arrival", 1)[0]
         if detail is None:
-            self.assertEqual(section.strip(), "")
+            self.assertEqual(section.strip(),
+                             "(https://polymarket.com/event/event-unknown)\nVol：12.5 · Mkts：0/1")
         else:
             self.assertIn(detail, section)
             self.assertEqual(section.count("%"), 1)
         self.assertNotIn("canary", request.content.text)
-        healthy = request.content.text.split("2. Signal arrival", 1)[1]
-        self.assertIn("Will the signal arrive? (market-implied probabilities):\n  Yes: 25.50%",
+        healthy = request.content.text.split("02 · Signal arrival", 1)[1]
+        self.assertIn("- Will the signal arrive? — 25.50%",
                       healthy)
         self.assertEqual(healthy.count("%"), 1)
 
@@ -107,21 +112,21 @@ class PolymarketSummaryDeliveryTests(PolymarketDeliveryFixture):
         parent: dict[str, JsonValue] = {**binary_parent(), "id": "bad-outcomes", "markets": [
             {**quoted_market("bad"), "outcomes": "optional-detail-canary{"}, quoted_market(),
         ]}
-        await self.assert_summary_delivered(parent, "Yes: 25.50%")
+        await self.assert_summary_delivered(parent, "— 25.50%")
 
     async def test_delivers_summary_when_optional_prices_json_is_malformed(self) -> None:
         """Given malformed prices; When polling HTTPS; Then commit and deliver the whole digest."""
         parent: dict[str, JsonValue] = {**binary_parent(), "id": "bad-prices", "markets": [
             {**quoted_market("bad"), "outcomePrices": "optional-price-canary{"}, quoted_market(),
         ]}
-        await self.assert_summary_delivered(parent, "Yes: 25.50%")
+        await self.assert_summary_delivered(parent, "— 25.50%")
 
     async def test_delivers_summary_when_optional_detail_has_wrong_type(self) -> None:
         """Given a malformed child question; When polling; Then deliver its healthy sibling."""
         parent: dict[str, JsonValue] = {**binary_parent(), "id": "bad-type", "markets": [
             {**quoted_market("bad"), "question": 42}, quoted_market(),
         ]}
-        await self.assert_summary_delivered(parent, "Yes: 25.50%")
+        await self.assert_summary_delivered(parent, "— 25.50%")
 
     async def test_delivers_summary_when_parent_classification_is_unknown(self) -> None:
         """Given missing strict status flags; When polling; Then omit unavailable detail."""
@@ -139,7 +144,7 @@ class PolymarketSummaryDeliveryTests(PolymarketDeliveryFixture):
              "outcomes": ["Light", "Sound"], "outcomePrices": ["0.7", "0.3"]},
         ]}
         await self.assert_summary_delivered(
-            parent, "Which signal arrives? (market-implied probabilities):\n  Light: 70.00%",
+            parent, "- Which signal arrives? — Light 70.00%",
         )
 
     async def test_preserves_delivered_baseline_when_core_wire_data_is_invalid(self) -> None:

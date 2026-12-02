@@ -62,7 +62,8 @@ class PolymarketBoundaryTests(IsolatedAsyncioTestCase):
                         with self.assertLogs(level="ERROR") as captured:
                             batch = await source.fetch(None)
                         self.assertTrue(batch.has_checkpoint)
-                        self.assertEqual(digest_text(batch).splitlines()[1:], ["1. Safe core"])
+                        self.assertEqual(digest_text(batch),
+                                         "Polymarket · TOP 10\n\n01 · Safe core")
                         self.assertNotIn("private", "\n".join(captured.output))
 
     async def test_rejects_checkpoint_when_shape_or_version_is_invalid(self) -> None:

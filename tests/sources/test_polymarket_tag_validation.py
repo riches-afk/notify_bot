@@ -76,8 +76,11 @@ class PolymarketTagValidationTests(IsolatedAsyncioTestCase):
             server.enqueue(response(parents))
             async with polymarket_source(server, exclude_tag_ids=frozenset({"21"})) as source:
                 batch = await source.fetch(None)
-        self.assertEqual(digest_text(batch).splitlines()[1:],
-                         [f"{rank}. Parent event" for rank in range(1, 5)])
+        self.assertEqual(digest_text(batch).split("\n\n")[1:], [
+            f"{rank:02d} · Parent event (https://polymarket.com/event/event-{identifier})\n"
+            "Vol：12.5 · Mkts：0/0"
+            for rank, identifier in enumerate(("missing", "null", "empty", "label"), 1)
+        ])
 
     async def test_skips_fallback_reports_when_tags_reject_bad_optional_siblings(self) -> None:
         """Given bad optional siblings and tags; When rejected; Then never report fallback."""
@@ -126,8 +129,12 @@ class PolymarketTagValidationTests(IsolatedAsyncioTestCase):
             batch = await source.fetch(None)
 
         self.assertEqual(order, ["closed", "2", "3"])
-        self.assertEqual(digest_text(batch).splitlines()[1:], [
-            "1. Parent event", "2. private-title-canary", "3. private-title-canary",
+        self.assertEqual(digest_text(batch).split("\n\n")[1:], [
+            "01 · Parent event (https://polymarket.com/event/event-healthy)\nVol：12.5 · Mkts：0/0",
+            "02 · private-title-canary (https://polymarket.com/event/event-second)\n"
+            "Vol：12.5 · Mkts：0/1",
+            "03 · private-title-canary (https://polymarket.com/event/event-third)\n"
+            "Vol：12.5 · Mkts：0/1",
         ])
 
     async def test_propagates_callback_defects_when_enabled_page_is_eligible(self) -> None:

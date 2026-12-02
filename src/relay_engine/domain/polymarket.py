@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from hashlib import sha256
 from math import isfinite
 from typing import assert_never
@@ -13,7 +13,6 @@ from relay_engine.domain.models import (
     FrozenModel,
     SourceBatch,
     SourceEvent,
-    TextContent,
 )
 from relay_engine.domain.network import Socks5Proxy
 from relay_engine.domain.polling import SourceError
@@ -83,30 +82,29 @@ def prepare_observation(
         return PreparedObservation(SourceBatch(events=()), None)
     revision = 1 if baseline is None else baseline.revision + 1
     identity = f"polymarket-top10:v1:{revision}:{signature}"
-    header = ("Polymarket Top 10 by 24h volume (excluding configured tags)"
-              if tag_filter_enabled else "Polymarket Top 10 by 24h volume")
     parents = tuple(_title_slot(rank, item) for rank, item in enumerate(page.parents, 1))
-    plan = PolymarketRenderPlan(header, parents, max_event_bytes)
-    text = plan.render_text()
-    if not page.parents:
-        text += ("\nNo matching active events available."
-                 if tag_filter_enabled else "\nNo active events available.")
-    if len(text.encode("utf-8")) > plan.max_text_bytes:
+    plan = PolymarketRenderPlan(
+        "Polymarket · TOP 10", parents, max_event_bytes,
+        empty_message=("No matching active events available." if tag_filter_enabled
+                       else "No active events available."),
+    )
+    content = plan.render_content()
+    if len(content.text.encode("utf-8")) > plan.max_text_bytes:
         raise SourceError("limit") from None
-    event = SourceEvent(external_id=identity, content=TextContent(text=text))
+    event = SourceEvent(external_id=identity, content=content)
     if len(event.model_dump_json().encode("utf-8")) > max_event_bytes:
         raise SourceError("limit")
     for position, item in enumerate(page.parents):
         parent = _with_details(plan.parents[position], item.details)
-        if not parent.children:
+        if parent == plan.parents[position]:
             continue
         candidate = replace(plan, parents=(
             *plan.parents[:position], parent, *plan.parents[position + 1:],
         ))
-        text = candidate.render_text()
-        if len(text.encode("utf-8")) > plan.max_text_bytes:
+        content = candidate.render_content()
+        if len(content.text.encode("utf-8")) > plan.max_text_bytes:
             continue
-        expanded = SourceEvent(external_id=identity, content=TextContent(text=text))
+        expanded = SourceEvent(external_id=identity, content=content)
         if len(expanded.model_dump_json().encode("utf-8")) <= max_event_bytes:
             plan, event = candidate, expanded
     batch = SourceBatch(events=(event,), has_checkpoint=True, checkpoint={
@@ -121,8 +119,11 @@ def format_probability(price: Decimal) -> str:
 
 def _title_slot(ordinal: int, parent: PreparedParent) -> ParentTitleSlot:
     match parent.details:
-        case GenericSummary(kind=kind):
-            return ParentTitleSlot(ordinal, parent.title, kind)
+        case GenericSummary(kind=kind, slug=slug):
+            return ParentTitleSlot(
+                ordinal, parent.title, kind,
+                url=None if slug is None else f"https://polymarket.com/event/{slug}",
+            )
         case ParseFailureSummary():
             return ParentTitleSlot(ordinal, parent.title, None)
         case unreachable:
@@ -131,22 +132,33 @@ def _title_slot(ordinal: int, parent: PreparedParent) -> ParentTitleSlot:
 
 def _with_details(parent: ParentTitleSlot, details: ParentDetails) -> ParentTitleSlot:
     match details:
-        case GenericSummary(markets=()):
-            return parent
-        case GenericSummary(markets=markets, volume_24hr=volume, slug=slug, total_markets=total):
+        case GenericSummary(markets=markets, volume_24hr=volume, total_markets=total):
             lines = []
             if volume is not None:
-                lines.append(f"24h volume: {volume:,.2f}")
-            if slug is not None:
-                lines.append(f"https://polymarket.com/event/{slug}")
-            if len(markets) < total:
-                lines.append(f"Markets shown: {len(markets)}/{total}")
+                lines.append(f"Vol：{_format_volume(volume)}")
+            lines.append(f"Mkts：{len(markets)}/{total}")
             children = tuple(ChildTitleSlot(
                 market.ordinal, market.heading, market.quote.label,
-                f"  {market.quote.label}: {format_probability(market.quote.price)}",
+                format_probability(market.quote.price), market.show_outcome_label,
             ) for market in markets)
-            return replace(parent, children=children, detail_lines=tuple(lines))
+            return replace(parent, children=children, detail_lines=(" · ".join(lines),))
         case ParseFailureSummary():
             return parent
         case unreachable:
             assert_never(unreachable)
+
+
+def _format_volume(volume: float) -> str:
+    value = Decimal(str(volume))
+    with localcontext() as context:
+        context.prec = max(28, value.adjusted() + 3)
+        unit = 0
+        while value >= 1000 and unit < 3:
+            value /= 1000
+            unit += 1
+        rounded = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+        if rounded >= 1000 and unit < 3:
+            rounded /= 1000
+            unit += 1
+        number = format(rounded, "f").rstrip("0").rstrip(".")
+    return number + ("", "K", "M", "B")[unit]

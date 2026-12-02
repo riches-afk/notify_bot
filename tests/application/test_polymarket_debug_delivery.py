@@ -33,15 +33,16 @@ class PolymarketDebugDeliveryTests(PollingFixture):
         self.registry.register("sources", "polymarket_top10", PolymarketTop10Factory())
         policies = (DedupConfig(), DedupConfig(mode="content_window", window_seconds=300))
         cases = product((False, True), (None, False, True), policies, (False, True))
-        with TemporaryDirectory(prefix="polymarket-debug-", dir="runtime") as directory:
+        with TemporaryDirectory(prefix="polymarket-debug-") as directory:
             for index, (streaming, debug, dedup, empty) in enumerate(cases):
                 with self.subTest(streaming=streaming, debug=debug, dedup=dedup, empty=empty):
                     self.path = Path(directory) / f"case-{index}.db"
                     self.settings = SqliteSettings(self.path)
                     clients_before = len(self.clients.clients)
                     signature = sha256(b"[]" if empty else b'["1"]').hexdigest()
-                    text = "Polymarket Top 10 by 24h volume\n" + (
-                        "No active events available." if empty else "1. Parent event"
+                    text = "Polymarket · TOP 10\n\n" + (
+                        "No active events available." if empty else "01 · Parent event "
+                        "(https://polymarket.com/event/event-1)\nVol：12.5 · Mkts：0/0"
                     )
                     with https_server() as server:
                         def trusted_source(
@@ -101,8 +102,9 @@ class PolymarketDebugDeliveryTests(PollingFixture):
                                                 request = await asyncio.wait_for(
                                                     self.clients.clients[-1].requests.get(), 5,
                                                 )
-                                                self.assertEqual(request.content,
-                                                                 TextContent(text=text))
+                                                assert isinstance(request.content, TextContent)
+                                                self.assertEqual(request.content.text, text)
+                                                self.assertIsNotNone(request.content.presentation)
                                         baseline = await session.repository.get_checkpoint("feed")
                                         server.enqueue(HttpResponse(body=b"[invalid-json"))
                                         await asyncio.wait_for(scheduler.jobs[0].operation(), 5)

@@ -1,7 +1,7 @@
 import json
 from unittest import IsolatedAsyncioTestCase
 
-from relay_engine.domain.models import JsonValue
+from relay_engine.domain.models import JsonValue, TextContent
 from relay_engine.domain.polymarket import PolymarketSettings
 from tests.sources.http_fixture import https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
@@ -73,12 +73,16 @@ class PolymarketProbabilityBoundaryTests(IsolatedAsyncioTestCase):
             {**quoted_market(question="Which outcome " + "x" * 500), "outcomes": ["Up", "Down"]},
         ]}
         with https_server() as server:
-            server.enqueue(response([{"id": parent["id"], "title": parent["title"]}]))
+            server.enqueue(response([{"id": parent["id"], "title": parent["title"],
+                                      "slug": parent["slug"]}]))
             async with polymarket_source(server) as source:
                 baseline = await source.fetch(None)
             cap = len(baseline.events[0].model_dump_json().encode("utf-8"))
             server.enqueue(response([parent]))
             async with polymarket_source(server, PolymarketSettings(max_event_bytes=cap)) as source:
                 batch = await source.fetch(None)
-        self.assertEqual(batch.events[0].content, baseline.events[0].content)
+        content = batch.events[0].content
+        assert isinstance(content, TextContent) and content.presentation is not None
+        self.assertEqual(content.text, "Polymarket · TOP 10\n\n01 · Signal arrival "
+                                     "(https://polymarket.com/event/signal-arrival)")
         self.assertLessEqual(len(batch.events[0].model_dump_json().encode("utf-8")), cap)

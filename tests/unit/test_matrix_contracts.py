@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError, replace
+from inspect import signature
 from unittest import TestCase
 
 from pydantic import ValidationError
@@ -127,10 +128,22 @@ class MatrixValueTests(TestCase):
         message = MatrixMessage("!room:example.invalid", body, "relay-transaction")
 
         self.assertEqual(message.body, body)
+        self.assertIsNone(message.formatted_body)
         self.assertNotIn(body, repr(message))
-        for name in ("room_id", "body", "transaction_id"):
+        for name in ("room_id", "body", "transaction_id", "formatted_body"):
             with self.assertRaises(FrozenInstanceError):
                 setattr(message, name, "changed")
+
+    def test_hides_formatted_body_when_optional_keyword_is_supplied(self) -> None:
+        """Given rich content; When using its keyword; Then retain privacy and positional API."""
+        formatted = "<strong>private rich content</strong>"
+
+        message = MatrixMessage("!room:example.invalid", "body", "tx", formatted_body=formatted)
+
+        self.assertEqual(message.formatted_body, formatted)
+        self.assertNotIn(formatted, repr(message))
+        with self.assertRaises(TypeError):
+            signature(MatrixMessage).bind("!room:example.invalid", "body", "tx", formatted)
 
     def test_rejects_envelopes_when_required_values_are_empty(self) -> None:
         """Given empty envelope fields; When constructing; Then reject invalid port values."""

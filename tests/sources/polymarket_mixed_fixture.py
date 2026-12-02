@@ -70,59 +70,48 @@ def mixed_page() -> list[WireObject]:
     ]
 
 
-MIXED_TEXT: Final = """Polymarket Top 10 by 24h volume
-1. Signal arrival
-24h volume: 120.50
-https://polymarket.com/event/signal-arrival
-Will the signal arrive? (market-implied probabilities):
-  Yes: 25.50%
-2. Selected color
-24h volume: 90.50
-https://polymarket.com/event/selected-color
-Markets shown: 3/5
-Red (market-implied probabilities):
-  Yes: 60.00%
-Green (market-implied probabilities):
-  Yes: 60.00%
-Blue (market-implied probabilities):
-  Yes: 40.00%
-3. Signal deadlines
-24h volume: 120.50
-https://polymarket.com/event/signal-arrival
-Markets shown: 3/6
-Will the signal happen by 2026-12-31 UTC? (market-implied probabilities):
-  Yes: 60.00%
-Will the signal happen by 2027-01-01 UTC? (market-implied probabilities):
-  yEs: 30.00%
-Will the signal happen by 2027-01-03 UTC? (market-implied probabilities):
-  Yes: 50.00%
-4. Signal thresholds
-24h volume: 120.50
-https://polymarket.com/event/signal-arrival
-Markets shown: 3/7
-Will Signal 42 be above $300k by 2027-01-01 UTC? (market-implied probabilities):
-  Yes: 60.00%
-Will Signal 42 be above $400k by 2027-01-01 UTC? (market-implied probabilities):
-  yEs: 50.00%
-Will Signal 42 be above $700k by 2027-01-01 UTC? (market-implied probabilities):
-  Yes: 70.00%
-5. Recovered signal questions
-24h volume: 120.50
-https://polymarket.com/event/signal-arrival
-Markets shown: 3/5
-Which signal arrives? (market-implied probabilities):
-  Light: 70.00%
-Will the bell ring? (market-implied probabilities):
-  yEs: 61.00%
-Will the gate open? (market-implied probabilities):
-  Yes: 90.00%
-6. Duplicate market exclusions
-24h volume: 120.50
-https://polymarket.com/event/signal-arrival
-Markets shown: 1/3
-Which channel opens? (market-implied probabilities):
-  Light: 70.00%
-7. Expired signal deadlines
-8. Thresholds without quotes
-9. Closed parent retains its full title
-10. Final parent: complete title, original rank"""
+MIXED_TEXT: Final = """Polymarket · TOP 10
+
+01 · Signal arrival (https://polymarket.com/event/signal-arrival)
+Vol：120.5 · Mkts：1/1
+- Will the signal arrive? — 25.50%
+
+02 · Selected color (https://polymarket.com/event/selected-color)
+Vol：90.5 · Mkts：3/5
+- Red — 60.00%
+- Green — 60.00%
+- Blue — 40.00%
+
+03 · Signal deadlines (https://polymarket.com/event/signal-arrival)
+Vol：120.5 · Mkts：3/6
+- Will the signal happen by 2026-12-31 UTC? — 60.00%
+- Will the signal happen by 2027-01-01 UTC? — 30.00%
+- Will the signal happen by 2027-01-03 UTC? — 50.00%
+
+04 · Signal thresholds (https://polymarket.com/event/signal-arrival)
+Vol：120.5 · Mkts：3/7
+- Will Signal 42 be above $300k by 2027-01-01 UTC? — 60.00%
+- Will Signal 42 be above $400k by 2027-01-01 UTC? — 50.00%
+- Will Signal 42 be above $700k by 2027-01-01 UTC? — 70.00%
+
+05 · Recovered signal questions (https://polymarket.com/event/signal-arrival)
+Vol：120.5 · Mkts：3/5
+- Which signal arrives? — Light 70.00%
+- Will the bell ring? — 61.00%
+- Will the gate open? — 90.00%
+
+06 · Duplicate market exclusions (https://polymarket.com/event/signal-arrival)
+Vol：120.5 · Mkts：1/3
+- Which channel opens? — Light 70.00%
+
+07 · Expired signal deadlines (https://polymarket.com/event/signal-arrival)
+Vol：120.5 · Mkts：0/2
+
+08 · Thresholds without quotes (https://polymarket.com/event/signal-arrival)
+Vol：120.5 · Mkts：0/2
+
+09 · Closed parent retains its full title (https://polymarket.com/event/signal-arrival)
+Vol：120.5 · Mkts：0/1
+
+10 · Final parent: complete title, original rank (https://polymarket.com/event/signal-arrival)
+Vol：120.5 · Mkts：0/0"""

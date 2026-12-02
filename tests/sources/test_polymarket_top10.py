@@ -27,10 +27,13 @@ class PolymarketTop10Tests(IsolatedAsyncioTestCase):
                         server.enqueue(response([parent, {**parent, "id": "second"}]))
                         batches.append(await source.fetch(None))
                     self.assertEqual(clock.now.call_args_list, [call(UTC), call(UTC)])
-        self.assertEqual(digest_text(batches[0]).count("Yes: 20.00%"), 2)
+        self.assertEqual(digest_text(batches[0]).count("— 20.00%"), 2)
         self.assertEqual(
             digest_text(batches[1]),
-            "Polymarket Top 10 by 24h volume\n1. Signal deadlines\n2. Signal deadlines",
+            "Polymarket · TOP 10\n\n01 · Signal deadlines "
+            "(https://polymarket.com/event/signal-arrival)\nVol：120.5 · Mkts：0/2\n\n"
+            "02 · Signal deadlines (https://polymarket.com/event/signal-arrival)\n"
+            "Vol：120.5 · Mkts：0/2",
         )
 
     async def test_emits_complete_parent_digest_when_baseline_is_missing(self) -> None:
@@ -59,7 +62,10 @@ class PolymarketTop10Tests(IsolatedAsyncioTestCase):
         content = batch.events[0].content
         assert isinstance(content, TextContent)
         self.assertLess(content.text.index("First parent"), content.text.index("Second parent"))
-        self.assertEqual(content.text.splitlines()[1:], ["1. First parent", "2. Second parent"])
+        self.assertEqual(content.text.split("\n\n")[1:], [
+            "01 · First parent (https://polymarket.com/event/event-2)\nVol：1 · Mkts：0/1",
+            "02 · Second parent (https://polymarket.com/event/event-1)\nVol：999 · Mkts：0/0",
+        ])
         self.assertNotIn("Never flatten this", content.text)
 
     async def test_suppresses_metadata_when_ordered_ids_are_unchanged(self) -> None:

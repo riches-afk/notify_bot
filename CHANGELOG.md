@@ -6,6 +6,31 @@
 
 ## Unreleased
 
+### 2026-12-02
+
+#### Added
+
+- Added optional, versioned text presentation with validated HTTPS links and an
+  identical plain-text fallback. Presentation survives durable routing and retry;
+  unchanged text keeps its previous serialized shape without a database migration.
+  Text transformations discard presentation when they change the body.
+- Matrix text delivery renders saved presentation as escaped native HTML inside
+  the existing encrypted message, retaining its plain-text body and guarded send
+  path. Text-only historical messages omit the HTML fields.
+
+#### Changed
+
+- Polymarket digests use linked, emphasized event titles, compact K/M/B volume,
+  displayed/total market counts and emphasized probabilities. Binary Yes/No
+  markets omit the Yes label; other selected outcomes retain their names.
+  Frozen detail admission and title shortening render both saved representations
+  together, preserving selection, checkpoints and historical pending content.
+
+#### Fixed
+
+- Presentation URL validation uses the domain's permitted Pydantic dependency,
+  retaining HTTPS, authority and port checks without normalizing stored links.
+
 ### 2026-12-01
 
 #### Added

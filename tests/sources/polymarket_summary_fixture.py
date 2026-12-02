@@ -2,7 +2,7 @@
 
 import json
 
-from relay_engine.domain.models import JsonValue, SourceBatch, TextContent
+from relay_engine.domain.models import Content, JsonValue, SourceBatch, TextContent
 
 type WireObject = dict[str, JsonValue]
 
@@ -58,3 +58,11 @@ def digest_text(batch: SourceBatch) -> str:
     content = batch.events[0].content
     assert isinstance(content, TextContent)
     return content.text
+
+
+def assert_rich_content(content: Content, expected_text: str) -> TextContent:
+    assert isinstance(content, TextContent)
+    assert content.text == expected_text
+    assert content.presentation is not None
+    assert content.presentation.render_text() == expected_text
+    return content

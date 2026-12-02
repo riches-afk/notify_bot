@@ -33,9 +33,12 @@ if TYPE_CHECKING:
 
     class Event:
         decrypted: bool
+        source: dict[str, JsonValue]
 
     class RoomMessageText(Event):
         body: str
+        formatted_body: str | None
+        format: str | None
 
     class RoomKeyEvent:
         room_id: str

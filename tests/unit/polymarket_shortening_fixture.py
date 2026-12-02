@@ -6,7 +6,6 @@ from relay_engine.domain.models import (
     JsonValue,
     SourceBatch,
     SourceEvent,
-    TextContent,
 )
 from relay_engine.domain.polymarket_rendering import (
     ChildTitleSlot,
@@ -26,12 +25,12 @@ def parent(
     children = tuple(ChildTitleSlot(ordinal, label, outcome, quote) for ordinal, label,
                      outcome, quote in zip(
                           (7, 2, 11), labels, ("Yes", "No", "Up"),
-                          ("  Yes: 70.00%", "  No: 60.00%", "  Up: 10.00%"),
+                          ("70.00%", "60.00%", "10.00%"),
                           strict=False,
                      ))
     return ParentTitleSlot(1, title, "unknown", children, (
-        "24h volume: 123.45", "https://polymarket.com/event/frozen", "Markets shown: 2/9",
-    ))
+        "Vol：123.45 · Mkts：2/9",
+    ), url="https://polymarket.com/event/frozen")
 
 
 def observation(
@@ -42,14 +41,14 @@ def observation(
     ),
 ) -> PreparedObservation:
     plan = PolymarketRenderPlan(
-        "Polymarket Top 10 by 24h volume (excluding configured tags)",
+        "Polymarket · TOP 10",
         (parent(title, labels), ParentTitleSlot(2, "Unparsed title-only event", None)),
         MAX_EVENT_BYTES,
     )
     event = SourceEvent(
         external_id="polymarket-top10:v1:4:synthetic",
         occurred_at=datetime(2026, 11, 27, tzinfo=UTC),
-        content=TextContent(text=plan.render_text()), attributes={"nested": ["keep", 7]},
+        content=plan.render_content(), attributes={"nested": ["keep", 7]},
     )
     return PreparedObservation(SourceBatch(
         events=(event,), has_checkpoint=True, checkpoint={"version": 1, "revision": 4},
