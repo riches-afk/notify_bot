@@ -10,6 +10,9 @@
 
 #### Added
 
+- Added exact Matrix identity file manifests and exclusive terminal cleanup,
+  rejecting unsafe aliases and changed files while preserving root coordination
+  state and pending-deletion recovery.
 - Added private Matrix root ownership leases and a durable identity lifecycle
   ledger. Startup initializes only child storage and coordination files under an
   existing root; generated IDs are reserved before use and never reused after retirement.
