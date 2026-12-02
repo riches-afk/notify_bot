@@ -2,7 +2,7 @@ from hashlib import sha256
 
 from relay_engine.domain.errors import SendError, SendErrorCategory
 from relay_engine.domain.matrix_errors import MatrixSessionError
-from relay_engine.domain.models import JsonContent, TextContent
+from relay_engine.domain.models import JsonContent, TextContent, TextPresentation, TextSpan
 from tests.clients.matrix_fixture import MatrixFixture, request
 
 
@@ -36,17 +36,24 @@ class MatrixClientTests(MatrixFixture):
 
     async def test_preserves_transaction_when_delivery_is_retried(self) -> None:
         """Given a transient failure; When caller retries; Then reuse one stable transaction."""
+        content = TextContent(text="62.5%", presentation=TextPresentation(spans=(
+            TextSpan(text="62.5%", bold=True),
+        )))
+        delivery = request(content, delivery_id="delivery/retry")
         self.session.failure = MatrixSessionError("transient")
         with self.assertRaises(SendError):
-            await self.client.send(request(delivery_id="delivery/retry"))
+            await self.client.send(delivery)
         self.assertEqual(len(self.session.messages), 1)
         self.session.failure = None
 
-        await self.client.send(request(delivery_id="delivery/retry"))
+        await self.client.send(delivery)
 
         expected = "relay-" + sha256(b"delivery/retry").hexdigest()
         self.assertEqual([message.transaction_id for message in self.session.messages],
                          [expected, expected])
+        self.assertEqual([(message.body, message.formatted_body)
+                          for message in self.session.messages],
+                         [("62.5%", "<strong>62.5%</strong>")] * 2)
         self.assertEqual(len(self.sessions.calls), 1)
 
     async def test_distinguishes_transaction_when_delivery_ids_differ(self) -> None:

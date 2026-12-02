@@ -3,6 +3,7 @@ from hashlib import sha256
 from typing import assert_never
 
 from relay_engine.clients.matrix_preparation import prepare_connection, prepare_room
+from relay_engine.clients.matrix_presentation import render_matrix_html
 from relay_engine.contracts.matrix_session import MatrixSession, MatrixSessionFactory
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.domain.client_options import ClientExecutionPolicy
@@ -48,9 +49,10 @@ class MatrixClient:
     async def send(self, request: DeliveryRequest) -> SendResult:
         self._ensure_open()
         match request.content:
-            case TextContent(text=body):
+            case TextContent(text=body, presentation=presentation):
                 if not body:
                     raise SendError("permanent", code="send_permanent")
+                formatted_body = None if presentation is None else render_matrix_html(presentation)
             case JsonContent():
                 raise SendError("permanent", code="client_incompatible")
             case unreachable:
@@ -58,7 +60,7 @@ class MatrixClient:
         async with self._lock:
             connection, room = self._prepare(request.destination)
             transaction = "relay-" + sha256(request.delivery_id.encode("utf-8")).hexdigest()
-            message = MatrixMessage(room, body, transaction)
+            message = MatrixMessage(room, body, transaction, formatted_body=formatted_body)
             sending = asyncio.create_task(self._send_encrypted(message, connection))
             settled = asyncio.gather(sending, return_exceptions=True)
             try:

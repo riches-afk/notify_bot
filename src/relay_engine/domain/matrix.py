@@ -72,6 +72,7 @@ class MatrixMessage:
     room_id: str = field(repr=False)
     body: str = field(repr=False)
     transaction_id: str = field(repr=False)
+    formatted_body: str | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self) -> None:
         require_room_id(self.room_id)

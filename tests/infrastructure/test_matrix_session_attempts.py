@@ -1,3 +1,4 @@
+from dataclasses import replace
 from unittest.mock import patch
 
 from aiohttp import web
@@ -13,12 +14,14 @@ from tests.manual.matrix_wire import KeyQuery
 class MatrixSessionAttemptTests(MatrixSessionFixture):
     async def test_uses_fresh_groups_and_share_transactions_when_room_retry_is_needed(self) -> None:
         """Given a failed room attempt; When retried; Then stable delivery IDs use fresh keys."""
+        outgoing = replace(message(self.server),
+                           formatted_body="<strong>private exact</strong> receiver payload")
         self.server.faults["room_send"] = MatrixFault(status=500)
         with self.assertRaises(MatrixSessionError) as raised:
-            await self.send()
+            await self.session.send_encrypted(outgoing)
         self.assertEqual(raised.exception.category, "unknown")
         del self.server.faults["room_send"]
-        await self.send()
+        await self.session.send_encrypted(outgoing)
         shares = [r.transaction for r in self.server.records if r.kind == "to_device"]
         rooms = [r.transaction for r in self.server.records if r.kind == "room_send"]
         self.assertEqual(len(set(shares)), 2)
@@ -28,13 +31,17 @@ class MatrixSessionAttemptTests(MatrixSessionFixture):
         self.assertIsInstance(event, RoomMessageText)
         assert isinstance(event, RoomMessageText)
         self.assertEqual(event.body, message(self.server).body)
+        self.assertEqual(event.format, "org.matrix.custom.html")
+        self.assertEqual(event.formatted_body, outgoing.formatted_body)
 
     async def test_deduplicates_when_server_accepted_before_ack_loss(self) -> None:
         """Given uncertain accepted ciphertext; When delivery retries; Then one event decrypts."""
+        outgoing = replace(message(self.server),
+                           formatted_body="<strong>private exact</strong> receiver payload")
         with accepted_ack_loss(self.server), self.assertRaises(MatrixSessionError) as raised:
-            await self.send()
+            await self.session.send_encrypted(outgoing)
         self.assertEqual(raised.exception.category, "unknown")
-        await self.send()
+        await self.session.send_encrypted(outgoing)
         self.assertEqual(self.server.timeline_count, 1)
         self.assertEqual(len({r.transaction for r in self.server.records
                               if r.kind == "to_device"}), 2)
@@ -44,6 +51,10 @@ class MatrixSessionAttemptTests(MatrixSessionFixture):
         self.assertIsInstance(events[0], RoomMessageText)
         assert isinstance(events[0], RoomMessageText)
         self.assertEqual(events[0].body, message(self.server).body)
+        self.assertEqual(events[0].format, "org.matrix.custom.html")
+        self.assertEqual(events[0].formatted_body, outgoing.formatted_body)
+        self.assertEqual([r.transaction for r in self.server.records if r.kind == "room_send"],
+                         ["stable-delivery", "stable-delivery"])
 
     async def test_queries_each_attempt_with_its_fresh_sync_token(self) -> None:
         """Given serial sends; When preparing each; Then a fresh full roster query is mandatory."""

@@ -14,6 +14,9 @@
   identical plain-text fallback. Presentation survives durable routing and retry;
   unchanged text keeps its previous serialized shape without a database migration.
   Text transformations discard presentation when they change the body.
+- Matrix text delivery renders saved presentation as escaped native HTML inside
+  the existing encrypted message, retaining its plain-text body and guarded send
+  path. Text-only historical messages omit the HTML fields.
 
 ### 2026-12-01
 
