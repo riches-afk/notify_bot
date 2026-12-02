@@ -75,6 +75,8 @@
 
 #### Fixed
 
+- Matrix root context annotations remain deferred on CPython 3.12 and 3.13, so
+  type-only configuration imports do not fail module loading.
 - Matrix identity CLI dependencies obey the shared CLI boundary: application
   services construct terminal adapters, configuration capture stays in
   infrastructure, and expected error values belong to domain policies.
