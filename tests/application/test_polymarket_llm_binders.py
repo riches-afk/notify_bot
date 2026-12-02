@@ -75,6 +75,7 @@ class PolymarketLlmBinderTests(IsolatedAsyncioTestCase):
             observation: PreparedObservation, llm: LlmService, *, system_prompt: str, node: str,
             timeout_seconds: float, source_id: str, reporter: PollingReporter | None,
             cache: PolymarketShorteningCache | None = None,
+            max_concurrency: int = 1,
         ) -> SourceBatch:
             self.assertIs(llm, service)
             self.assertIsNone(cache)
