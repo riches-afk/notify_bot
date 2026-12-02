@@ -251,7 +251,8 @@ Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 
 `await asyncio.gather(*tasks, return_exceptions=True)`。服务不登记或自动排空业务调用；
 它负责关闭自有客户端，反复取消仍须等待实际关闭完成，不保证并发 close 安全。
 
-每个节点独立限制并发。`timeout_seconds` 包含排队、网络与 SDK 重试退避，`request_timeout_seconds`
+`llm.nodes.<node>.max_concurrency` 限制同一服务中所有调用方共享的实际节点请求并发。
+`timeout_seconds` 包含排队、网络与 SDK 重试退避，`request_timeout_seconds`
 只约束 SDK 网络阶段。超时和取消是协作式的，清理可能超过预算，也不证明 provider 已停止执行。
 `max_retries` 只由 SDK 执行，重试可能重复生成和计费，没有远端恰好执行一次保证。
 响应由原生库缓冲，没有项目设置的响应字节上限；`max_output_tokens` 不是内存上限。
@@ -287,18 +288,24 @@ Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 
 文件缺失、不可读、UTF-8 无效或内容为空会拒绝启动；只读 `config check` 不读取提示词。
 使用已安装包时须修改实际部署包内对应的 `prompts/polymarket_shortening.txt`。
 
-精简在采集 deadline 结束后按父事件顺序执行；命中会话缓存时复用标题，未命中时独立调用，
-每个事件有独立的默认八秒预算，处理工作量随实际返回的父事件数量增长；
-缓存未命中的顺序调用耗时会累加，node 自身超时可更早生效。请求与回复均为
+精简在采集阶段完成后执行。`sources[].options.llm_summary.max_concurrency` 是严格正整数，
+默认 `1` 保留按父事件顺序处理，缓存未命中的调用耗时会累加；大于 `1` 时，限制单个来源一次观察内
+并发的父事件请求。该本地限制独立于 `llm.nodes.<node>.max_concurrency`，后者仍由同一服务的
+所有调用方共享；两者均不提供独立的 provider 速率配额，调高本地值不保证提速。
+命中会话缓存时复用标题，未命中时独立调用；处理工作量随实际返回的父事件数量增长。
+每个事件默认八秒预算从取得本地槽位开始，不含本地待接纳队列，
+但包含等待 node 并发许可；node 自身超时可更早生效。请求与回复均为
 `title` 和 `markets[{id,label}]`，ID 沿用当前父事件内原始子项序号，必须原样返回且顺序一致。
 一个 logical call 可含 native SDK 重试，功能自身不重试或补问。
-预算到期后须取消并等待实际调用排空，随后才回退当前事件并继续后续事件；
+预算到期后须取消并等待该调用实际排空，随后才回退当前事件并释放本地槽位；
+physical drain 期间仍占用该槽位。外部取消停止新接纳，取消并排空所有活跃调用后再传播。
 不能提前释放单来源执行占用。退出 opener 前先 drain 已接纳的 poll/completion work，再清空标题缓存并关闭自有服务，
 反复取消也不能跳过 physical drain。其他已入库投递仍可继续处理。
 
-预期失败只保留当前父事件原文，其他成功事件仍保留精简结果；最终合成一份通知，
+预期失败只保留当前父事件原文，其他成功事件仍保留精简结果；无论完成先后，最终按原排名合成一份通知，
 正文与 checkpoint 原子提交。checkpoint v1、有序 parent IDs signature、
 revision 与 external ID 行为保持原样，LLM 配置和 prompt 不进入 routing snapshot。
+并发选项不改变这些存储格式，无需存储迁移。
 正常模式的相同有序 IDs 仍在精简前抑制；已提交回退后，provider 恢复或修改 node、prompt、标题
 不会补发。`options.debug: true` 仍为每次有效观察生成新 revision 并采用该 Source 的 `external_id` 去重，
 可复用缓存标题并按本轮观察重建摘要，空列表零调用。正常模式 `content_window` 仍按正文弱去重，精简可改变内容 hash。
@@ -306,6 +313,8 @@ revision 与 external ID 行为保持原样，LLM 配置和 prompt 不进入 rou
 投递重试和重启续跑复用已接纳的 durable 正文，不重新调用模型。
 新会话或进程重启从冷缓存开始，即使再次借用同一个 `llm_service`；推理完成但提交前崩溃则可能再次推理和计费。
 将 `enabled` 改回 `false` 只影响未来观察，不重写 pending work。
-回退旧 binary 前移除它不支持的 `llm_summary` 或根 LLM 字段，再执行旧版只读配置检查。
+将 `max_concurrency` 改回 `1` 可恢复顺序调用，也不改变已存 pending 正文。
+回退不支持新选项的旧 binary 前须先移除 `llm_summary.max_concurrency`，即使其值为 `1`；
+同时移除旧版不支持的其他 `llm_summary` 或根 LLM 字段，再执行旧版只读配置检查。
 保留数据库、Source IDs、checkpoints、snapshots 和当前 Matrix crypto state，不重置 baseline 强迫发送。
 安全回退报告及其观察限制见[日志指南](logging.md#polymarket-标题精简回退)。
