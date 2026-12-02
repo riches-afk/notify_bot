@@ -36,8 +36,9 @@ network:
 | `http_json_poll`、`polymarket_top10` | HTTPS 采集通过全局代理。 |
 | `ws_json` | WSS 流通过全局代理。 |
 | `matrix_e2ee` | E2EE 发送通过全局代理。 |
-| `matrix provision`、`matrix devices`、`matrix trust` | 网络运维使用与发送相同的代理。 |
-| `matrix inspect`、`matrix untrust` | 保持离线，不读取或要求代理凭证值；原有本地身份与 Matrix 环境值要求不变。 |
+| `matrix login`、`matrix resume`、`matrix provision`、`matrix devices`、`matrix trust` | 网络运维使用与发送相同的代理；已有身份从各 client 的受管文件读取。 |
+| `matrix inspect`、`matrix untrust` | 保持离线，不读取或要求代理凭证值；读取本 client 的受管身份及所需 crypto state。 |
+| `matrix lsid`、`matrix deleteid` | 本地操作，不访问代理或 provider；`lsid` 只读结构化 YAML，不读凭证或数据库，删除另须满足停机与交互确认要求。 |
 | 独立 `open_llm` 服务 | 始终直连 HTTPS，不使用 `network.proxy`、SOCKS5 或环境代理。 |
 | 可选 native Polymarket 标题精简 | 默认关闭；启用后使用同一 LLM 服务的直连 HTTPS，Gamma 采集仍遵循上面的代理策略。 |
 
@@ -61,7 +62,8 @@ Matrix 操作要求见 [Matrix 手册](matrix-e2ee-runbook.md)。
 ## 检查与安全保证
 
 `config check` 离线校验配置结构、插件支持范围和启用代理时所需的环境名称，
-不读取凭证值、不访问代理或 provider、不打开 SQLite。成功不代表代理可达或认证有效。
+不读取代理凭证值、不访问代理或 provider、不打开 SQLite、不创建目录；
+已登记 Matrix clients 的本地 Ready 文件与 binder metadata 仍须只读校验。成功不代表代理可达或认证有效。
 实际运行及 Matrix 网络运维才解析所需代理凭证值；命令用法见 [运行手册](operating-runbook.md)。
 
 - 上述受支持的代理绑定启用后，**目标主机名由代理远端解析**；代理连接、认证或传输失败时，**不回退直连**。

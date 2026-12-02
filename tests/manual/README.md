@@ -265,7 +265,7 @@ PHASE7_RELAY_PATH=wheel-imports PYTHONPATH=.:wheel-imports timeout --signal=TERM
 
 This separate, bounded synthetic runner uses the real CLI, the default `matrix_e2ee`
 Client and Nio SDK, durable inbox/crypto stores, and an independent native receiver.
-It's a legacy/manual fingerprint-trust scenario outside frozen TOFU rooms. Its explicit
+It's a manual fingerprint-trust scenario outside frozen TOFU rooms. Its explicit
 trust/requeue flow doesn't authorize adding members/devices to a TOFU baseline or
 retrusting changed baseline keys.
 The trusted test Source entry point selects loopback Gamma and a one-second interval.
@@ -329,28 +329,36 @@ SIGTERM exits without forced cleanup. These small checks are not provider or loa
 
 ## Matrix Onboarding PTY Acceptance
 
-The CLI accepts `--trust-mode {sas,tofu}`, with SAS as the default for fresh state.
+Use the main `PYTHONPATH=src python3 -m relay_engine matrix login` and
+`PYTHONPATH=src python3 -m relay_engine matrix resume` entries through real PTYs.
+`matrix login -c CONFIG [--trust-mode sas|tofu] [--target-id ID]` defaults
+to SAS, generates a quoted uint64 decimal-string client ID and derives its paths
+from `matrix.base_path` (default `runtime/matrix`, with `matrix: {}` valid).
+Verification work uses an isolated private root under `/tmp/`, prepared before the command;
+never use repository `runtime/` or operator credentials for agent QA.
+`config check` reads local Ready files and binder metadata without SDK/network/database
+access or directory creation; missing roots fail. Cold status/queue/DLQ and structural
+`matrix lsid` don't read credentials, and lsid includes disabled registered clients.
 
-Without an explicit mode, `--resume` follows the saved version: v1 SAS or v2 TOFU.
-Explicit mode conflicts are rejected before credential changes or network; they don't convert state.
-Only `--resume --migrate-tofu` explicitly converts v1 to v2; it conflicts with
-`--trust-mode sas`, a usage error with exit `2`, as is migration without resume.
-Repeating migration for v2 follows normal TOFU resume without resetting it to `provisioning`
-or rebuilding the baseline. There is no TOFU-to-SAS conversion or TOFU fallback after
-SAS failure. Version encodes mode, without schema 3 or a new field. Preserve the same
-identity, token, pickle key, store and legitimate pins. Pins are store-global. Any persisted
+`matrix resume --client-id ID` follows the saved trust schema: 1 for SAS, 2 for TOFU.
+Both encode current trust modes. Explicit conflicts fail before credential changes or
+network; SAS failure doesn't fall back to TOFU. Preserve the same identity, token,
+pickle key, store and legitimate pins. Resume after only YAML publication failed must
+finish publication without another login. Uncertain `login_pending` still forbids blind
+re-login. Old Matrix configs and controller version-1 records have no compatibility
+reader or migration tool. Pins are store-global. Any persisted
 TOFU row for any room blocks public SAS session entry before client authentication and
 blocks each coverage check before peer I/O, not just verification of that TOFU room.
-Legacy/no-row stores still allow legitimate manual local dual-key pins and SDK trust under
+Stores without a TOFU baseline still allow legitimate manual local dual-key pins and SDK trust under
 the existing policy; v1 doesn't attest that every reused pin came from native SAS.
 TOFU authorization can't be reinterpreted as native proof, and choosing a flag isn't proof.
-Onboarding has no `--client-id`; the client follows the selected target.
-Keep operational config/state under `runtime/`, with relative paths
-resolved from the working directory, not the YAML directory.
+Login allocates the client ID; resume requires it. After Ready, only the client and
+minimal target are appended to the selected YAML; routes and Runtime start/reload
+remain explicit operator actions. Relative paths use the working directory, not the YAML directory.
 
 ### TOFU PTY Runner
 
-The separate onboarding entry point drives `scripts/matrix_onboard.py` through real PTYs
+The onboarding PTY surface is the main `matrix login` / `matrix resume` CLI
 against verified loopback TLS and synthetic accounts, with fixtures explicitly selecting
 `--trust-mode tofu`. The TOFU flow retains
 TLS verification, exact `whoami`, raw signed device-key validation and encrypted-room
@@ -368,32 +376,30 @@ The runner checks hidden-password output, passive no-SAS onboarding and persiste
 coverage. It interrupts before and after baseline commit, observes `provisioning` and
 `verifying` checkpoints respectively, then resumes the retained identity without another
 login or replacement crypto database. Repeated ready resume preserves the baseline.
-It also checks that v1 `--resume` with explicit `--trust-mode tofu` is rejected without
-network or credential changes, then converts explicitly with `--resume --migrate-tofu`
-and retains the original connection. Plain v1 resume without a mode follows SAS;
-it isn't an implicit TOFU conversion.
+SAS-schema resume with explicit `--trust-mode tofu` must be rejected without network
+or credential changes. Plain schema-1 resume follows SAS; it isn't an implicit TOFU conversion.
 
-After onboarding, the runner separately consumes the ready file through the mapping-only
-credentials API and real engine Client factory. Two native peers, including an own-account
+After onboarding, runtime verification reads each managed Ready file through the real
+engine Client factory. Two native peers, including an own-account
 sibling, decrypt its encrypted send while sender identity, credentials and crypto database
 inode remain unchanged. This explicit handoff isn't an onboarding test-send. It doesn't
-exercise the default Runtime required-room binding, DLQ settlement or every denial and
+replace checks of the default Runtime required-room binding, DLQ settlement or every denial and
 malformed-state case; those surfaces are separate below.
 
 ### Modern SAS Components And PTY Helpers
 
 The existing [matrix_onboard_sas_flows.py](matrix_onboard_sas_flows.py) provides
 `complete_native()` and `interrupted_sas_resume()`, using explicit `--trust-mode sas`.
-They're PTY helpers, not a standalone acceptance runner. There is no new SAS runner
-command yet, and `python3 -m tests.manual.matrix_onboard_acceptance` exercises TOFU,
-not SAS. The helpers check completion, interrupted/repeated resume and retained identity/store.
+They're shared PTY helpers. `python3 -m tests.manual.matrix_onboard_acceptance`
+uses them for native SAS completion and mode-change refusal alongside its TOFU journeys.
+The helpers check completion, interrupted/repeated resume and retained identity/store.
 The [real CLI mode tests](../unit/test_matrix_onboard_cli_modes.py) drive these helpers and
-the actual script through PTYs for default omitted-mode SAS, explicit modes, inferred
+the main CLI through PTYs for default omitted-mode SAS, explicit modes, inferred
 v1/v2 resume and conflicts before credential changes or network. Their cold checks cover
-invalid flags and migration combinations with usage exit `2`.
+invalid flags with usage exit `2`.
 [Application mode tests](../application/test_matrix_onboarding_modes.py) and
 [store assurance](../application/test_matrix_onboarding_mode_assurance.py) separately define
-selection, idempotent migration and store-global TOFU guard checks. These are test definitions,
+selection and store-global TOFU guard checks. These are test definitions,
 not a new passing result or overall branch acceptance.
 
 In SAS mode, the bot serially sends a timestamped to-device Request to each
@@ -404,7 +410,7 @@ exchange. Both sides compare all seven emoji and explicitly affirm a match. Trus
 native commitment/MAC completion, the exact fresh peer/key binding and that comparison,
 not signed device keys, a successful send or Done. Native completion and the subsequent
 Done exchange are separate stages. Fresh valid existing dual-pin/SDK authorization may
-be reused under the legacy/no-row policy above; it isn't newly attested native proof.
+be reused under the no-baseline policy above; it isn't newly attested native proof.
 Final fresh signed room-device coverage and physical drain are required before `ready`,
 not just login or a confirmation click.
 Both onboarding modes include own-account siblings and exclude only the exact sender.
@@ -426,16 +432,16 @@ Existing [handshake](../application/test_matrix_onboarding_modern_handshake.py),
 [control](../application/test_matrix_onboarding_modern_controls.py),
 [resume](../application/test_matrix_onboarding_modern_resume.py) and
 [coverage](../application/test_matrix_onboarding_modern_coverage.py) tests define the
-component boundaries. Their component results don't replace real-script mode tests or final acceptance.
+component boundaries. Their component results don't replace real-CLI mode tests or final acceptance.
 
 For SAS only, Ready and peer Done waits are currently 30 seconds each; native SAS timers
 remain SDK-controlled. Limits request cancellation and physical drain, not hard wall-clock
 bounds. Done alone cannot grant trust. Missing, malformed or late Done, or interruption
-after legitimate native trust, doesn't revoke persisted pins. Fresh `--resume` may reuse
+after legitimate native trust, doesn't revoke persisted pins. Fresh `matrix resume` may reuse
 valid existing authorization; changed keys fail closed. Resume retains the same identity but
 doesn't persist or replay old handshake transaction IDs; peers still missing authorization
-get fresh flow nonces. Both modes withdraw `ready` to `verifying` before network revalidation
-and publish it again only after successful coverage and physical drain.
+get fresh flow nonces. When network revalidation is required, both modes withdraw
+`ready` to `verifying` and publish it again only after successful coverage and physical drain.
 
 Safe SAS `Verification` diagnostics report phase, local/peer origin and an allowlisted
 `cancel_code` or `none`. Local timeout isn't peer cancellation; `peer_canceled` requires an
@@ -456,9 +462,9 @@ versions stay unchanged, with no install, clone or protocol workaround.
 
 ## Matrix TOFU Default Runtime Acceptance
 
-The runtime runner launches the real default `run --matrix-credentials` CLI with v2
-credentials, a trusted loopback Gamma Source and the default Matrix Client. It doesn't
-inject a session factory or use the onboarding handoff's mapping-only seam.
+The runtime surface is the real default `run -c CONFIG` CLI with a managed schema-2
+Ready file, a trusted loopback Gamma Source and the default Matrix Client, without
+an injected session factory or a global credential overlay.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m tests.manual.matrix_tofu_runtime_acceptance --relay-path src
@@ -472,11 +478,11 @@ A previously pinned outsider then joins; the next delivery enters the permanent 
 any additional group-key share or room write. Both daemons remain alive and continue
 acquisition after the DLQ, then exit `0` after one `SIGTERM`, without forced kill.
 Identity, crypto database inode, credentials, durable intake and child module origins are
-also checked. The separate 18-check legacy/manual runner above doesn't use a TOFU baseline.
+also checked. The separate manual fingerprint-trust runner above doesn't use a TOFU baseline.
 
-Both TOFU runners write safe JSON reports under `runtime/`, containing only counts,
-booleans and digests. Temporary state and TLS files also stay under unique `runtime/`
-roots; reports don't retain secrets or terminal recordings. These descriptions identify
+Use isolated `/tmp/` run directories for safe JSON reports, temporary state, TLS files,
+caches and evidence; never use repository `runtime/`. Reports contain only counts,
+booleans and digests, without secrets or terminal recordings. These descriptions identify
 implemented assertions, not a new execution result. Any acceptance claim is tied to the
 actual report and selected source/artifact, not historical SAS or manual-trust results.
 
@@ -490,9 +496,8 @@ acceptance runner:
 - `tests/application/test_matrix_onboarding_tofu_roster.py` and
   `tests/application/test_matrix_onboarding_tofu_keys.py` cover member/device additions,
   removals, either key changing, committed resume and manual-retrust rejection.
-- `tests/application/test_matrix_onboarding_tofu_conversion.py`,
-  `tests/application/test_matrix_onboarding_tofu_denials.py` and
-  `tests/infrastructure/test_matrix_onboarding_tofu_state.py` cover guarded v1 conversion,
+- `tests/application/test_matrix_onboarding_tofu_denials.py` and
+  `tests/infrastructure/test_matrix_onboarding_tofu_state.py` cover
   retained identity, uncertain login and existing revoked/ignored/blacklisted/deleted state.
 - `tests/infrastructure/test_matrix_room_schema.py`, `test_matrix_room_tofu.py`,
   `test_matrix_room_reads.py` and `test_matrix_room_denials.py` in the same directory cover
@@ -520,11 +525,11 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python3 -m pytest -q \
   tests/application/test_matrix_tofu_runtime_binding.py tests/application/test_matrix_tofu_runtime_roster.py
 ```
 
-TOFU credentials use `schema_version: 2`; SAS uses v1 with the same retained connection
-fields. V1 ready files keep their SAS/manual `run` policy, without v2's `RequiredMatrixRoom`
-intent. Any baseline already present in the store is still enforced. V2 intent binds
-connection, normalized crypto path and exact room through default Runtime; mapping-only
-handoff isn't evidence of that binding, and injected factory kwargs stay unchanged.
+TOFU credentials use `schema_version: 2`; SAS uses schema 1. These versions encode trust
+mode, not deprecated compatibility formats. SAS Ready files retain the SAS/manual trust
+policy; any baseline already present in the store is still enforced. TOFU intent binds
+connection, derived crypto path and exact room through default Runtime; a lower-level
+handoff isn't evidence of that binding.
 Plain resume follows the saved version without conversion. Existing crypto schema v1
 keeps identity version `1` and SDK schema `2`;
 onboarding alone explicitly adds the exact room-baseline schema v2 under `owner.lock`.
@@ -563,12 +568,12 @@ Keep controller QA separate from the historical Phase 7 and Matrix runner result
 
 | Fixture | Isolation and cleanup contract |
 | --- | --- |
-| [ctrl_command_fixture.py](../application/ctrl_command_fixture.py) | `ControllerCase` creates an owned temporary workspace under `TMPDIR` or `runtime/`, a private runtime directory and minimal local config. `invoke()` uses the real source-mode `relay_engine.cli_ctrl` in a subprocess with explicit workspace and a bounded timeout; cleanup removes its owned temporary directory. |
-| [ctrl_start_fixture.py](../application/ctrl_start_fixture.py) | `minimal_config()` has no provider bindings. `prepared_launch()` writes actual version-1 intent/state through controller storage for registration/readiness tests. It does not represent a production launch or a provider acceptance configuration. |
+| [ctrl_command_fixture.py](../application/ctrl_command_fixture.py) | `ControllerCase` uses an owned isolated temporary workspace with a private runtime directory and minimal local config. Select a per-run `/tmp/` parent for agent QA. `invoke()` uses the real source-mode `relay_engine.cli_ctrl` in a subprocess with explicit workspace and a bounded timeout; cleanup removes its owned temporary directory. |
+| [ctrl_start_fixture.py](../application/ctrl_start_fixture.py) | `minimal_config()` has no provider bindings. `prepared_launch()` writes controller intent/state for registration/readiness tests. It does not represent a production launch or a provider acceptance configuration; old version-1 records are rejected. |
 | [ctrl_gated_fixture.py](../application/ctrl_gated_fixture.py) and [ctrl_gated_child.py](../application/ctrl_gated_child.py) | `gated_start()` replaces only the spawned module with the test child at the OS boundary, retaining the actual controller/Runtime startup path and inherited reservation. An owned AF_UNIX `gate.sock` channel controls registration and interpreter finalization. Cleanup persists a stop request, uses a verified handle when registered, releases gates, closes sockets and requires child exit. |
 | [ctrl_stop_fixture.py](../application/ctrl_stop_fixture.py) | `ready_gate()` releases registration with `R`; finalizer entry is `F`, `Q`/`A` proves it remains responsive, and `X` releases it. This distinguishes Runtime stopped/owner release from physical child exit and reservation release. The gated fixture owns final cleanup. |
 | [ctrl_foreground_child.py](../application/ctrl_foreground_child.py) and [ctrl_foreground_harness.py](../application/ctrl_foreground_harness.py) | The test-only foreground finalizer waits for `release` on stdin. The attached-run tests use that explicit release before reaping; a controller returning from Runtime cleanup alone cannot release the operation reservation. |
-| [ctrl_pty_fixture.py](../application/ctrl_pty_fixture.py) | `controller_pty()` connects all three child descriptors to an owned PTY, optionally selects the foreground harness, requests SIGTERM on cleanup and waits for exit before closing master/slave. `controller_onboarding_scenario()` reuses the existing verified loopback TLS/native-peer Matrix fixture in a unique runtime temporary root. |
+| [ctrl_pty_fixture.py](../application/ctrl_pty_fixture.py) | `controller_pty()` connects all three child descriptors to an owned PTY, optionally selects the foreground harness, requests SIGTERM on cleanup and waits for exit before closing master/slave. Matrix protocol journeys reuse the main-CLI loopback fixtures rather than a controller-specific onboarding entrypoint. |
 | [ctrl_terminal_pty.py](../infrastructure/ctrl_terminal_pty.py) and [ctrl_terminal_harness.py](../infrastructure/ctrl_terminal_harness.py) | The real prompt adapter runs at 80/120 columns, accepts resize/key input and emits receipts for canonical mode, echo and event-loop release. Context exit waits/reaps, closes both PTY descriptors and writes raw `.ansi` plus JSON cleanup evidence under `CTRL_T7A_EVIDENCE` or the owned workspace. |
 | [ctrl_console_fixture.py](../application/ctrl_console_fixture.py) | `ConsoleProcess` drives the actual source entrypoint, retaining raw PTY streams and canonical/echo/owned-process cleanup receipts. The console tests cover source and packaged entrypoints, session selection, lifecycle, foreground onboarding and private history. |
 | [ctrl_console_watch.py](../application/ctrl_console_watch.py) | A test-only bounded inotify subscription observes real file opens before releasing the existing finalizer gate or interrupting wait. It adds no production timing mode or simulated controller behavior and closes its descriptor on exit. |
@@ -577,7 +582,7 @@ Keep controller QA separate from the historical Phase 7 and Matrix runner result
 | [ctrl_process_fixture.py](../infrastructure/ctrl_process_fixture.py) | `running_child()` uses an owned AF_UNIX socket and actual reserved spawn. It checks detached session/stdin/import/descriptor receipts; cleanup sends the test-only `X` release, closes the channel, waits for the child and checks parent descriptors are restored. |
 | [ctrl_log_follow_harness.py](../infrastructure/ctrl_log_follow_harness.py) | The foreground reader uses the production launch-pinned log adapter. [test_ctrl_log_follow.py](../infrastructure/test_ctrl_log_follow.py) sends SIGINT only to the follower, proves the independent writer remains alive, then releases the writer through its owned stdin and reaps it. |
 
-Use a unique per-run directory below repository `runtime/` for `TMPDIR`, pytest
+Use a unique per-run directory under `/tmp/` for `TMPDIR`, pytest
 basetemp/cache and retained PTY evidence. Give each independent writer its own workspace,
 database and output names. Keep temporary metadata and loopback contexts alive until
 their children exit; never point these fixtures at operator config, credentials or DBs.
@@ -587,7 +592,7 @@ or engine owner locks to make cleanup pass.
 
 The real source entrypoint, local lifecycle and foreground onboarding definitions are in
 `tests/application/test_ctrl_commands.py`, `test_ctrl_command_lifecycle.py`,
-`test_ctrl_attached.py`, `test_ctrl_onboarding.py`, `test_ctrl_credentials.py`,
+`test_ctrl_attached.py`, `test_ctrl_matrix_forwarding.py`, `test_ctrl_foreground_prompt.py`,
 `test_ctrl_start.py`, `test_ctrl_stop.py` and the `test_ctrl_reload*.py` modules there.
 Adapter PTY assertions are in `tests/infrastructure/test_ctrl_terminal.py`;
 history/privacy and log provenance/follow assertions use `test_ctrl_history.py`,
@@ -595,7 +600,7 @@ history/privacy and log provenance/follow assertions use `test_ctrl_history.py`,
 one-shot definitions do not by themselves prove the final integrated REPL journey or
 persisted pending-work acceptance. The `test_ctrl_console*.py` modules in `tests/application/`
 exercise the actual REPL, including packaged-entrypoint startup, leave/reopen, pending-stop
-behavior, hidden-password SAS/TOFU handoff, selection changes and concurrent history clear.
+behavior, foreground prompt privacy, selection changes and concurrent history clear.
 [test_ctrl_hangup.py](../application/test_ctrl_hangup.py) separately covers physical
 controlling-terminal disconnection, actual controller SIGHUP, recovery of the same live
 managed launch and graceful stop through a fresh CLI. It checks terminal/session ownership
@@ -613,14 +618,14 @@ not external delivery. The actual source CLI performs reload; the spawn observer
 the original fixed-module spawn after requiring old physical exit. It adds no production seam.
 
 Run its focused unittest from the repository root with provisioned dependencies and a
-prepared private `runtime/` parent:
+prepared private temporary parent under `/tmp/`:
 
 ```bash
 PYTHONPATH=src:. python3 -m unittest tests.application.test_ctrl_acceptance -v
 ```
 
 By default its owned synthetic workspace is removed. To retain evidence, the caller must
-provide an existing private parent under `runtime/` through `CTRL_T8_EVIDENCE`.
+provide an existing private parent under `/tmp/` through `CTRL_T8_EVIDENCE`.
 Old/replacement children are gracefully stopped and reaped, console contexts restore and
 close their PTYs, and the test compares the parent's descriptor baseline. Final controller
 QA must bind the actual integrated source and executed evidence; these fixture definitions
@@ -628,9 +633,19 @@ do not prefill gate counts or PASS.
 
 Matrix login/resume continues to use the existing hidden canonical-terminal password
 input, SAS default, explicit TOFU, retained identity/store and loopback peer fixtures.
-The controller aliases require explicit `--credentials`/`--matrix-credentials` output;
-there is no onboarding `--client-id`. Don't substitute a manual fingerprint-trust run
+The controller forwards to the main CLI using the YAML selected by `config use` or
+session `-c`; login allocates an ID, resume requires `--client-id ID`, and identity
+mutations require a fully stopped idle instance. There is no separate credential
+selection or output-path argument. Don't substitute a manual fingerprint-trust run
 for onboarding completion or a TOFU run for SAS evidence.
+
+For terminal deletion verification, use `matrix deleteid "ID"` with a positional ID.
+Require proven physical stop and the exclusive root gate shared by all same-root owners,
+then exact file/config preview and fresh lowercase `y`. `yes`, `Y`, non-TTY, EOF and
+Ctrl-C cancel; there is no `--yes`, force or automatic stop. Verify client/target/route
+and worker rate-limit-reference cleanup and per-ID file/lock removal while retaining
+the root gate, retired-ID metadata and immutable inbox/history. Interrupted deletion
+needs explicit retry and a fresh confirmation; it must never reroute historical work.
 
 Only Python 3.14/Linux has actual executed-environment evidence; the project's minimum
 `>=3.12` is unchanged, with Python 3.12 and other platforms unverified. Dependencies,

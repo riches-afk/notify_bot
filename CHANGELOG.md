@@ -55,6 +55,9 @@
 
 #### Changed
 
+- Updated Matrix configuration, bootstrap examples, controller operations and
+  recovery guidance for managed identity paths, stopped-instance deletion and
+  explicit post-login route configuration.
 - Matrix configuration checks and execution resolve private per-client identity
   files, reject retired identities and isolate Matrix secrets from other services.
   Runtime retains Matrix-root and inbox ownership from preflight through physical

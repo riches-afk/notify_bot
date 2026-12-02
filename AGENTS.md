@@ -67,8 +67,22 @@ configuration or replacing that snapshot; drain before close.
   SDK/DB/log work through repeated cancellation before closing resources or releasing stable ownership locks;
   preserve the first owned fatal error's identity, even if falsy.
 - Use private effective-UID-owned DB/crypto directories on reliable local WAL storage; reject symlink/hardlink
-  aliases. Cooperative ownership doesn't cover arbitrary writers. Never unlink/replace `owner.lock` or its
-  stable inode, swap live paths or fork ownership.
+  aliases. Cooperative ownership doesn't cover arbitrary writers. Preserve stable ownership-lock inodes;
+  never swap live paths or fork ownership. The sole per-ID lock-cleanup exception is terminal Matrix
+  `deleteid`, after the entire instance is proven stopped, under an exclusive root gate and fresh manual
+  lowercase `y` confirmation of exact file/config changes. All same-root owners use the shared root gate.
+  Keep the root gate, retired-ID metadata, controller locks and inbox `owner.lock` stable; normal runtime,
+  resume and recovery never unlink/replace their locks. Interrupted deletion needs explicit retry and fresh
+  confirmation; it never deletes or reroutes historical inbox work.
+- Matrix uses root `matrix.base_path` (default `runtime/matrix`, with `matrix: {}` valid), which must
+  preexist. Mutating run/start/login/resume operations create private `0700` child directories and `0600`
+  files, never recreate lost crypto for an existing identity. Generated IDs are random 8-byte uint64 decimal
+  strings, quoted in YAML/arguments, stable and never reused after retirement. Derive `credential/<id>.json`
+  and `crypto/<id>/` paths; no client `credential_file` or `options.crypto_store_path`, global Matrix
+  credential merge or environment fallback. Reject former Matrix configs and controller version-1 records
+  without compatibility readers or migration tools. Credential schema 1 (SAS) and 2 (TOFU) encode current
+  trust modes; preserve their protocol guarantees. Login/resume belong to the main CLI with controller
+  forwarding, publish client/minimal target only after Ready and never add routes or reload/start Runtime.
 - Use SQLite Online Backup to a new destination in an existing parent; a live `.db` copy alone or failed
   artifact isn't a backup. Stop/drain every writer before restore switching; verify original pending work
   resumes. Preserve current Matrix crypto state; never resume the same device from an old crypto-state backup.
@@ -149,8 +163,12 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 ```
 
 Placeholders are ONLY for offline `config check`, NEVER provider `run`; provider operations require authorized
-operator configuration. Checking validates YAML/schemas/references/required environment names without automatic
-`.env` loading, secret resolution, factory calls, SQLite or network I/O; trusted Entry Points may import.
+operator configuration. Checking validates YAML/schemas/references/binder metadata and other plugins' required
+environment names. For registered Matrix clients it reads and validates local Ready files and bindings;
+it never loads the Matrix SDK, opens inbox/crypto SQLite databases, makes network requests or creates
+directories. A missing Matrix root is an error, not an instruction to create it. No automatic `.env` loading,
+other secret resolution or factory calls occur; trusted Entry Points may import. Cold status/queue/DLQ
+and structural Matrix lsid don't read credentials.
 Success doesn't prove executable bindings, credentials or provider health. Operations belong in the runbook.
 
 Full-suite pytest is for the final phase above; Ruff/mypy also support task-scoped development checks:
