@@ -31,7 +31,7 @@ class SummaryReportingValueTests(TestCase):
             SummaryShorteningDetail, stage="label", failure_code="invalid_label", parent_slot=1,
         )
         cases = {
-            "parent_slot": (0, 11, True, 1.0), "child_slot": (0, 4, True, 1.0),
+            "parent_slot": (0, 101, True, 1.0), "child_slot": (0, 4, True, 1.0),
             "duration_ms": (-1, True, 1.0, 2**63), "parent_count": (-1, 11, True),
             "child_count": (-1, 31, True), "input_bytes": (-1, True, 2**63),
             "reply_bytes": (-1, True, 2**63), "json_line": (0, -1, True, 2**63),
@@ -50,14 +50,14 @@ class SummaryReportingValueTests(TestCase):
         """Given display positions; When composing detail; Then preserve slots and nulls."""
         # When
         detail = SummaryShorteningDetail(
-            stage="label", failure_code="label_expanded", field="label", parent_slot=10,
+            stage="label", failure_code="label_expanded", field="label", parent_slot=100,
             child_slot=3, duration_ms=0, parent_count=10, child_count=30, input_bytes=0,
             reply_bytes=65537, attempts=0, retryable=False, retry_after_seconds=0,
         )
 
         # Then
         self.assertEqual((detail.parent_slot, detail.child_slot, detail.status_code, detail.code),
-                         (10, 3, None, None))
+                         (100, 3, None, None))
         for name in ("field", "parent_slot"):
             with self.assertRaises(FrozenInstanceError):
                 setattr(detail, name, None)

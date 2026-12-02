@@ -118,16 +118,29 @@ and the [proxy guide](network-proxy.md#当前支持范围) for the direct-only b
 
 ## Polymarket Observation And Dedup
 
-`polymarket_top10` observes active parent events ordered by `volume24hr`, using one
-verified HTTPS GET per poll with redirects disabled. Each startup waits one full
-configured interval before its first poll. There's no immediate fetch/test-send
+Polymarket Top N keeps the legacy plugin key `polymarket_top10` for compatibility;
+keep existing Source/route IDs. It observes active parent events ordered by
+`volume24hr`, using one verified HTTPS GET per poll with redirects disabled. Each
+startup waits one full configured interval before its first poll. There's no immediate fetch/test-send
 or history backfill; existing pending deliveries may run immediately.
+
+`options.top_n` defaults to `10` and accepts only strict integers from `10` through
+`100`, inclusive. Booleans, floats, strings and null are invalid. N controls the
+parent count requested by the single `/events` request and the numeric N in the
+notification heading; the default keeps the existing compact heading unchanged.
+The response may contain `0..N` parents, all ranked in their returned order,
+without refill or pagination. Responses containing more than N parents are rejected.
+
+The digest still has a `6000` UTF-8 byte limit and must fit the actual caller/engine
+serialized-event cap. Complete parent titles that don't fit cause failure rather
+than truncation; enabling LLM shortening doesn't rescue original-render failures.
 
 With strict boolean `options.debug: false` (the default), the Source compares only
 ordered parent event IDs. The first valid observation and later membership/order
 changes emit a complete digest and advance the checkpoint revision. Metadata,
 prices, child details, exclusion policy or text changes alone don't emit or advance
-the baseline. Repeated empty lists remain suppressed across restart. Optional
+the baseline. Changing only N also stays suppressed when the returned ordered IDs
+are identical. Repeated empty lists remain suppressed across restart. Optional
 market details may fall back to rank/title; every parent stays in the digest.
 See [logging](logging.md) for optional-detail diagnostics.
 
@@ -157,7 +170,7 @@ IDs must be strings matching `^[1-9][0-9]*$`, using ASCII positive decimal digit
 numeric YAML isn't converted to strings. Any configured ID matches for exclusion
 (OR); labels and slugs don't participate, and example IDs aren't fixed category rules.
 
-Selection happens on the server: retain all zero through ten returned parents in
+Selection happens on the server: retain all `0..N` returned parents in
 their original order. There's no local removal, refill, pagination, hidden retry
 or unfiltered fallback. Invalid core pages are rejected. With exclusions enabled,
 malformed tags or a returned excluded ID reject the whole observation, never a
@@ -189,8 +202,8 @@ After validation, classification and unchanged-ID suppression, original renderin
 admits whole detail blocks under the existing budgets and freezes all visible title
 slots. Each selected parent event makes one independent logical `complete()` call,
 including title-only parents. Calls run sequentially with separate deadlines, so
-total shortening time accumulates across parents. Disabled, suppressed and empty
-observations make none.
+work grows with the returned parent count and total shortening time accumulates.
+Disabled, suppressed and empty observations make none.
 The model can replace titles only: parent order, selected children, outcome labels,
 quotes, counts, links and volume stay local and unchanged. Shorter titles never
 admit detail blocks omitted from the original digest. There's no global LLM Processor.
@@ -203,11 +216,11 @@ count and order. Changed text must satisfy safety and sibling-distinction checks
 Individual titles or labels may grow only when that parent's combined title/label
 code-point count and UTF-8 bytes both do not grow; budgets cannot move between parents.
 Input/reply text limits are `32768`/`65536` UTF-8 bytes per call; the final aggregate
-must still fit `6000` bytes and the actual caller/engine serialized-event limit.
+must still fit `6000` UTF-8 bytes and the actual caller/engine serialized-event limit.
 An expected `LlmError`, owned timeout or result/budget failure retains only that
 parent's original text, preserving successful siblings. No invalid parent result
 is partially applied or repaired. Invalid original rendering remains a Source
-failure. External cancellation and unexpected faults propagate.
+failure, never rescued by the LLM. External cancellation and unexpected faults propagate.
 
 The system prompt is an editable UTF-8 package resource at
 `src/relay_engine/infrastructure/prompts/polymarket_shortening.txt` in a source checkout.
@@ -250,8 +263,9 @@ Dedup and Source-option changes affect later intake only: no rekeying stored row
 resetting version-1 checkpoints, forcing unchanged IDs to emit in normal mode or
 rewriting pending content/historical bindings. Source options aren't in routing
 snapshots. Preserve source IDs, checkpoints and immutable historical snapshots;
-incompatible persisted formats need explicit migration. Check older binaries with
-their supported fields before use.
+incompatible persisted formats need explicit migration. Older binaries reject
+`top_n`; remove it and any other unsupported fields before rollback, then run the
+older binary's offline `config check` against that configuration.
 
 Keep operational configuration/state under `runtime/`. Relative SQLite and Matrix
 crypto paths use the working directory, not the YAML directory. Follow the

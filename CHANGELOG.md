@@ -10,6 +10,11 @@
 
 #### Added
 
+- Added strict integer `polymarket_top10.options.top_n` from 10 through 100, defaulting
+  to 10, for the existing events query and complete ranked digest. Tag exclusions
+  compose with the configured count. Original text and serialized-event limits,
+  v1 checkpoints and ordered-ID identities remain unchanged; changing only the count
+  with identical ordered IDs remains suppressed. No stored-data migration is required.
 - Added optional, versioned text presentation with validated HTTPS links and an
   identical plain-text fallback. Presentation survives durable routing and retry;
   unchanged text keeps its previous serialized shape without a database migration.
@@ -30,6 +35,11 @@
 
 - Presentation URL validation uses the domain's permitted Pydantic dependency,
   retaining HTTPS, authority and port checks without normalizing stored links.
+- Native Polymarket optional-detail parse fallback reports accept parent ordinals through
+  100, preserving complete Top N digests in polling and streaming. Report fields and
+  checkpoint formats remain unchanged; no data migration is required.
+- Polymarket LLM title shortening accepts parent positions through 100, so larger
+  rankings no longer fail at position 11. Existing per-parent and byte budgets are unchanged.
 
 ### 2026-12-01
 

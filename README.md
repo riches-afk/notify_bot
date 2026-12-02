@@ -12,7 +12,8 @@
 ## 当前能力
 
 - HTTPS JSON 轮询与 WSS JSON 流采集，支持配置字段映射并保持 TLS 校验。
-- 按配置的正整数 `interval_seconds` 观察 Polymarket 按 `volume24hr` 排序的 parent events，
+- Polymarket Top N 按正整数 `interval_seconds` 观察按 `volume24hr` 排序的 parent events，
+  `options.top_n` 默认 `10`，接受严格整数 `10..100`；
   支持服务端按配置的 tag IDs 排除，默认 `debug: false` 时仅在榜单有序 IDs 变化时生成完整摘要。
   可显式启用默认关闭的 LLM 标题精简，每个父事件独立调用，预期失败只保留该事件原文。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
@@ -73,21 +74,24 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 [配置校验指南](docs/configuration-validation.md)。
 
 [Polymarket → Matrix profile](configs/polymarket-matrix.example.yaml) 独立于上述示例。
-其中既有 `top10` 的 `options: &polymarket_options` 示例配置为
-`exclude_tag_ids: ['1', '21', '100639']`，只接受严格 ASCII 正十进制字符串 ID，多个 ID 按 OR 排除；
+Polymarket Top N 保留 legacy plugin key `polymarket_top10` 及既有 source/route IDs 以保持兼容。
+其中既有 `top10` 的 `options: &polymarket_options` 示例使用 `top_n: 10` 和
+`exclude_tag_ids: ['1', '21', '100639']`；tag IDs 只接受严格 ASCII 正十进制字符串，多个 ID 按 OR 排除；
 另一个既有 `polymarket_top10` source 可用 `options: *polymarket_options` 复用，无需新增来源。
 `debug: false` 且 `llm_summary` 关闭时，省略 `exclude_tag_ids` 或用 `[]` 保留不排除 tag 的采集行为。
-每轮只保留一次服务端过滤响应中的零至十个 parent events 及原顺序，
+N 控制每轮 `/events` 单次请求数量及通知标题中的数字；返回页可有 `0..N` 个 parent events，全部按原顺序排名，
 不做本地删项、refill、分页或未过滤 fallback；命中排除 ID 或启用时 tags 格式无效会使整页失败。
+摘要仍须满足 `6000` UTF-8 bytes 和调用方的序列化事件上限；完整标题放不下时失败，不截断，也不交由 LLM 补救。
 缺失、null 或空 tags 可保留事件，不证明分类完整。筛选语义与失败边界见
 [配置校验指南](docs/configuration-validation.md#polymarket-server-tag-exclusions)。
-正常模式（`debug: false`）下，有序 IDs 不变时，策略或文本变化不会发送或重置 v1 baseline；
-已持久化 pending 内容保持原样，source options 不进入 snapshot。
-新 binary 可用 `[]` 或省略字段回滚排除策略；回退旧 binary 前须移除字段及旧版不支持的 `debug`，并执行旧版只读 config check；
-还须遵守[持久化展示的回退边界](docs/README.md#data-and-delivery-guarantees)，
+正常模式（`debug: false`）下，有序 IDs 不变时，单独修改 N、排除策略或文本不会发送或重置 checkpoint v1 baseline；
+已持久化 pending 内容保持原样，source options 不进入 routing snapshot。
+新 binary 可用 `[]` 或省略 `exclude_tag_ids` 回滚排除策略。旧 binary 拒绝 `top_n`；回退前移除它及旧版不支持的其他字段，
+再执行旧版只读 `config check`；还须遵守[持久化展示的回退边界](docs/README.md#data-and-delivery-guarantees)，
 保留数据库、source IDs、checkpoints、snapshots 与当前 Matrix crypto state。
 
-摘要以 `Polymarket · TOP 10` 为标题，使用两位数排名、带链接的加粗事件标题，以及 `Vol：6.56M · Mkts：3/5` 形式的统计行。
+摘要以 `Polymarket · TOP N` 为标题，N 使用 `top_n` 的值（默认 `10`）；排名至少两位数，事件标题加粗并带链接，
+统计行采用 `Vol：6.56M · Mkts：3/5` 形式。
 成交量以 K/M/B 缩写、最多保留两位小数，百分比固定两位小数并加粗；标题与事件块间留空行，顶部不附说明。
 仅当二元 outcomes 恰为 `Yes`/`No` 时固定选择 Yes 报价，只隐藏其标签；其他被选 outcome 保留标签。
 榜单排序、market 选择、标题精简及回退、整块预算冻结和正常模式的有序 IDs 不变抑制均保持既有语义。
@@ -99,7 +103,7 @@ Matrix 使用加密 HTML 展示，其他文本适配器使用带公开事件 URL
 每个父事件单独传入 `title` 和 `markets[{id,label}]`，预期调用失败、超时或结果无效时只回退该事件。
 最终仍生成一份完整通知；投递重试与重启复用已存正文。
 标题会由所选 provider 处理，Matrix E2EE 不覆盖这一步，结构校验也不证明语义正确。
-每个父事件默认八秒预算，顺序调用的总耗时会累加，且须等待 physical drain。
+每个父事件默认八秒预算，顺序调用的工作量随实际返回数量增长，总耗时会累加，且须等待 physical drain。
 提示词位于 `src/relay_engine/infrastructure/prompts/polymarket_shortening.txt`，启动时读取一次，手工修改后须重启。
 启用字段见[配置指南](docs/configuration-validation.md#polymarket-llm-title-shortening)，
 服务所有权与恢复见[运行手册](docs/operating-runbook.md#polymarket-标题精简)。

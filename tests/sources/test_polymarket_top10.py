@@ -3,9 +3,10 @@ import json
 from datetime import UTC, datetime
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import call, patch
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, parse_qsl
 
 from relay_engine.domain.models import TextContent
+from relay_engine.domain.polymarket import PolymarketSettings
 from tests.sources.http_fixture import https_server
 from tests.sources.polymarket_date_fixture import date_parent
 from tests.sources.polymarket_fixture import event, polymarket_source, response
@@ -118,29 +119,70 @@ class PolymarketTop10Tests(IsolatedAsyncioTestCase):
     async def test_emits_explicit_empty_digest_when_list_becomes_empty(self) -> None:
         """Given an available empty list; When first observed; Then commit an explicit digest."""
         with https_server() as server:
-            async with polymarket_source(server) as source:
-                server.enqueue(response([]))
-                batch = await source.fetch(None)
-                server.enqueue(response([]))
-                unchanged = await source.fetch(batch.checkpoint)
-        content = batch.events[0].content
-        assert isinstance(content, TextContent)
-        self.assertIn("No active events", content.text)
-        self.assertEqual(batch.events[0].external_id,
-                         "polymarket-top10:v1:1:" + hashlib.sha256(b"[]").hexdigest())
-        self.assertEqual(unchanged.events, ())
-        self.assertFalse(unchanged.has_checkpoint)
+            for top_n in (10, 20, 100):
+                with self.subTest(top_n=top_n):
+                    async with polymarket_source(server, PolymarketSettings(top_n=top_n)) as source:
+                        server.enqueue(response([]))
+                        batch = await source.fetch(None)
+                        server.enqueue(response([]))
+                        unchanged = await source.fetch(batch.checkpoint)
+                    self.assertEqual(digest_text(batch),
+                                     f"Polymarket · TOP {top_n}\n\n"
+                                     "No active events available.")
+                    self.assertEqual(batch.events[0].external_id,
+                                     "polymarket-top10:v1:1:" + hashlib.sha256(b"[]").hexdigest())
+                    self.assertEqual(unchanged.events, ())
+                    self.assertFalse(unchanged.has_checkpoint)
 
     async def test_accepts_full_list_when_optional_metadata_is_unavailable(self) -> None:
-        """Given ten IDs with null/missing metadata; When fetched; Then emit all parents."""
+        """Given a configured full page; When fetched; Then rank all parents in response order."""
         with https_server() as server:
-            server.enqueue(response([{"id": str(index), "title": None} for index in range(10)]))
+            for top_n in (10, 20, 100):
+                with self.subTest(top_n=top_n):
+                    identifiers = [str(index) for index in reversed(range(top_n))]
+                    server.enqueue(response([{"id": identifier, "title": None}
+                                             for identifier in identifiers]))
+                    async with polymarket_source(server, PolymarketSettings(top_n=top_n)) as source:
+                        batch = await source.fetch(None)
+                    request = server.records.get_nowait()
+                    self.assertEqual(request.path, "/events")
+                    self.assertEqual(parse_qsl(request.query), [
+                        ("active", "true"), ("closed", "false"), ("archived", "false"),
+                        ("order", "volume24hr"), ("ascending", "false"),
+                        ("limit", str(top_n)), ("offset", "0"),
+                    ])
+                    self.assertEqual(len(batch.events), 1)
+                    self.assertEqual(digest_text(batch).split("\n\n"), [
+                        f"Polymarket · TOP {top_n}",
+                        *(f"{rank:02d} · Event {identifier}\nMkts：0/0"
+                          for rank, identifier in enumerate(identifiers, 1)),
+                    ])
+                    signature = hashlib.sha256(json.dumps(
+                        identifiers, separators=(",", ":"),
+                    ).encode()).hexdigest()
+                    self.assertEqual(batch.checkpoint, {
+                        "version": 1, "last_signature": signature, "revision": 1,
+                    })
+                    self.assertEqual(batch.events[0].external_id,
+                                     f"polymarket-top10:v1:1:{signature}")
+
+    async def test_suppresses_observation_when_only_configured_top_n_changes(self) -> None:
+        # Given the same short page and a durable default-ten baseline.
+        with https_server() as server:
+            parents = [event("2"), event("1")]
+            server.enqueue(response(parents))
             async with polymarket_source(server) as source:
-                batch = await source.fetch(None)
-        content = batch.events[0].content
-        assert isinstance(content, TextContent)
-        for index in range(10):
-            self.assertIn(f"Event {index}", content.text)
+                baseline = await source.fetch(None)
+            for top_n in (20, 100):
+                with self.subTest(top_n=top_n):
+                    server.enqueue(response(parents))
+                    async with polymarket_source(server, PolymarketSettings(top_n=top_n)) as source:
+                        # When only the configured limit and header would change.
+                        batch = await source.fetch(baseline.checkpoint)
+                    # Then the ordered-ID baseline suppresses events and checkpoint progress.
+                    self.assertEqual(batch.events, ())
+                    self.assertFalse(batch.has_checkpoint)
+                    self.assertIsNone(batch.checkpoint)
 
     async def test_emits_empty_transition_when_previous_observation_was_populated(self) -> None:
         """Given a populated baseline; When the list empties; Then emit one new empty digest."""

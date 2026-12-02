@@ -38,8 +38,11 @@ class PolymarketSettings:
     max_decoded_response_bytes: int = 33_554_432
     proxy: Socks5Proxy | None = field(default=None, repr=False)
     debug: bool = False
+    top_n: int = 10
 
     def __post_init__(self) -> None:
+        if type(self.top_n) is not int or not 10 <= self.top_n <= 100:
+            raise ValueConstraintError("Polymarket top_n must be an integer from 10 to 100")
         if not isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
             raise ValueConstraintError("Polymarket timeout must be finite and positive")
         for value, maximum in ((self.max_event_bytes, MAX_EVENT_BYTES),
@@ -63,16 +66,17 @@ def validate_polymarket_policy(interval_seconds: int) -> None:
 
 def observation_batch(
     page: PreparedPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
-    *, debug: bool = False, tag_filter_enabled: bool = False,
+    *, debug: bool = False, tag_filter_enabled: bool = False, top_n: int = 10,
 ) -> SourceBatch:
     return prepare_observation(
         page, baseline, max_event_bytes, debug=debug, tag_filter_enabled=tag_filter_enabled,
+        top_n=top_n,
     ).original_batch
 
 
 def prepare_observation(
     page: PreparedPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
-    *, debug: bool = False, tag_filter_enabled: bool = False,
+    *, debug: bool = False, tag_filter_enabled: bool = False, top_n: int = 10,
 ) -> PreparedObservation:
     """Suppress unchanged IDs, admit original detail blocks once, then freeze visible slots."""
     ordered_ids = json.dumps([event.id for event in page.parents], ensure_ascii=False,
@@ -84,7 +88,7 @@ def prepare_observation(
     identity = f"polymarket-top10:v1:{revision}:{signature}"
     parents = tuple(_title_slot(rank, item) for rank, item in enumerate(page.parents, 1))
     plan = PolymarketRenderPlan(
-        "Polymarket · TOP 10", parents, max_event_bytes,
+        f"Polymarket · TOP {top_n}", parents, max_event_bytes,
         empty_message=("No matching active events available." if tag_filter_enabled
                        else "No active events available."),
     )

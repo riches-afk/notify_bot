@@ -1,4 +1,6 @@
+import json
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
@@ -7,7 +9,7 @@ from unittest.mock import patch
 from relay_engine.application.source_runner import SourceRunner
 from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
 from relay_engine.domain.inbox import ContentWindowDedup, DedupPolicy, ExternalIdDedup
-from relay_engine.domain.models import SourceBatch
+from relay_engine.domain.models import InboundMessage, JsonValue, SourceBatch
 from relay_engine.domain.polling import PollBinding
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.repository import BatchCommit
@@ -25,6 +27,88 @@ from tests.sources.polymarket_summary_fixture import assert_rich_content, quoted
 
 
 class PolymarketCheckpointTests(IsolatedAsyncioTestCase):
+    async def test_retains_pending_bindings_when_top_n_changes_across_sqlite_restarts(self) -> None:
+        # Given two durable source IDs, a short baseline and a later full 100-parent ranking.
+        short = [event(str(i), f"Parent {i}") for i in range(1, 3)]
+        expanded: list[dict[str, JsonValue]] = [
+            {"id": str(i), "title": f"Parent {i}"} for i in range(1, 101)
+        ]
+        changed = [parent | {"title": "Changed title"} for parent in short]
+        original = source_configuration([
+            polymarket_config(), polymarket_config() | {"id": "other"},
+        ]).snapshot
+        pending: tuple[InboundMessage, ...] = ()
+        checkpoint: JsonValue = None
+        reports = Reports()
+        with TemporaryDirectory() as directory, https_server() as server:
+            settings = SqliteSettings(Path(directory) / "top-n.db")
+            for top_n, page, revision, fresh_sources in (
+                (10, short, 1, ["other", "top10"]), (100, changed, 1, []),
+                (100, expanded, 2, ["top10"]), (10, short, 3, ["top10"]),
+            ):
+                with self.subTest(top_n=top_n, revision=revision):
+                    parsed = source_configuration([
+                        polymarket_config() | {"options": {"top_n": top_n}},
+                        polymarket_config() | {"id": "other"},
+                    ])
+                    self.assertEqual(parsed.snapshot, original)
+                    # When every observation closes and reopens the same real SQLite inbox.
+                    async with (
+                        open_polling_storage(
+                            settings, routing_retry_policy=RoutingRetryPolicy(),
+                            delivery_retry_policy=DeliveryRetryPolicy(), clock=lambda: 600_000,
+                        ) as storage,
+                        polymarket_source(server, PolymarketSettings(top_n=top_n)) as source,
+                        polymarket_source(server) as other,
+                    ):
+                        inbox = storage.inbox
+                        await inbox.persist_snapshot(parsed.snapshot)
+                        self.assertEqual(await inbox.get_checkpoint("top10"), checkpoint)
+                        self.assertEqual(await inbox.list_due_events(600_000, 10), pending)
+                        for source_id, adapter, parents in (
+                            ("top10", source, page), ("other", other, short),
+                        ):
+                            runner = SourceRunner(
+                                adapter, inbox, PollBinding(
+                                    source_id, parsed.snapshot.config_hash, ExternalIdDedup(),
+                                ), backlog_soft_limit=10, backlog_hard_limit=20,
+                                reporter=reports, on_committed=lambda: None,
+                            )
+                            server.enqueue(response(parents))
+                            await runner.run_once()
+                        # Then only changed ordered IDs append one digest; old pending is immutable.
+                        current = await inbox.list_due_events(600_000, 10)
+                        self.assertEqual(len(current), revision + 1)
+                        self.assertEqual({item.id: item for item in current if item in pending},
+                                         {item.id: item for item in pending})
+                        signature = sha256(json.dumps(
+                            [parent["id"] for parent in page], separators=(",", ":"),
+                        ).encode()).hexdigest()
+                        checkpoint = {"version": 1, "revision": revision,
+                                      "last_signature": signature}
+                        self.assertEqual(await inbox.get_checkpoint("top10"), checkpoint)
+                        self.assertEqual(await inbox.get_checkpoint("other"), {
+                            "version": 1, "revision": 1,
+                            "last_signature": sha256(b'["1","2"]').hexdigest(),
+                        })
+                        fresh = [item for item in current if item not in pending]
+                        self.assertEqual(sorted(item.source_id for item in fresh), fresh_sources)
+                        expected = "\n\n".join((
+                            f"Polymarket · TOP {top_n}",
+                            *(f"{i:02d} · Parent {i}" + (
+                                f" (https://polymarket.com/event/event-{i})\n"
+                                "Vol：12.5 · Mkts：0/0"
+                                if len(page) == 2 else "\nMkts：0/0"
+                            ) for i in range(1, len(page) + 1)),
+                        ))
+                        for item in fresh:
+                            assert_rich_content(item.content, expected)
+                        self.assertTrue(all(item.route_config_hash == original.config_hash
+                                            for item in current))
+                        self.assertEqual(await inbox.load_snapshot(original.config_hash), original)
+                        pending = current
+        self.assertEqual([report.code for report in reports.items], ["poll_ok"] * 8)
+
     async def test_retains_pending_digest_when_restart_observes_same_available_list(self) -> None:
         """Given pending mixed text; When restart changes details/time; Then retain the baseline."""
         parsed = source_configuration([polymarket_config()])

@@ -3,7 +3,10 @@ from unittest import IsolatedAsyncioTestCase
 
 from relay_engine.application.polymarket_summary import shorten_observation
 from relay_engine.domain.llm import LlmError
+from relay_engine.domain.models import MAX_EVENT_BYTES, TextContent, TextPresentation, TextSpan
+from relay_engine.domain.polymarket import prepare_observation
 from relay_engine.domain.polymarket_rendering import ChildTitleSlot, ParentTitleSlot
+from relay_engine.domain.polymarket_summary import prepare_page
 from tests.application.polymarket_per_event_fixture import (
     HEADER,
     ORIGINAL_SECOND,
@@ -17,9 +20,56 @@ from tests.application.polymarket_per_event_fixture import (
     observation,
 )
 from tests.application.polymarket_summary_llm_fixture import Reports, reply
+from tests.sources.polymarket_fixture import event
+from tests.sources.polymarket_mixed_fixture import MIXED_NOW
 
 
 class PolymarketPerEventTests(IsolatedAsyncioTestCase):
+    async def test_retains_all_ranks_when_one_hundred_prepared_parents_shorten(self) -> None:
+        # Given a real prepared 100-parent observation admitted under the existing byte caps.
+        page = prepare_page([
+            event(str(i), f"Row {i}") | {"slug": str(i), "volume24hr": None}
+            for i in range(1, 101)
+        ], now=MIXED_NOW, top_n=100)
+        prepared = prepare_observation(page, None, MAX_EVENT_BYTES, top_n=100)
+        original = prepared.original_batch.model_dump_json()
+        service = RecordingService(tuple(
+            reply(json.dumps({"title": f"P{i}", "markets": []})) for i in range(1, 101)
+        ))
+        reports = Reports()
+        # When every parent receives its own successful title-only replacement.
+        result = await shorten_observation(
+            prepared, service, node="summary", timeout_seconds=1,
+            source_id="feed", reporter=reports, system_prompt="test instruction",
+        )
+        # Then one event keeps all 100 ordered rows and its original checkpoint and metadata.
+        only_event, = result.events
+        self.assertEqual(only_event.content, TextContent(
+            text="\n\n".join((
+                "Polymarket · TOP 100",
+                *(f"{i:02d} · P{i} (https://polymarket.com/event/{i})\nMkts：0/0"
+                  for i in range(1, 101)),
+            )),
+            presentation=TextPresentation(spans=(
+                TextSpan(text="Polymarket · TOP 100", bold=True),
+                *(span for i in range(1, 101) for span in (
+                    TextSpan(text=f"\n\n{i:02d} · "),
+                    TextSpan(text=f"P{i}", bold=True, url=f"https://polymarket.com/event/{i}"),
+                    TextSpan(text="\nMkts：0/0"),
+                )),
+            )),
+        ))
+        self.assertEqual(result, prepared.original_batch.model_copy(update={
+            "events": (prepared.original_batch.events[0].model_copy(update={
+                "content": only_event.content,
+            }),),
+        }))
+        self.assertEqual(prepared.original_batch.model_dump_json(), original)
+        self.assertEqual([json.loads(prompt) for prompt, _, _ in service.calls], [
+            {"title": f"Row {i}", "markets": []} for i in range(1, 101)
+        ])
+        self.assertEqual(reports.items, [])
+
     async def test_preserves_one_durable_digest_when_all_parents_shorten_independently(
         self,
     ) -> None:

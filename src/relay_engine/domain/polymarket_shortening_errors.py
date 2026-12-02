@@ -67,7 +67,7 @@ class SummaryShorteningDetail:
                 type(optional_value) is not str or optional_value not in optional_inventory
             ):
                 raise ValueConstraintError("unsupported summary shortening category")
-        _count(self.parent_slot, 10, 1)
+        _count(self.parent_slot, 100, 1)
         _count(self.child_slot, 3, 1)
         if self.child_slot is not None and self.parent_slot is None:
             raise ValueConstraintError("summary shortening child slot requires a parent slot")

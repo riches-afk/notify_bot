@@ -11,7 +11,7 @@ import httpx
 from relay_engine.application.polling import open_polling
 from relay_engine.application.polymarket_factory import PolymarketTop10Factory
 from relay_engine.application.streaming import open_streaming
-from relay_engine.domain.models import TextContent
+from relay_engine.domain.models import TextContent, TextPresentation, TextSpan
 from relay_engine.domain.network import Socks5Proxy
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.infrastructure.config import parse_configuration
@@ -32,14 +32,7 @@ class PolymarketTagRuntimeTests(IsolatedAsyncioTestCase):
     async def test_isolates_query_policy_when_both_runtimes_bind_native_and_explicit_factories(
         self,
     ) -> None:
-        # Given two fixture source IDs with distinct exclusion policies.
-        parsed = source_configuration([
-            polymarket_config() | {"id": "first", "options": {
-                "exclude_tag_ids": ["21", "1", "21"],
-            }},
-            polymarket_config() | {"id": "second", "options": {"exclude_tag_ids": ["100639"]}},
-        ])
-        snapshot = parsed.snapshot
+        # Given two fixture source IDs with independent ranking sizes and exclusion policies.
         registry = Registry()
         registry.register("sources", "polymarket_top10", PolymarketTop10Factory())
         with https_server() as server:
@@ -50,16 +43,29 @@ class PolymarketTagRuntimeTests(IsolatedAsyncioTestCase):
                 ),
             )
             with patch("relay_engine.application.polymarket_factory.PolymarketTop10Source", native):
-                for streaming in (False, True):
+                for streaming, limits in (
+                    (False, (10, 10)), (True, (10, 10)),
+                    (False, (20, 100)), (True, (20, 100)),
+                ):
+                    parsed = source_configuration([
+                        polymarket_config() | {"id": "first", "options": {
+                            "top_n": limits[0], "exclude_tag_ids": ["21", "1", "21"],
+                        }},
+                        polymarket_config() | {"id": "second", "options": {
+                            "top_n": limits[1], "exclude_tag_ids": ["100639"],
+                        }},
+                    ])
+                    snapshot = parsed.snapshot
                     for supplied in (None, registry):
-                        with self.subTest(streaming=streaming, explicit=supplied is not None):
+                        with self.subTest(streaming=streaming, explicit=supplied is not None,
+                                          limits=limits):
                             async with runtime_sources(parsed, streaming, supplied) as sources:
                                 self.assertTrue(server.records.empty())
                                 self.assertEqual([item.binding.source_id for item in sources],
                                                  ["first", "second"])
                                 # When each source fetches a page eligible under its own policy.
-                                for owned, excluded, retained_tag in zip(
-                                    sources, (["1", "21"], ["100639"]), ("100639", "1"),
+                                for owned, top_n, excluded, retained_tag in zip(
+                                    sources, limits, (["1", "21"], ["100639"]), ("100639", "1"),
                                     strict=True,
                                 ):
                                     server.enqueue(response([event(owned.binding.source_id) | {
@@ -72,19 +78,31 @@ class PolymarketTagRuntimeTests(IsolatedAsyncioTestCase):
                                         ("active", "true"), ("closed", "false"),
                                         ("archived", "false"),
                                         ("order", "volume24hr"), ("ascending", "false"),
-                                        ("limit", "10"), ("offset", "0"),
+                                        ("limit", str(top_n)), ("offset", "0"),
                                         *(("exclude_tag_id", identifier)
                                           for identifier in excluded),
                                     ])
                                     self.assertEqual(request.path, "/events")
                                     content = batch.events[0].content
                                     assert isinstance(content, TextContent)
-                                    self.assertEqual(content.text.splitlines()[0],
-                                                     "Polymarket · TOP 10")
+                                    url = (
+                                        "https://polymarket.com/event/event-"
+                                        + owned.binding.source_id
+                                    )
+                                    self.assertEqual(content, TextContent(
+                                        text=f"Polymarket · TOP {top_n}\n\n01 · Parent event "
+                                             f"({url})\nVol：12.5 · Mkts：0/0",
+                                        presentation=TextPresentation(spans=(
+                                            TextSpan(text=f"Polymarket · TOP {top_n}", bold=True),
+                                            TextSpan(text="\n\n01 · "),
+                                            TextSpan(text="Parent event", bold=True, url=url),
+                                            TextSpan(text="\nVol：12.5 · Mkts：0/0"),
+                                        )),
+                                    ))
                                     self.assertEqual(owned.binding.config_hash,
                                                      snapshot.config_hash)
                                 self.assertTrue(server.records.empty())
-        self.assertIs(parsed.snapshot, snapshot)
+                    self.assertIs(parsed.snapshot, snapshot)
 
     async def test_keeps_created_policy_when_native_or_loopback_factory_options_are_mutated(
         self,
@@ -98,10 +116,13 @@ class PolymarketTagRuntimeTests(IsolatedAsyncioTestCase):
                 ),
             )
             with patch("relay_engine.application.polymarket_factory.PolymarketTop10Source", native):
-                for factory in (PolymarketTop10Factory(), LoopbackFactory(server)):
-                    with self.subTest(factory=type(factory).__name__):
+                for factory, top_n in (
+                    (PolymarketTop10Factory(), 10), (LoopbackFactory(server), 10),
+                    (PolymarketTop10Factory(), 100), (LoopbackFactory(server), 100),
+                ):
+                    with self.subTest(factory=type(factory).__name__, top_n=top_n):
                         options = PolymarketTop10Options.model_validate({
-                            "exclude_tag_ids": ["21", "1"],
+                            "top_n": top_n, "exclude_tag_ids": ["21", "1"],
                         })
                         source = factory.create(options)
                         self.addAsyncCleanup(source.aclose)
@@ -111,23 +132,36 @@ class PolymarketTagRuntimeTests(IsolatedAsyncioTestCase):
                         batch = await source.fetch(None)
                         # Then the source uses its immutable creation-time copy.
                         query = parse_qsl(server.records.get_nowait().query)
+                        self.assertEqual([value for key, value in query if key == "limit"],
+                                         [str(top_n)])
                         self.assertEqual([value for key, value in query if key == "exclude_tag_id"],
                                          ["1", "21"])
                         content = batch.events[0].content
                         assert isinstance(content, TextContent)
-                        self.assertEqual(content.text.splitlines()[0], "Polymarket · TOP 10")
+                        self.assertEqual(content, TextContent(
+                            text=f"Polymarket · TOP {top_n}\n\n01 · Parent event "
+                                 "(https://polymarket.com/event/event-retained)\n"
+                                 "Vol：12.5 · Mkts：0/0",
+                            presentation=TextPresentation(spans=(
+                                TextSpan(text=f"Polymarket · TOP {top_n}", bold=True),
+                                TextSpan(text="\n\n01 · "),
+                                TextSpan(text="Parent event", bold=True,
+                                         url="https://polymarket.com/event/event-retained"),
+                                TextSpan(text="\nVol：12.5 · Mkts：0/0"),
+                            )),
+                        ))
 
     async def test_keeps_transport_settings_when_default_bindings_enable_tag_exclusions(
         self,
     ) -> None:
         # Given enabled exclusions, reduced limits, a timeout and a global proxy.
-        parsed = parse_configuration(json.dumps({
-            "schema_version": 1, "sources": [polymarket_config() | {
-                "timeout_seconds": 37, "options": {"exclude_tag_ids": ["1"]},
-            }], "engine": {"max_event_bytes": 1024},
-            "network": {"proxy": {"enabled": True, "url": "socks5://127.0.0.1:1080"}},
-        }), builtin_registry())
-        for streaming in (False, True):
+        for streaming, top_n in ((False, 10), (True, 10), (False, 100), (True, 100)):
+            parsed = parse_configuration(json.dumps({
+                "schema_version": 1, "sources": [polymarket_config() | {
+                    "timeout_seconds": 37, "options": {"top_n": top_n, "exclude_tag_ids": ["1"]},
+                }], "engine": {"max_event_bytes": 1024},
+                "network": {"proxy": {"enabled": True, "url": "socks5://127.0.0.1:1080"}},
+            }), builtin_registry())
             # When each native runtime binds the source without starting acquisition.
             async with runtime_sources(parsed, streaming) as sources:
                 source = sources[0].source
@@ -135,7 +169,7 @@ class PolymarketTagRuntimeTests(IsolatedAsyncioTestCase):
                 # Then factory wiring preserves the complete transport contract.
                 self.assertEqual(source._settings, PolymarketSettings(
                     timeout_seconds=37, max_event_bytes=1024, max_decoded_response_bytes=4096,
-                    proxy=Socks5Proxy("127.0.0.1", 1080),
+                    proxy=Socks5Proxy("127.0.0.1", 1080), top_n=top_n,
                 ))
                 self.assertEqual(sources[0].binding.timeout_seconds, 37)
                 self.assertEqual(sources[0].interval_seconds, 3600)
