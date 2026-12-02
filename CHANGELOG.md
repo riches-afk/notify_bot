@@ -15,6 +15,12 @@
   compose with the configured count. Original text and serialized-event limits,
   v1 checkpoints and ordered-ID identities remain unchanged; changing only the count
   with identical ordered IDs remains suppressed. No stored-data migration is required.
+- Native Polymarket polling and streaming automatically share a service-bound,
+  128-entry LRU for validated title replacements across sources within each session.
+  Exact node and prompt matches render current observation data within its budgets;
+  failed or cancelled attempts are not cached. Each session starts cold and discards
+  cached titles after completion drain. Direct callers retain optional caching;
+  configuration, durable digests and stored formats require no migration.
 - Added optional, versioned text presentation with validated HTTPS links and an
   identical plain-text fallback. Presentation survives durable routing and retry;
   unchanged text keeps its previous serialized shape without a database migration.
@@ -25,6 +31,8 @@
 
 #### Changed
 
+- Updated Polymarket title-shortening documentation for session cache reuse,
+  current-observation rendering, failure boundaries and cold-session recovery.
 - Polymarket digests use linked, emphasized event titles, compact K/M/B volume,
   displayed/total market counts and emphasized probabilities. Binary Yes/No
   markets omit the Yes label; other selected outcomes retain their names.

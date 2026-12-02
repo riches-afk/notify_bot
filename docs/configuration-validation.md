@@ -200,13 +200,15 @@ Cold inspection doesn't acquire an LLM-secret dependency.
 
 After validation, classification and unchanged-ID suppression, original rendering
 admits whole detail blocks under the existing budgets and freezes all visible title
-slots. Each selected parent event makes one independent logical `complete()` call,
-including title-only parents. Calls run sequentially with separate deadlines, so
-work grows with the returned parent count and total shortening time accumulates.
-Disabled, suppressed and empty observations make none.
-The model can replace titles only: parent order, selected children, outcome labels,
-quotes, counts, links and volume stay local and unchanged. Shorter titles never
-admit detail blocks omitted from the original digest. There's no global LLM Processor.
+slots. Each selected parent, including title-only parents, reuses cached titles on
+a hit or makes one independent logical `complete()` call on a miss. Parents are
+processed sequentially with separate deadlines; work depends on the actual returned
+parent count, and call time accumulates across cache misses. Disabled, suppressed
+and empty observations make no calls.
+The model can replace titles only: parent order/ranks, selected children, outcome
+labels, quotes, counts, links, volume and presentation come from the current
+observation, with its render budgets checked even on cache hits. Shorter titles
+never admit detail blocks omitted from the original digest. There's no global LLM Processor.
 
 Each request and reply has exactly `title` and `markets`, with each market containing
 an integer `id` and a `label`. IDs retain the original child ordinals within that
@@ -221,6 +223,17 @@ An expected `LlmError`, owned timeout or result/budget failure retains only that
 parent's original text, preserving successful siblings. No invalid parent result
 is partially applied or repaired. Invalid original rendering remains a Source
 failure, never rescued by the LLM. External cancellation and unexpected faults propagate.
+
+Eligible native polling and streaming composition share a service-bound, 128-entry
+LRU across sources and polls within each `open_polymarket_llm()` context. Keys match
+the exact `(node, system_prompt, user_prompt)` strings; the service's immutable
+lifetime scopes model/provider configuration. Only successful title replacements
+that pass reply validation and aggregate rendering within the deadline are cached.
+Failed, invalid, incomplete, timed-out, cancelled or render-rejected attempts add
+no entry. A warm hit that exceeds the current render limit uses the same per-parent
+fallback without a new provider call. Concurrent cold misses aren't coalesced and
+may each invoke the provider. The cache has no TTL or opt-out flag and adds no
+configuration, dependencies or database format changes; no migration is required.
 
 The system prompt is an editable UTF-8 package resource at
 `src/relay_engine/infrastructure/prompts/polymarket_shortening.txt` in a source checkout.

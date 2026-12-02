@@ -19,6 +19,7 @@ from relay_engine.infrastructure.polymarket_prompt import load_polymarket_prompt
 from relay_engine.infrastructure.registry import Registry
 
 if TYPE_CHECKING:
+    from relay_engine.application.polymarket_shortening_cache import PolymarketShorteningCache
     from relay_engine.contracts.llm import LlmService
     from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 class PolymarketLlmContext:
     service: LlmService
     system_prompt: str
+    cache: PolymarketShorteningCache | None = None
 
 
 @asynccontextmanager
@@ -50,8 +52,16 @@ async def open_polymarket_llm(
                     eligible = True
     if not eligible:
         yield None
-    elif llm_service is not None:
-        yield PolymarketLlmContext(llm_service, load_polymarket_prompt())
+        return
+
+    from relay_engine.application.polymarket_shortening_cache import PolymarketShorteningCache
+
+    if llm_service is not None:
+        cache = PolymarketShorteningCache(llm_service)
+        try:
+            yield PolymarketLlmContext(llm_service, load_polymarket_prompt(), cache)
+        finally:
+            cache.clear()
     else:
         if llm_config_path is None:
             raise ConfigurationError("llm_config_path", "enabled native summary requires a path")
@@ -64,7 +74,11 @@ async def open_polymarket_llm(
                        llm_config_path, environment=llm_environment, debug_sink=llm_debug_sink,
                    ))
         async with context as service:
-            yield PolymarketLlmContext(service, system_prompt)
+            cache = PolymarketShorteningCache(service)
+            try:
+                yield PolymarketLlmContext(service, system_prompt, cache)
+            finally:
+                cache.clear()
 
 
 def bind_polymarket_acquire(
@@ -90,7 +104,7 @@ def bind_polymarket_acquire(
             return await shorten_observation(
                 observation, context.service, system_prompt=context.system_prompt,
                 node=node, timeout_seconds=summary.timeout_seconds,
-                source_id=source_id, reporter=reporter,
+                source_id=source_id, reporter=reporter, cache=context.cache,
             )
 
         return AcquiredWork(observation.original_batch, complete)

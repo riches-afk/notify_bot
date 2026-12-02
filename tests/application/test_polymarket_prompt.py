@@ -81,6 +81,7 @@ class PolymarketPromptTests(PolymarketLlmRuntimeFixture):
                             assert work.complete is not None
                             await work.complete()
                     self.assertEqual(len(reads), 1)
+                    self.assertEqual(len(service.calls), 1)
                 async with self.summary_scope(streaming, service=service) as session:
                     runner = session._sources[0]
                     assert runner._acquire is not None
@@ -92,7 +93,7 @@ class PolymarketPromptTests(PolymarketLlmRuntimeFixture):
                 self.assertEqual([
                     system.encode("utf-8") if system is not None else None
                     for _, system, _ in service.calls
-                ], [first.encode("utf-8")] * 4 + [second.encode("utf-8")])
+                ], [first.encode("utf-8"), second.encode("utf-8")])
 
     async def test_rejects_resource_before_admission_when_loading_fails(self) -> None:
         # Given missing, unreadable, malformed UTF-8 and whitespace-only resource variants.

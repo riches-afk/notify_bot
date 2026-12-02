@@ -16,6 +16,7 @@ from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.application.polymarket_llm_runtime_fixture import UnusedLlmService
 
 if TYPE_CHECKING:
+    from relay_engine.application.polymarket_shortening_cache import PolymarketShorteningCache
     from relay_engine.contracts.llm import LlmService
     from relay_engine.contracts.polling import PollingReporter
 
@@ -73,8 +74,10 @@ class PolymarketLlmBinderTests(IsolatedAsyncioTestCase):
         async def complete(
             observation: PreparedObservation, llm: LlmService, *, system_prompt: str, node: str,
             timeout_seconds: float, source_id: str, reporter: PollingReporter | None,
+            cache: PolymarketShorteningCache | None = None,
         ) -> SourceBatch:
             self.assertIs(llm, service)
+            self.assertIsNone(cache)
             self.assertEqual(system_prompt, "Test policy")
             self.assertEqual((node, timeout_seconds, source_id, reporter),
                              ("summary", 0.25, "top10", None))
