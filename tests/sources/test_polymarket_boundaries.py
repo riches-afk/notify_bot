@@ -10,7 +10,7 @@ from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.models import JsonValue
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
-from relay_engine.domain.polymarket_wire import PolymarketHeader
+from relay_engine.domain.polymarket_wire import PolymarketCorePage, PolymarketHeader
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.sources.http_fixture import HttpResponse, https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
@@ -153,3 +153,23 @@ class PolymarketBoundaryTests(IsolatedAsyncioTestCase):
         for timeout in (0, -1, float("nan"), float("inf")):
             with self.subTest(timeout=timeout), self.assertRaises(ValueConstraintError):
                 PolymarketSettings(timeout_seconds=timeout)
+        for top_n in (9, 101, True, False, 20.0, "20", None):
+            with self.subTest(top_n=top_n):
+                self.assertRaises(ValueConstraintError, PolymarketSettings, top_n=top_n)
+
+    def test_bounds_core_page_when_count_reaches_global_maximum(self) -> None:
+        # Given the untrusted core page with the global maximum or one more parent.
+        for count in (100, 101):
+            parents = [event(str(index)) for index in range(count)]
+            with self.subTest(count=count):
+                # When parsing independently of the configured source limit.
+                if count == 100:
+                    page = PolymarketCorePage.model_validate(parents)
+                    # Then the full global maximum is retained in order.
+                    self.assertEqual([parent.id for parent in page.root],
+                                     [str(index) for index in range(count)])
+                else:
+                    with self.assertRaises(ValidationError) as raised:
+                        PolymarketCorePage.model_validate(parents)
+                    # Then the wire format itself rejects larger responses.
+                    self.assertEqual(raised.exception.errors()[0]["type"], "too_long")

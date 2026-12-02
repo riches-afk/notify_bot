@@ -26,43 +26,55 @@ BASE_QUERY: Final = [
 
 class PolymarketTagFilterTests(IsolatedAsyncioTestCase):
     async def test_retains_order_when_filtered_https_page_is_full_short_or_empty(self) -> None:
-        """Given eligible IDs beyond an original ten; When fetched; Then retain the whole page."""
-        identifiers = ("2", "4", "6", "8", "10", "11", "12", "13", "14", "15")
+        """Given eligible ranked IDs; When Top N and tags combine; Then retain the whole page."""
+        identifiers = ("2", "4", "6", "8", "10", "11", "12", "13", "14", "15",
+                       *(str(index) for index in range(16, 106)))
         original_ten = tuple(str(index) for index in range(1, 11))
-        self.assertEqual(set(identifiers) - set(original_ten), {"11", "12", "13", "14", "15"})
-        with https_server() as server:
-            for count in (10, 3, 0):
-                with self.subTest(count=count):
-                    selected = identifiers[:count]
-                    server.enqueue(response([
-                        {**event(identifier, "Eligible " + identifier), "tags": [{"id": "9"}],
-                         "volume24hr": rank}
-                        for rank, identifier in enumerate(selected)
-                    ]))
-                    async with polymarket_source(server, exclude_tag_ids=POLICY) as source:
-                        batch = await source.fetch(None)
-                    self.assertEqual(server.records.qsize(), 1)
-                    request = server.records.get_nowait()
-                    self.assertEqual(request.path, "/events")
-                    self.assertEqual(parse_qsl(request.query), BASE_QUERY + [
-                        ("exclude_tag_id", "1"), ("exclude_tag_id", "21"),
-                        ("exclude_tag_id", "100639"),
-                    ])
-                    lines = [f"{rank:02d} · Eligible {identifier} "
-                             f"(https://polymarket.com/event/event-{identifier})\n"
-                             f"Vol：{rank - 1} · Mkts：0/0"
-                             for rank, identifier in enumerate(selected, 1)]
-                    self.assertEqual(digest_text(batch), "\n\n".join([
-                        HEADER, *(lines or ["No matching active events available."]),
-                    ]))
-                    signature = hashlib.sha256(json.dumps(
-                        list(selected), separators=(",", ":"),
-                    ).encode()).hexdigest()
-                    self.assertEqual(batch.checkpoint, {
-                        "version": 1, "last_signature": signature, "revision": 1,
-                    })
-                    self.assertEqual(batch.events[0].external_id,
-                                     f"polymarket-top10:v1:1:{signature}")
+        self.assertEqual(set(identifiers[:10]) - set(original_ten),
+                         {"11", "12", "13", "14", "15"})
+        for top_n, count in ((10, 10), (10, 3), (10, 0), (20, 20), (100, 100),
+                             (20, 3), (100, 3), (20, 0), (100, 0)):
+            with self.subTest(top_n=top_n, count=count), https_server() as server:
+                selected = identifiers[:count]
+                server.enqueue(response([
+                    {**event(identifier, identifier if count == 100 else "Eligible " + identifier),
+                     "slug": identifier if count == 100 else "event-" + identifier,
+                     "tags": [{"id": "9"}], "volume24hr": None if count == 100 else rank}
+                    for rank, identifier in enumerate(selected)
+                ]))
+                async with polymarket_source(
+                    server, PolymarketSettings(top_n=top_n), exclude_tag_ids=POLICY,
+                ) as source:
+                    batch = await source.fetch(None)
+                self.assertEqual(server.records.qsize(), 1)
+                request = server.records.get_nowait()
+                self.assertEqual(request.path, "/events")
+                expected_query = [(key, str(top_n) if key == "limit" else value)
+                                  for key, value in BASE_QUERY]
+                self.assertEqual(parse_qsl(request.query), expected_query + [
+                    ("exclude_tag_id", "1"), ("exclude_tag_id", "21"),
+                    ("exclude_tag_id", "100639"),
+                ])
+                lines = [
+                    f"{rank:02d} · {identifier} (https://polymarket.com/event/{identifier})\nMkts：0/0"
+                    if count == 100 else
+                    f"{rank:02d} · Eligible {identifier} "
+                    f"(https://polymarket.com/event/event-{identifier})\n"
+                    f"Vol：{rank - 1} · Mkts：0/0"
+                    for rank, identifier in enumerate(selected, 1)
+                ]
+                self.assertEqual(digest_text(batch), "\n\n".join([
+                    f"Polymarket · TOP {top_n}",
+                    *(lines or ["No matching active events available."]),
+                ]))
+                signature = hashlib.sha256(json.dumps(
+                    list(selected), separators=(",", ":"),
+                ).encode()).hexdigest()
+                self.assertEqual(batch.checkpoint, {
+                    "version": 1, "last_signature": signature, "revision": 1,
+                })
+                self.assertEqual(batch.events[0].external_id,
+                                 f"polymarket-top10:v1:1:{signature}")
 
     async def test_excludes_before_prefix_when_catalog_handler_receives_policy(self) -> None:
         """Given a synthetic ranked catalog; When queried; Then filter before selecting ten."""

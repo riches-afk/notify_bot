@@ -26,10 +26,6 @@ from relay_engine.sources.polymarket_query import polymarket_events_query
 
 _ENDPOINT: Final = "https://gamma-api.polymarket.com/events"
 _LOGGER: Final = logging.getLogger(__name__)
-_QUERY: Final = (
-    ("active", "true"), ("closed", "false"), ("archived", "false"),
-    ("order", "volume24hr"), ("ascending", "false"), ("limit", "10"), ("offset", "0"),
-)
 
 
 class PolymarketTop10Source:
@@ -53,6 +49,11 @@ class PolymarketTop10Source:
         self._client_factory = client_factory
         self._on_parse_fallback = on_parse_fallback
         self._exclude_tag_ids = exclude_tag_ids
+        self._query = polymarket_events_query((
+            ("active", "true"), ("closed", "false"), ("archived", "false"),
+            ("order", "volume24hr"), ("ascending", "false"),
+            ("limit", str(settings.top_n)), ("offset", "0"),
+        ), exclude_tag_ids=exclude_tag_ids)
         self._client: httpx.AsyncClient | None = None
         self._closed = False
 
@@ -74,9 +75,7 @@ class PolymarketTop10Source:
                 if self._client is None:
                     self._client = self._new_client()
                 response = await resources.enter_async_context(self._client.stream(
-                    "GET", self._endpoint, params=polymarket_events_query(
-                        _QUERY, exclude_tag_ids=self._exclude_tag_ids,
-                    ),
+                    "GET", self._endpoint, params=self._query,
                     follow_redirects=False, timeout=self._settings.timeout_seconds,
                 ))
                 if not 200 <= response.status_code < 300:
@@ -91,6 +90,7 @@ class PolymarketTop10Source:
                     acquired_at = datetime.now(UTC)
                     prepared = prepare_page(
                         document, now=acquired_at, exclude_tag_ids=self._exclude_tag_ids,
+                        top_n=self._settings.top_n,
                     )
                 except ValidationError:
                     raise SourceError("mapping") from None
@@ -117,6 +117,7 @@ class PolymarketTop10Source:
         return prepare_observation(
             prepared, baseline, self._settings.max_event_bytes, debug=self._settings.debug,
             tag_filter_enabled=bool(self._exclude_tag_ids),
+            top_n=self._settings.top_n,
         )
 
     def _new_client(self) -> httpx.AsyncClient:

@@ -32,6 +32,7 @@ PATH_PATTERN: Final = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"
 
 class PolymarketTop10Options(StrictModel):
     debug: bool = Field(default=False, strict=True)
+    top_n: int = Field(default=10, ge=10, le=100, strict=True)
     exclude_tag_ids: list[PolymarketTagId] = Field(default_factory=list, strict=True)
     llm_summary: PolymarketLlmSummaryOptions = Field(default_factory=PolymarketLlmSummaryOptions)
 

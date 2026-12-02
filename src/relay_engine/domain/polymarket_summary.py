@@ -19,11 +19,12 @@ from relay_engine.domain.polymarket_wire import PolymarketCorePage, RawPolymarke
 
 def prepare_page(
     document: JsonValue, *, now: datetime, exclude_tag_ids: frozenset[str] = frozenset(),
+    top_n: int = 10,
 ) -> PreparedPage:
     """Validate all cores and enabled tags before parsing optional child details."""
     if now.utcoffset() is None:
         raise ValueConstraintError("Polymarket observation time must be aware")
-    cores = PolymarketCorePage.model_validate(document).root
+    cores = PolymarketCorePage.model_validate(document, context=top_n).root
     records = RawPolymarketPage.model_validate(document).root
     if exclude_tag_ids:
         excluded = [has_excluded_tag(record.get("tags"), exclude_tag_ids) for record in records]

@@ -6,6 +6,7 @@ from pydantic import (
     ConfigDict,
     Field,
     RootModel,
+    ValidationInfo,
     field_validator,
 )
 
@@ -35,11 +36,15 @@ class PolymarketCore(_WireModel):
 
 class PolymarketCorePage(RootModel[list[PolymarketCore]]):
     model_config = ConfigDict(frozen=True, strict=True)
-    root: list[PolymarketCore] = Field(max_length=10)
+    root: list[PolymarketCore] = Field(max_length=100)
 
     @field_validator("root")
     @classmethod
-    def require_unique_ids(cls, value: list[PolymarketCore]) -> list[PolymarketCore]:
+    def require_valid_page(
+        cls, value: list[PolymarketCore], info: ValidationInfo,
+    ) -> list[PolymarketCore]:
+        if isinstance(info.context, int) and len(value) > info.context:
+            raise ValueConstraintError("Polymarket page exceeds requested event count")
         if len({event.id for event in value}) != len(value):
             raise ValueConstraintError("Polymarket event IDs must be unique")
         return value

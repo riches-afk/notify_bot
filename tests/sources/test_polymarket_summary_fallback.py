@@ -3,6 +3,7 @@ from unittest import IsolatedAsyncioTestCase
 
 from relay_engine.domain.models import JsonValue
 from relay_engine.domain.polling import SourceError
+from relay_engine.domain.polymarket import PolymarketSettings
 from tests.sources.http_fixture import HttpResponse, https_server
 from tests.sources.polymarket_fixture import event, polymarket_source, response
 from tests.sources.polymarket_summary_fixture import (
@@ -188,17 +189,21 @@ class PolymarketSummaryFallbackTests(IsolatedAsyncioTestCase):
                             await source.fetch(None)
                         self.assertEqual(raised.exception.code, code)
 
-    async def test_rejects_page_when_core_ids_repeat_or_parent_count_exceeds_ten(self) -> None:
-        """Given duplicate IDs or eleven parents; When fetched; Then core page limits stay fatal."""
-        pages = (
-            [binary_parent(), binary_parent()],
-            [event(str(index)) for index in range(11)],
-        )
+    async def test_rejects_page_when_ids_repeat_or_count_exceeds_configured_top_n(self) -> None:
+        # Given duplicates or one parent beyond the configured response limit.
         with https_server() as server:
-            async with polymarket_source(server) as source:
-                for parents in pages:
-                    with self.subTest(count=len(parents)):
-                        server.enqueue(response(parents))
-                        with self.assertRaises(SourceError) as raised:
-                            await source.fetch(None)
+            for top_n in (10, 20, 100):
+                for duplicate in (False, True):
+                    with self.subTest(top_n=top_n, duplicate=duplicate):
+                        parents = [event(str(index)) for index in range(top_n + (not duplicate))]
+                        if duplicate:
+                            parents[-1] = event("0", "Different title on duplicate ID")
+                        async with polymarket_source(
+                            server, PolymarketSettings(top_n=top_n),
+                        ) as source:
+                            server.enqueue(response(parents))
+                            # When the actual source validates the complete response.
+                            with self.assertRaises(SourceError) as raised:
+                                await source.fetch(None)
+                        # Then reject the page without slicing, deduplicating or emitting.
                         self.assertEqual(raised.exception.code, "mapping")

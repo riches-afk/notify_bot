@@ -10,6 +10,11 @@
 
 #### Added
 
+- Added strict integer `polymarket_top10.options.top_n` from 10 through 100, defaulting
+  to 10, for the existing events query and complete ranked digest. Tag exclusions
+  compose with the configured count. Original text and serialized-event limits,
+  v1 checkpoints and ordered-ID identities remain unchanged; changing only the count
+  with identical ordered IDs remains suppressed. No stored-data migration is required.
 - Added optional, versioned text presentation with validated HTTPS links and an
   identical plain-text fallback. Presentation survives durable routing and retry;
   unchanged text keeps its previous serialized shape without a database migration.
