@@ -1,16 +1,22 @@
 import json
 import os
-import re
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from stat import S_IMODE, S_ISDIR
 
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.matrix_deletion import MatrixDeletionError
 from relay_engine.domain.matrix_lifecycle import MatrixStorageError
-from relay_engine.domain.matrix_storage import MatrixClientId, parse_matrix_client_id
+from relay_engine.domain.matrix_storage import (
+    MatrixClientId,
+    MatrixStorageLayout,
+    is_matrix_credential_name,
+    parse_matrix_client_id,
+)
 from relay_engine.domain.runtime_status import FileIdentity, RuntimeStateError
 from relay_engine.infrastructure.matrix_storage import MatrixRootLease
+from relay_engine.infrastructure.matrix_yaml import MatrixYamlCapture
 from relay_engine.infrastructure.runtime_files import file_identity, parent_directory, private_file
 
 
@@ -40,6 +46,29 @@ class MatrixFileManifest:
                                  item.is_directory) for item in self.entries)),
                          separators=(',', ':'))
         return sha256(raw.encode()).hexdigest()
+
+
+def validate_matrix_deletion_paths(
+    layout: MatrixStorageLayout, client_id: MatrixClientId, capture: MatrixYamlCapture,
+) -> Path:
+    """Reject protected namespace intersections before creating inbox ownership files."""
+    selected = MatrixStorageLayout(Path(os.path.abspath(layout.base_path)))
+    database = Path(os.path.abspath(capture.document.config.storage.sqlite_path))
+    credential = selected.credential_path(client_id)
+    namespaces = (selected.crypto_store_path(client_id), credential)
+    protected = (
+        Path(os.path.abspath(capture.path)), database,
+        database.with_name(f'{database.name}-wal'), database.with_name(f'{database.name}-shm'),
+        database.with_name(f'.{database.name}.runtime'),
+    )
+    for path in protected:
+        if (any(path.is_relative_to(namespace) or namespace.is_relative_to(path)
+                for namespace in namespaces)
+                or any(ancestor.parent == credential.parent
+                       and is_matrix_credential_name(client_id, ancestor.name)
+                       for ancestor in (path, *path.parents))):
+            raise MatrixDeletionError(client_id, 'protected')
+    return database
 
 
 def _metadata(info: os.stat_result) -> tuple[int, ...]:
@@ -99,8 +128,7 @@ def capture_matrix_files(lease: MatrixRootLease, client_id: MatrixClientId) -> M
         crypto_identity = _anchor(root / 'crypto')
         with parent_directory(lease.layout.credential_path(client_id)) as credentials:
             names = sorted(name for name in os.listdir(credentials)
-                           if name in (f'{client_id}.json', f'.{client_id}.json.onboarding.lock')
-                           or re.fullmatch(rf'\.{client_id}\.json\.[0-9a-f]{{32}}\.tmp', name))
+                           if is_matrix_credential_name(client_id, name))
         entries = tuple(entry for name in names
                         for entry in _capture_tree(root, root / 'credential' / name))
         if any(entry.is_directory for entry in entries):

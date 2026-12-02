@@ -22,6 +22,7 @@ from relay_engine.infrastructure.matrix_deletion_files import (
     MatrixFileManifest,
     capture_matrix_files,
     cleanup_matrix_files,
+    validate_matrix_deletion_paths,
 )
 from relay_engine.infrastructure.matrix_storage import MatrixRootLease, open_matrix_root
 from relay_engine.infrastructure.matrix_yaml import (
@@ -125,7 +126,8 @@ async def delete_identity(
         ))))
         matrix = capture.document.config.matrix or MatrixConfig()
         with open_matrix_root(MatrixStorageLayout(Path(matrix.base_path)), exclusive=True) as root:
-            async with open_runtime_owner(Path(capture.document.config.storage.sqlite_path)):
+            database = validate_matrix_deletion_paths(root.layout, request.client_id, capture)
+            async with open_runtime_owner(database):
                 work = await physical_io(lambda: _prepare(root, capture, request.client_id))
                 if work is None:
                     return MatrixDeletionResult(request.client_id, 'already_removed')

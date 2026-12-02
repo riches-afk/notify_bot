@@ -46,7 +46,7 @@ class MatrixDeletionResult:
 @dataclass(slots=True)
 class MatrixDeletionError(Exception):
     client_id: MatrixClientId
-    reason: Literal['unknown', 'binding', 'changed', 'retired']
+    reason: Literal['unknown', 'binding', 'changed', 'retired', 'protected']
 
     def __str__(self) -> str:
         return f'Matrix identity {self.client_id!r} deletion failed ({self.reason})'

@@ -98,6 +98,12 @@
   commands and global Matrix credential/environment overrides. Login and resume
   are available only through the main CLI and controller forwarding.
 
+#### Security
+
+- Terminal Matrix deletion rejects identity namespaces that overlap the selected
+  configuration, inbox, WAL/SHM files or inbox ownership directory, before creating
+  ownership files or presenting a deletion plan.
+
 ### 2026-12-01
 
 #### Added

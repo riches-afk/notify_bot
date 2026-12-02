@@ -87,7 +87,9 @@ def test_preserves_identity_when_confirmation_is_declined_or_cancelled(
     assert case.owned_bytes() == before
     assert case.config.read_bytes() == yaml
     with open_matrix_root(case.layout, exclusive=True) as root:
-        assert root.read().retired_ids == root.read().pending_deletions == ()
+        state = root.read()
+        assert state.retired_ids == ()
+        assert state.pending_deletions == ()
 
 
 @pytest.mark.parametrize('drift', ['yaml', 'replacement', 'files'])

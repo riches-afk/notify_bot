@@ -17,6 +17,11 @@ def parse_matrix_client_id(value: str) -> MatrixClientId:
     return MatrixClientId(value)
 
 
+def is_matrix_credential_name(client_id: MatrixClientId, name: str) -> bool:
+    return (name in (f'{client_id}.json', f'.{client_id}.json.onboarding.lock')
+            or re.fullmatch(rf'\.{client_id}\.json\.[0-9a-f]{{32}}\.tmp', name) is not None)
+
+
 @dataclass(frozen=True, slots=True)
 class MatrixStorageLayout:
     """Derive lexical paths; relative roots stay relative to the working directory."""
