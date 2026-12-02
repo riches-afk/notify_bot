@@ -43,6 +43,7 @@ retry:
   max_delay_seconds: 3600
 
 sources:
+  # Polymarket Top N; retain legacy plugin and source/route IDs for compatibility.
   - id: top10
     plugin: polymarket_top10
     enabled: true
@@ -51,9 +52,11 @@ sources:
     timeout_seconds: 15
     dedup:
       mode: external_id
-    # With debug false and llm_summary disabled, omit exclude_tag_ids or use [] for legacy behavior.
+    # With top_n 10, debug false and llm_summary disabled, omit exclude_tag_ids
+    # or use [] for legacy behavior.
     # Reuse with options: *polymarket_options on another existing polymarket_top10 source.
     options: &polymarket_options
+      top_n: 10  # Strict integer 10..100; default 10.
       exclude_tag_ids: ['1', '21', '100639']
       # Set true to emit every successful valid poll, even when the list is unchanged.
       debug: false

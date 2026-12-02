@@ -183,6 +183,14 @@ PYTHONPATH=src python3 -m relay_engine db backup -c PATH --output DEST
 单纯轮换 secret 值不会改变该 hash，但快照不固定插件 binary；缺失旧插件、改变 target 或引用含义，
 须先排空相关工作或显式迁移，不能重写历史快照或重置数据。
 
+Polymarket Top N 的 `options.top_n` 默认 `10`，仅接受严格整数 `10..100`。
+N 控制 `/events` 单次请求数量及通知标题中的数字，实际返回可为 `0..N`，全部按原顺序排名，不 refill 或分页。
+保留 legacy plugin key `polymarket_top10` 和既有 source/route IDs；checkpoint v1 与 pending 正文不变，
+source options 不进入 routing snapshot。正常模式下，仅改 N 而返回的有序 IDs 相同不会补发或重置 baseline。
+摘要仍限 `6000` UTF-8 bytes 和调用方序列化事件上限；完整标题放不下会失败，不截断，也不由 LLM 补救。
+旧 binary 拒绝 `top_n`，回退前须移除它及其他不支持的字段，再用旧版执行只读 `config check`。
+完整字段与观察语义见[配置指南](configuration-validation.md#polymarket-observation-and-dedup)。
+
 Runtime 按 `storage.retention_days` 自动清理符合条件的完整 event family；活动子任务、未关闭的
 family DLQ、近期或缺失的完成时间、未结束尝试历史都会保护整组数据。
 清理原子删除合资格的 events/deliveries/attempts，保留全部 DLQ markers、snapshots 和 checkpoints。
@@ -280,7 +288,7 @@ Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 
 使用已安装包时须修改实际部署包内对应的 `prompts/polymarket_shortening.txt`。
 
 精简在采集 deadline 结束后按父事件顺序执行；每个事件独立调用一次，使用默认八秒预算，
-整份摘要的耗时会累加，node 自身超时可更早生效。请求与回复均为
+工作量随实际返回的父事件数量增长，整份摘要的耗时会累加，node 自身超时可更早生效。请求与回复均为
 `title` 和 `markets[{id,label}]`，ID 沿用当前父事件内原始子项序号，必须原样返回且顺序一致。
 一个 logical call 可含 native SDK 重试，功能自身不重试或补问。
 预算到期后须取消并等待实际调用排空，随后才回退当前事件并继续后续事件；
