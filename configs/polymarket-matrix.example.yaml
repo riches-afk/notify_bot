@@ -63,12 +63,15 @@ sources:
       # Optional title shortening, disabled by default; no LLM node is configured here.
       # To enable, supply a real provider/model and credentials via root llm.nodes,
       # select that node explicitly below, then set enabled to true.
-      # The budget includes native SDK retries; physical drain may take longer.
+      # Each budget starts on local admission, includes node waiting and SDK retries, excludes local queueing.
+      # Physical drain holds the local slot and may take longer than the budget.
       # See docs/configuration-validation.md#polymarket-llm-title-shortening for behavior/privacy.
       llm_summary:
         enabled: false
         node: null
         timeout_seconds: 8
+        # Per-observation parent limit; 1 keeps sequential calls, independent of node concurrency.
+        max_concurrency: 1
 
 clients:
   - id: matrix
