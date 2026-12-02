@@ -1,4 +1,7 @@
+from collections.abc import Callable
+from functools import partial
 from io import StringIO
+from itertools import product
 from unittest import IsolatedAsyncioTestCase
 
 from relay_engine.contracts.polling import PollingReport
@@ -12,23 +15,26 @@ class PolymarketParseJsonTests(IsolatedAsyncioTestCase):
     async def test_keeps_safe_error_when_info_or_error_threshold_is_configured(self) -> None:
         """Given private report internals; When published; Then expose only fixed safe fields."""
         levels: tuple[LogLevel, ...] = ("INFO", "ERROR")
-        for level in levels:
+        for level, ordinal in product(levels, (10, 100)):
             stream = StringIO()
-            report = PrivatePollingReport("top10", "parent_parse_fallback", parent_ordinal=10)
+            report = PrivatePollingReport("top10", "parent_parse_fallback", parent_ordinal=ordinal)
 
             async with open_json_logger(level, stream=stream) as writer:
                 await writer.publish((report,), timestamp_ms=1234)
 
             self.assertEqual(parsed(stream), [common("polling", "ERROR") | {
                 "source_id": "top10", "code": "parent_parse_fallback",
-                "error_code": "optional_details_invalid", "parent_ordinal": 10,
+                "error_code": "optional_details_invalid", "parent_ordinal": ordinal,
             }])
 
     def test_rejects_ordinal_when_fallback_position_is_not_a_safe_integer(self) -> None:
         """Given unsafe ordinals; When constructing reports; Then reject without raw formatting."""
-        for ordinal in (None, True, False, 0, 11, -1):
+        create: Callable[..., PollingReport] = partial(
+            PollingReport, "top10", "parent_parse_fallback",
+        )
+        for ordinal in (None, True, False, 0, 101, -1, 1.0, 100.0):
             with self.subTest(ordinal=ordinal), self.assertRaises(ValueConstraintError):
-                PollingReport("top10", "parent_parse_fallback", parent_ordinal=ordinal)
+                create(parent_ordinal=ordinal)
 
     def test_rejects_fallback_context_when_reason_or_backlog_is_supplied(self) -> None:
         """Given optional fallback context; When mixed with failure fields; Then reject it."""

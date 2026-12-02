@@ -35,6 +35,9 @@
 
 - Presentation URL validation uses the domain's permitted Pydantic dependency,
   retaining HTTPS, authority and port checks without normalizing stored links.
+- Native Polymarket optional-detail parse fallback reports accept parent ordinals through
+  100, preserving complete Top N digests in polling and streaming. Report fields and
+  checkpoint formats remain unchanged; no data migration is required.
 - Polymarket LLM title shortening accepts parent positions through 100, so larger
   rankings no longer fail at position 11. Existing per-parent and byte budgets are unchanged.
 

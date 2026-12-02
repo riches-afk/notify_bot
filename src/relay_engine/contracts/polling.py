@@ -34,10 +34,10 @@ class PollingReport:
     def __post_init__(self) -> None:
         match self.code:
             case "parent_parse_fallback":
-                if (type(self.parent_ordinal) is not int or not 1 <= self.parent_ordinal <= 10
+                if (type(self.parent_ordinal) is not int or not 1 <= self.parent_ordinal <= 100
                         or self.reason is not None or self.backlog is not None
                         or self.detail is not None):
-                    raise ValueConstraintError("parent fallback requires only an ordinal in 1..10")
+                    raise ValueConstraintError("parent fallback requires only an ordinal in 1..100")
             case "summary_shortening_fallback":
                 if (not isinstance(self.detail, SummaryShorteningDetail)
                         or self.reason is not None or self.backlog is not None
