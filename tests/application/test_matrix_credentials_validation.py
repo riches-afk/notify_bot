@@ -116,7 +116,7 @@ class MatrixCredentialsValidationTests(ManagedMatrixCredentialsFixture):
         self.ready_files()
         lock = self.path.with_name(f".{self.path.name}.onboarding.lock")
         for path in (self.base, self.path.parent, self.crypto.parent, self.crypto,
-                     self.path, lock, self.crypto / "crypto.db"):
+                     self.path, lock, self.crypto / "crypto.db", self.crypto / "owner.lock"):
             with self.subTest(path=path.relative_to(self.root)):
                 original_mode = path.stat().st_mode & 0o777
                 path.chmod(0o755 if path.is_dir() else 0o644)
@@ -137,7 +137,7 @@ class MatrixCredentialsValidationTests(ManagedMatrixCredentialsFixture):
         # Given
         self.ready_files()
         for path in (self.path, self.path.with_name(f".{self.path.name}.onboarding.lock"),
-                     self.crypto / "crypto.db"):
+                     self.crypto / "crypto.db", self.crypto / "owner.lock"):
             with self.subTest(path=path.name):
                 alias = self.root / "hardlink"
                 os.link(path, alias)
@@ -151,8 +151,8 @@ class MatrixCredentialsValidationTests(ManagedMatrixCredentialsFixture):
         # Given
         self.ready_files()
         for path in (self.base, self.path.parent, self.crypto.parent, self.crypto,
-                     self.path, self.path.with_name(f".{self.path.name}.onboarding.lock"),
-                     self.crypto / "crypto.db"):
+                      self.path, self.path.with_name(f".{self.path.name}.onboarding.lock"),
+                      self.crypto / "crypto.db", self.crypto / "owner.lock"):
             with self.subTest(path=path.name):
                 original = self.root / "relocated"
                 path.rename(original)
@@ -164,11 +164,11 @@ class MatrixCredentialsValidationTests(ManagedMatrixCredentialsFixture):
                     path.unlink()
                     original.rename(path)
 
-    def test_rejects_metadata_when_registered_crypto_or_onboarding_lock_is_missing(self) -> None:
+    def test_rejects_metadata_when_registered_crypto_or_required_locks_are_missing(self) -> None:
         # Given
         self.ready_files()
-        for path in (self.crypto / "crypto.db", self.crypto,
-                     self.path.with_name(f".{self.path.name}.onboarding.lock")):
+        for path in (self.crypto / "crypto.db", self.crypto, self.crypto / "owner.lock",
+                      self.path.with_name(f".{self.path.name}.onboarding.lock")):
             with self.subTest(path=path.name):
                 saved = self.root / "saved"
                 path.rename(saved)
@@ -185,11 +185,12 @@ class MatrixCredentialsValidationTests(ManagedMatrixCredentialsFixture):
             with self.subTest(name=name):
                 sidecar = self.crypto / name
                 sidecar.touch(mode=0o644)
+                sidecar.chmod(0o644)
                 try:
                     # When / Then
                     self.assertEqual(self.reject().path, "matrix_credentials")
                 finally:
-                    sidecar.unlink()
+                    sidecar.chmod(0o600)
 
     def test_rejects_file_when_credentials_are_crypto_database_bytes(self) -> None:
         # Given

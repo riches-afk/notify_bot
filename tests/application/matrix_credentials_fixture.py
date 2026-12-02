@@ -59,8 +59,8 @@ class MatrixCredentialsFixture(MatrixOnboardingFixture, IsolatedAsyncioTestCase)
                                       mode="json", exclude={"crypto_store_path"},
                                   )),),
             targets=(
-                TargetConfig(id="other-target", client_id="18446744073709551615",
-                             destination={"url_env": "OTHER_ROOM"}),
+                 TargetConfig(id="other-target", client_id="18446744073709551615",
+                              destination={"url_env": "OVERLAY_ROOM"}),
                 TargetConfig(id="matrix-target", client_id="18446744073709551615",
                              destination={"url_env": "OVERLAY_ROOM"}),
             ),
@@ -80,6 +80,8 @@ class MatrixCredentialsFixture(MatrixOnboardingFixture, IsolatedAsyncioTestCase)
         return super().payload(stage, **{"client_id": "18446744073709551615", **updates})
 
     def write_config(self) -> None:
+        if self.crypto.is_dir():
+            (self.crypto / "owner.lock").touch(mode=0o600)
         self.config_path.write_text(self.config.model_dump_json(), encoding="utf-8")
 
     @asynccontextmanager
@@ -159,3 +161,4 @@ class ManagedMatrixCredentialsFixture(TestCase):
         self.path.chmod(0o600)
         self.path.with_name(f".{self.path.name}.onboarding.lock").touch(mode=0o600)
         (self.crypto / "crypto.db").touch(mode=0o600)
+        (self.crypto / "owner.lock").touch(mode=0o600)

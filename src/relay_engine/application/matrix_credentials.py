@@ -1,4 +1,3 @@
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -7,7 +6,6 @@ from typing import assert_never
 
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
-from relay_engine.domain.matrix import require_room_id
 from relay_engine.domain.matrix_lifecycle import MatrixStorageError
 from relay_engine.domain.matrix_onboarding import MatrixOnboardingError, MatrixReady
 from relay_engine.domain.matrix_options import MatrixOptions
@@ -20,7 +18,17 @@ from relay_engine.infrastructure.matrix_managed_config import (
 )
 from relay_engine.infrastructure.matrix_onboarding_files import read_matrix_credentials
 from relay_engine.infrastructure.matrix_storage import inspect_matrix_lifecycle
-from relay_engine.infrastructure.secrets import SecretResolver
+
+
+@dataclass(frozen=True, slots=True)
+class _MatrixFileSecrets:
+    values: Mapping[str, str] = field(repr=False)
+
+    def get(self, name: str) -> str:
+        try:
+            return self.values[name]
+        except KeyError:
+            raise ValueConstraintError("Matrix credential reference is not supplied") from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +61,6 @@ def load_matrix_credentials(
             raise ConfigurationError(
                 "matrix_credentials", "managed Matrix lifecycle is unavailable or retired",
             ) from None
-    ambient = SecretResolver(os.environ if environment is None else environment)
     contexts: dict[MatrixClientId, MatrixCredentialsContext] = {}
     for client_id in clients:
         if client_id not in selected:
@@ -93,13 +100,10 @@ def load_matrix_credentials(
                 continue
             name = target.destination["url_env"]
             if name not in values:
-                try:
-                    values[name] = require_room_id(ambient.get(name))
-                except (ConfigurationError, ValueConstraintError):
-                    raise ConfigurationError(
-                        f"targets.{index}.destination.url_env",
-                        "Matrix room reference is invalid or unset",
-                    ) from None
+                raise ConfigurationError(
+                    f"targets.{index}.destination.url_env",
+                    "Matrix room reference is not supplied by ready credentials",
+                )
         match ready.schema_version:
             case 1:
                 required = None
@@ -108,6 +112,6 @@ def load_matrix_credentials(
             case unreachable:
                 assert_never(unreachable)
         contexts[client_id] = MatrixCredentialsContext(
-            ready, SecretResolver(MappingProxyType(values)), required, options,
+            ready, _MatrixFileSecrets(MappingProxyType(values)), required, options,
         )
     return MappingProxyType(contexts)

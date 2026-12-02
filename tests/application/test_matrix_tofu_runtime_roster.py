@@ -121,17 +121,23 @@ class MatrixTofuRuntimeRosterTests(MatrixSessionFixture):
         self.assertEqual(raised.exception.category, "permanent")
         self.assertEqual(self.server.timeline_count, 0)
 
-    async def test_keeps_manual_room_when_session_requires_a_different_room(self) -> None:
-        """Given another required room; When sending to this room; Then keep manual policy."""
+    async def test_rejects_before_peer_io_when_session_requires_a_different_room(self) -> None:
+        # Given
         self.server.members[self.empty_user] = "leave"
         session = NioMatrixSession(self.options, self.connection,
                                    ssl_context=self.server.client_ssl_context,
                                    required_room="!other:fixture.invalid")
         self.addAsyncCleanup(session.aclose)
+        requests = self.server.request_count
 
-        await session.send_encrypted(message(self.server))
+        # When / Then
+        with self.assertRaises(MatrixSessionError) as raised:
+            await session.send_encrypted(message(self.server))
 
-        self.assertEqual(self.server.timeline_count, 1)
+        self.assertEqual(raised.exception.category, "permanent")
+        self.assertEqual(self.server.request_count, requests)
+        self.assertEqual(self.server.timeline_count, 0)
+        self.assertEqual(self.receiver.room_key_count, 0)
 
     async def test_blocks_when_required_baseline_row_is_missing_in_v2_store(self) -> None:
         """Given migrated schema without its row; When sending; Then never initialize trust."""

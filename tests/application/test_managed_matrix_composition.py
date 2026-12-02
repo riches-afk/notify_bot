@@ -37,6 +37,7 @@ class ManagedMatrixCompositionTests(MatrixRegistryWiringFixture):
         second_store = self.base / "crypto" / "7"
         second_store.mkdir(mode=0o700)
         (second_store / "crypto.db").touch(mode=0o600)
+        (second_store / "owner.lock").touch(mode=0o600)
         second_path = self.path.with_name("7.json")
         second_path.write_bytes(self.payload(
             schema_version=2, client_id="7", target_id="second", device_id="SECOND",

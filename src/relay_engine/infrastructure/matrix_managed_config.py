@@ -34,7 +34,8 @@ def validate_matrix_storage(layout: MatrixStorageLayout, client_id: MatrixClient
         _private_directory(store)
         with parent_directory(store / "crypto.db") as directory:
             _private_metadata(directory, "crypto.db")
-            for name in ("owner.lock", "crypto.db-wal", "crypto.db-shm"):
+            _private_metadata(directory, "owner.lock")
+            for name in ("crypto.db-wal", "crypto.db-shm"):
                 try:
                     _private_metadata(directory, name)
                 except FileNotFoundError:

@@ -44,6 +44,8 @@ class NioMatrixSession:
     async def send_encrypted(self, message: MatrixMessage) -> MatrixReceipt:
         if self._closed or self._active is not None or self._resources is not None:
             raise ValueConstraintError("Matrix session is closed or busy")
+        if self._required_room is not None and message.room_id != self._required_room:
+            raise MatrixSessionError("permanent")
         operation = asyncio.create_task(self._attempt(message))
         self._active = operation
         collector = asyncio.gather(operation, return_exceptions=True)
@@ -96,7 +98,7 @@ class NioMatrixSession:
                         with policy.attempt():
                             prepared = await prepare_matrix_room(
                                 client, state, self._connection,
-                                required=message.room_id == self._required_room,
+                                required=self._required_room is not None,
                             )
                             await share_matrix_room(client, prepared)
                             return await send_matrix_message(client, message, progress)

@@ -100,6 +100,9 @@
 
 #### Security
 
+- Managed Matrix identities authorize only their saved room references. Ambient
+  room values cannot redirect delivery, required-room sessions refuse other rooms,
+  and Ready checks require the existing crypto ownership lock without recreating it.
 - Terminal Matrix deletion rejects identity namespaces that overlap the selected
   configuration, inbox, WAL/SHM files or inbox ownership directory, before creating
   ownership files or presenting a deletion plan.

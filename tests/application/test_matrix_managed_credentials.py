@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from relay_engine.application.config_check import check_configuration, check_configuration_bundle
 from relay_engine.application.matrix_credentials import load_matrix_credentials
-from relay_engine.domain.errors import ConfigurationError
+from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.domain.matrix_onboarding import MatrixReady
 from relay_engine.domain.matrix_storage import parse_matrix_client_id
 from relay_engine.infrastructure.config import parse_configuration
@@ -83,8 +83,10 @@ class MatrixManagedConfigurationTests(ManagedMatrixCredentialsFixture):
         self.assertEqual(context.secrets.get("MATRIX_ROOM_ID"), "!room:example.org")
         self.assertEqual(context.options.crypto_store_path, str(self.crypto))
         self.assertIsNone(context.required_room)
-        with self.assertRaises(ConfigurationError):
+        with self.assertRaises(ValueConstraintError) as raised:
             context.secrets.get("UNRELATED_SECRET")
+        self.assertNotIn("UNRELATED_SECRET", str(raised.exception))
+        self.assertNotIn(environment["UNRELATED_SECRET"], str(raised.exception))
         self.assertEqual(dict(os.environ), before)
         for value in ("private-access-token", "private-pickle-key-", "!room:example.org",
                       "https://matrix.example.org", str(self.crypto)):
@@ -105,26 +107,60 @@ class MatrixManagedConfigurationTests(ManagedMatrixCredentialsFixture):
         context = checked.matrix_contexts[parse_matrix_client_id(self.client_id)]
         self.assertEqual(context.options.crypto_store_path, str(self.crypto))
         self.assertIsNotNone(context.required_room)
+        assert context.required_room is not None
         self.assertEqual(context.required_room.crypto_store_path, str(self.crypto))
         self.assertEqual(context.required_room.room_id, "!room:example.org")
         self.assertEqual(context.required_room.connection, context.ready.connection())
 
-    def test_resolves_other_rooms_when_only_bound_room_is_supplied_by_ready(self) -> None:
+    def test_rejects_other_room_refs_when_ambient_room_is_valid(self) -> None:
         # Given
-        self.ready_files()
         self.text = self.text.replace(
             "routes:", f"  - id: other\n    client_id: '{self.client_id}'\n"
             "    destination: {url_env: OTHER_ROOM}\nroutes:",
         )
         self.write_config()
-        # When
-        checked = check_configuration_bundle(self.config_path, environment={
-            "OTHER_ROOM": "!other:example.org", "MATRIX_ROOM_ID": "!ignored:example.org",
-        })
+        for version in (1, 2):
+            self.ready_files(schema_version=version)
+            for ambient_room in ("!other:example.org", "!room:example.org"):
+                with self.subTest(version=version, ambient_room=ambient_room):
+                    # When / Then
+                    with self.assertRaises(ConfigurationError) as raised:
+                        check_configuration_bundle(self.config_path, environment={
+                            "OTHER_ROOM": ambient_room, "MATRIX_ROOM_ID": "!ignored:example.org",
+                        })
+                    self.assertEqual(raised.exception.path, "targets.1.destination.url_env")
+
+    def test_reuses_bound_room_when_an_alias_target_uses_the_supplied_ref(self) -> None:
+        # Given
+        self.text = self.text.replace(
+            "routes:", f"  - id: other\n    client_id: '{self.client_id}'\n"
+            "    destination: {url_env: MATRIX_ROOM_ID}\nroutes:",
+        )
+        self.write_config()
+        for version in (1, 2):
+            self.ready_files(schema_version=version)
+            # When
+            checked = check_configuration_bundle(self.config_path, environment={
+                "MATRIX_ROOM_ID": "!ignored:example.org",
+            })
+            # Then
+            context = checked.matrix_contexts[parse_matrix_client_id(self.client_id)]
+            self.assertEqual(context.secrets.get("MATRIX_ROOM_ID"), "!room:example.org")
+
+    def test_rejects_unknown_refs_when_historical_requests_have_ambient_values(self) -> None:
+        # Given
+        self.ready_files()
+        self.write_config()
+        with patch.dict(os.environ, {"HISTORICAL_ROOM": "!unexpected:example.org"}):
+            context = check_configuration_bundle(self.config_path).matrix_contexts[
+                parse_matrix_client_id(self.client_id)
+            ]
+            # When / Then
+            with self.assertRaises(ValueConstraintError) as raised:
+                context.secrets.get("HISTORICAL_ROOM")
         # Then
-        secrets = checked.matrix_contexts[parse_matrix_client_id(self.client_id)].secrets
-        self.assertEqual(secrets.get("MATRIX_ROOM_ID"), "!room:example.org")
-        self.assertEqual(secrets.get("OTHER_ROOM"), "!other:example.org")
+        self.assertNotIn("HISTORICAL_ROOM", str(raised.exception))
+        self.assertNotIn("!unexpected:example.org", str(raised.exception))
 
     def test_retains_context_when_ready_file_changes_after_its_single_read(self) -> None:
         # Given
@@ -180,6 +216,7 @@ class MatrixManagedSelectionTests(ManagedMatrixCredentialsFixture):
         second_store = self.base / "crypto" / "0"
         second_store.mkdir(mode=0o700)
         (second_store / "crypto.db").touch(mode=0o600)
+        (second_store / "owner.lock").touch(mode=0o600)
         second_file = self.path.with_name("0.json")
         second_file.write_bytes(self.payload(
             client_id="0", target_id="second", user_id="@second:example.org",
