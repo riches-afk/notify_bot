@@ -10,6 +10,9 @@
 
 #### Added
 
+- Added private Matrix root ownership leases and a durable identity lifecycle
+  ledger. Startup initializes only child storage and coordination files under an
+  existing root; generated IDs are reserved before use and never reused after retirement.
 - Added source-preserving Matrix registration and removal edits with explicit
   reference cleanup, safe alias rejection and conflict-checked atomic YAML
   publication. Unrelated configuration text and routing history remain intact.
