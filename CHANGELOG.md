@@ -10,6 +10,9 @@
 
 #### Added
 
+- Added structured Matrix deletion previews with explicit configuration and root
+  scope, strict interactive lowercase `y` confirmation, escaped file/config keys
+  and cancellation that retains ownership through physical cleanup.
 - Added typed Matrix identity registration interactions that announce the retained
   client ID while reusing canonical terminal input and hidden password handling.
 - Added exact Matrix identity file manifests and exclusive terminal cleanup,
