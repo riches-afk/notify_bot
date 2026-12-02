@@ -87,6 +87,50 @@ class ProcessorTests(IsolatedAsyncioTestCase):
 
         self.assertEqual(result, TextContent(text="{source} $literal ready"))
 
+    async def test_preserves_presentation_when_keyword_filter_accepts_text(self) -> None:
+        """Given presented text; When a keyword filter accepts it; Then retain its spans."""
+        content = TextContent.model_validate_json(
+            '{"text":"ready","presentation":{"spans":[{"text":"ready","bold":true}]}}'
+        )
+        for options in (KeywordOptions(keywords=("ready",)),
+                        KeywordOptions(keywords=("READY",), case_sensitive=False),
+                        KeywordOptions(keywords=("absent",), exclude=True)):
+            with self.subTest(options=options):
+                result = await KEYWORD_FILTER_FACTORY.create(options).process(inbound(content))
+
+                self.assertEqual(result, content)
+
+    async def test_preserves_presentation_when_text_transform_is_a_noop(self) -> None:
+        """Given presented text; When prefix or replacement changes nothing; Then retain spans."""
+        content = TextContent.model_validate_json(
+            '{"text":"ready","presentation":{"spans":[{"text":"ready","bold":true}]}}'
+        )
+        processors = (
+            TEXT_PREFIX_FACTORY.create(PrefixOptions(prefix="")),
+            TEXT_REPLACE_FACTORY.create(ReplaceOptions(old="absent", new="changed")),
+            TEXT_REPLACE_FACTORY.create(ReplaceOptions(old="ready", new="ready")),
+        )
+        for processor in processors:
+            with self.subTest(processor=processor):
+                result = await processor.process(inbound(content))
+
+                self.assertEqual(result, content)
+
+    async def test_discards_presentation_when_text_transform_changes_text(self) -> None:
+        """Given presented text; When a transform changes text; Then discard stale spans."""
+        content = TextContent.model_validate_json(
+            '{"text":"ready","presentation":{"spans":[{"text":"ready","bold":true}]}}'
+        )
+        cases: tuple[tuple[Processor, str], ...] = (
+            (TEXT_PREFIX_FACTORY.create(PrefixOptions(prefix="now ")), "now ready"),
+            (TEXT_REPLACE_FACTORY.create(ReplaceOptions(old="ready", new="done")), "done"),
+        )
+        for processor, text in cases:
+            with self.subTest(processor=processor):
+                result = await processor.process(inbound(content))
+
+                self.assertEqual(result, TextContent(text=text))
+
     async def test_compacts_canonically_when_json_contains_unicode_and_nested_keys(self) -> None:
         """Given unordered Unicode JSON; When compacting; Then sort recursively without escapes."""
         processor = JSON_COMPACT_FACTORY.create(CompactOptions())

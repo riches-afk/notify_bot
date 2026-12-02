@@ -83,7 +83,8 @@ class TextReplace:
 
     async def process(self, message: InboundMessage) -> TextContent:
         content = _text(message)
-        return TextContent(text=content.text.replace(self.options.old, self.options.new))
+        text = content.text.replace(self.options.old, self.options.new)
+        return content if text == content.text else TextContent(text=text)
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +92,10 @@ class TextPrefix:
     options: PrefixOptions
 
     async def process(self, message: InboundMessage) -> TextContent:
-        return TextContent(text=self.options.prefix + _text(message).text)
+        content = _text(message)
+        return content if not self.options.prefix else TextContent(
+            text=self.options.prefix + content.text
+        )
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,6 +6,15 @@
 
 ## Unreleased
 
+### 2026-12-02
+
+#### Added
+
+- Added optional, versioned text presentation with validated HTTPS links and an
+  identical plain-text fallback. Presentation survives durable routing and retry;
+  unchanged text keeps its previous serialized shape without a database migration.
+  Text transformations discard presentation when they change the body.
+
 ### 2026-12-01
 
 #### Added

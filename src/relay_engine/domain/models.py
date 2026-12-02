@@ -2,8 +2,17 @@ import copy
 import math
 from datetime import UTC, datetime
 from typing import Final, Literal, assert_never
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from relay_engine.domain.errors import ValueConstraintError
 
@@ -55,9 +64,61 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC)
 
 
+class TextSpan(FrozenModel):
+    text: str
+    bold: bool = False
+    url: str | None = None
+
+    @field_validator("url")
+    @classmethod
+    def require_safe_https_link(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if any(character.isspace() or ord(character) < 32 or 127 <= ord(character) <= 159
+               for character in value) or "\\" in value:
+            raise ValueConstraintError("presentation URL must be safe HTTPS")
+        try:
+            endpoint = urlsplit(value)
+            host = endpoint.hostname
+            port = endpoint.port
+        except ValueError:
+            raise ValueConstraintError("presentation URL must be safe HTTPS") from None
+        if (endpoint.scheme != "https" or not host or "@" in endpoint.netloc
+                or port == 0 or endpoint.netloc.endswith(":")):
+            raise ValueConstraintError("presentation URL must be safe HTTPS")
+        return value
+
+
+class TextPresentation(FrozenModel):
+    version: Literal[1] = 1
+    spans: tuple[TextSpan, ...]
+
+    def render_text(self) -> str:
+        return "".join(span.text if span.url is None else f"{span.text} ({span.url})"
+                       for span in self.spans)
+
+
 class TextContent(FrozenModel):
     kind: Literal["text"] = "text"
     text: str
+    presentation: TextPresentation | None = None
+
+    @model_validator(mode="after")
+    def require_consistent_presentation(self) -> "TextContent":
+        if self.presentation is not None and self.presentation.render_text() != self.text:
+            raise ValueConstraintError("presentation must render to text")
+        return self
+
+    @model_serializer(mode="wrap")
+    def serialize_presentation(
+        self, handler: SerializerFunctionWrapHandler,
+    ) -> dict[str, JsonValue | dict[str, int | tuple[dict[str, JsonValue], ...]]]:
+        serialized: dict[str, JsonValue | dict[str, int | tuple[dict[str, JsonValue], ...]]] = (
+            handler(self)
+        )
+        if self.presentation is None:
+            serialized.pop("presentation", None)
+        return serialized
 
 
 class JsonContent(FrozenModel):
