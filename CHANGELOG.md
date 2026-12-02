@@ -35,6 +35,8 @@
 
 - Presentation URL validation uses the domain's permitted Pydantic dependency,
   retaining HTTPS, authority and port checks without normalizing stored links.
+- Polymarket LLM title shortening accepts parent positions through 100, so larger
+  rankings no longer fail at position 11. Existing per-parent and byte budgets are unchanged.
 
 ### 2026-12-01
 

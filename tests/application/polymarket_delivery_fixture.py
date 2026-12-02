@@ -26,7 +26,8 @@ class LoopbackFactory:
 
     def create(self, config: PolymarketTop10Options) -> PolymarketTop10Source:
         return PolymarketTop10Source(
-            PolymarketSettings(timeout_seconds=4), endpoint=self.server.url + "/events",
+            PolymarketSettings(timeout_seconds=4, top_n=config.top_n),
+            endpoint=self.server.url + "/events",
             exclude_tag_ids=frozenset(config.exclude_tag_ids),
             client_factory=lambda: httpx.AsyncClient(
                 verify=self.server.ssl_context, trust_env=False, follow_redirects=False, timeout=4,
