@@ -53,7 +53,7 @@ def test_requires_matrix_root_when_managed_client_is_declared(
     section: dict[str, JsonValue], enabled: bool,
 ) -> None:
     # Given a managed client, including one disabled for this run, without a root.
-    raw = {"schema_version": 1, "clients": [
+    raw: dict[str, JsonValue] = {"schema_version": 1, "clients": [
         {"id": "0", "plugin": "matrix_e2ee", "enabled": enabled},
     ], **section}
 
