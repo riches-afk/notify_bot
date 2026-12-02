@@ -10,10 +10,12 @@
 
 #### Added
 
-- Added an optional service-bound, 128-entry LRU for validated Polymarket title
-  replacements. Exact node and prompt matches reuse titles while rendering current
-  observation data within its budgets; failed or cancelled attempts are not cached.
-  Existing callers remain uncached, with no configuration or stored-format changes.
+- Native Polymarket polling and streaming automatically share a service-bound,
+  128-entry LRU for validated title replacements across sources within each session.
+  Exact node and prompt matches render current observation data within its budgets;
+  failed or cancelled attempts are not cached. Each session starts cold and discards
+  cached titles after completion drain. Direct callers retain optional caching;
+  configuration, durable digests and stored formats require no migration.
 - Added optional, versioned text presentation with validated HTTPS links and an
   identical plain-text fallback. Presentation survives durable routing and retry;
   unchanged text keeps its previous serialized shape without a database migration.

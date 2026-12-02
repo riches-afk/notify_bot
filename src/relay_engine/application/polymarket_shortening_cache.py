@@ -19,6 +19,9 @@ class PolymarketShorteningCache:
         if service is not self._service:
             raise ValueConstraintError("Polymarket shortening cache belongs to another service")
 
+    def clear(self) -> None:
+        self._entries.clear()
+
     def get(self, key: tuple[str, str, str]) -> ParentTitleReplacement | None:
         replacement = self._entries.get(key)
         if replacement is not None:

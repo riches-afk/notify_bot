@@ -18,6 +18,7 @@ from tests.application.polymarket_llm_runtime_fixture import (
 )
 
 if TYPE_CHECKING:
+    from relay_engine.application.polymarket_shortening_cache import PolymarketShorteningCache
     from relay_engine.contracts.llm import LlmService
     from relay_engine.contracts.polling import PollingReporter
 
@@ -105,9 +106,11 @@ class PolymarketLlmOwnershipTests(PolymarketLlmRuntimeFixture):
         async def complete(
             acquired: PreparedObservation, received: LlmService, *, system_prompt: str, node: str,
             timeout_seconds: float, source_id: str, reporter: PollingReporter | None,
+            cache: PolymarketShorteningCache | None = None,
         ) -> SourceBatch:
             self.assertIs(acquired, observation)
             self.assertIs(received, service)
+            self.assertIsNotNone(cache)
             entered.set()
             await release.wait()
             return acquired.original_batch

@@ -12,6 +12,7 @@ from tests.application.polymarket_llm_delivery_data import (
     COMPACT_TEXT,
     IDENTITY,
     ORIGINAL_TEXT,
+    PARENT_TITLE,
     SIGNATURE,
     election_page,
 )
@@ -154,11 +155,13 @@ class PolymarketLlmDeliveryRecoveryTests(PolymarketLlmDeliveryFixture):
         async with self.scope(parsed) as session:
             # When equal generated content repeats, followed by a different valid shortening.
             for index, identifier in enumerate(("election", "repeat", "changed")):
+                page = election_page(identifier)
                 if index == 2:
+                    page[0]["title"] = PARENT_TITLE + " Updated"
                     self.service.text = COMPACT_REPLY.replace(
                         "2027 French presidential election winner", "2027 French election winner",
                     )
-                self.server.enqueue(response(election_page(identifier)))
+                self.server.enqueue(response(page))
                 await self.poll()
                 if index == 1:
                     self.assertEqual(await session._router.run_once(), 0)
@@ -169,7 +172,7 @@ class PolymarketLlmDeliveryRecoveryTests(PolymarketLlmDeliveryFixture):
         # Then equal text merges but changed generated content retains its third v1 occurrence.
         signature = sha256(b'["changed"]').hexdigest()
         self.assertEqual(checkpoint, {"version": 1, "revision": 3, "last_signature": signature})
-        self.assertEqual(len(self.service.calls), 3)
+        self.assertEqual(len(self.service.calls), 2)
         self.assert_durable(requests[0], COMPACT_TEXT, identity=IDENTITY)
         self.assert_durable(requests[1], COMPACT_TEXT.replace(
             "2027 French presidential election winner", "2027 French election winner",

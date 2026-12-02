@@ -143,6 +143,7 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
             with self.subTest(text_budget=text_budget):
                 self.path = self.root / f"omission-{text_budget}.db"
                 self.settings = SqliteSettings(self.path)
+                before = len(self.service.calls)
                 self.max_event_bytes = 262_144 if text_budget else 2200
                 parents: list[dict[str, JsonValue]] = [
                     {**binary_parent(), "id": str(index),
@@ -150,8 +151,7 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                      "markets": [quoted_market(question="h" * 900)]}
                     for index in range(2)
                 ]
-                self.service.texts = [json.dumps({"title": title, "markets": []})
-                                      for title in ("P1", "P2")]
+                self.service.texts = [json.dumps({"title": "P1", "markets": []})]
                 self.server.enqueue(response(parents))
                 # When very short replacements are rendered against the frozen admission plan.
                 async with self.scope(self.configure()) as session:
@@ -159,10 +159,10 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                     request = await self.deliver(session)
                 # Then omitted detail blocks stay absent while reserved title links survive.
                 expected = ("Polymarket · TOP 10\n\n01 · P1 "
-                            "(https://polymarket.com/event/signal-arrival)\n\n02 · P2 "
+                            "(https://polymarket.com/event/signal-arrival)\n\n02 · P1 "
                             "(https://polymarket.com/event/signal-arrival)")
-                self.assertEqual([json.loads(prompt)["markets"]
-                                  for prompt, _, _ in self.service.calls[-2:]], [[], []])
+                self.assertEqual(len(self.service.calls), before + 1)
+                self.assertEqual(json.loads(self.service.calls[-1][0])["markets"], [])
                 signature = sha256(b'["0","1"]').hexdigest()
                 self.assert_durable(request, expected,
                                     identity=f"polymarket-top10:v1:1:{signature}")
