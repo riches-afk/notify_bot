@@ -76,15 +76,23 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 其中既有 `top10` 的 `options: &polymarket_options` 示例配置为
 `exclude_tag_ids: ['1', '21', '100639']`，只接受严格 ASCII 正十进制字符串 ID，多个 ID 按 OR 排除；
 另一个既有 `polymarket_top10` source 可用 `options: *polymarket_options` 复用，无需新增来源。
-`debug: false` 且 `llm_summary` 关闭时，省略 `exclude_tag_ids` 或用 `[]` 保留完整 legacy 行为。
+`debug: false` 且 `llm_summary` 关闭时，省略 `exclude_tag_ids` 或用 `[]` 保留不排除 tag 的采集行为。
 每轮只保留一次服务端过滤响应中的零至十个 parent events 及原顺序，
 不做本地删项、refill、分页或未过滤 fallback；命中排除 ID 或启用时 tags 格式无效会使整页失败。
 缺失、null 或空 tags 可保留事件，不证明分类完整。筛选语义与失败边界见
 [配置校验指南](docs/configuration-validation.md#polymarket-server-tag-exclusions)。
 正常模式（`debug: false`）下，有序 IDs 不变时，策略或文本变化不会发送或重置 v1 baseline；
 已持久化 pending 内容保持原样，source options 不进入 snapshot。
-新 binary 可用 `[]` 或省略字段回滚排除策略；回退旧 binary 前须移除字段及旧版不支持的 `debug`，并执行旧版只读 config check，
+新 binary 可用 `[]` 或省略字段回滚排除策略；回退旧 binary 前须移除字段及旧版不支持的 `debug`，并执行旧版只读 config check；
+还须遵守[持久化展示的回退边界](docs/README.md#data-and-delivery-guarantees)，
 保留数据库、source IDs、checkpoints、snapshots 与当前 Matrix crypto state。
+
+摘要以 `Polymarket · TOP 10` 为标题，使用两位数排名、带链接的加粗事件标题，以及 `Vol：6.56M · Mkts：3/5` 形式的统计行。
+成交量以 K/M/B 缩写、最多保留两位小数，百分比固定两位小数并加粗；标题与事件块间留空行，顶部不附说明。
+仅当二元 outcomes 恰为 `Yes`/`No` 时固定选择 Yes 报价，只隐藏其标签；其他被选 outcome 保留标签。
+榜单排序、market 选择、标题精简及回退、整块预算冻结和正常模式的有序 IDs 不变抑制均保持既有语义。
+Matrix 使用加密 HTML 展示，其他文本适配器使用带公开事件 URL 的纯文本 fallback；
+传输边界见 [Matrix 手册](docs/matrix-e2ee-runbook.md#5-启动与信任失败)。
 
 `polymarket_top10.options.llm_summary` 默认关闭，示例未配置 LLM provider。
 启用时须配置根 `llm.nodes` 并显式指定 node，只精简原摘要已展示的标题，保留榜单、报价和详情选择。
