@@ -5,6 +5,7 @@ from unittest import TestCase
 
 from relay_engine.infrastructure.config_schema import (
     ClientConfig,
+    MatrixConfig,
     ProcessorConfig,
     RelayConfig,
     RouteConfig,
@@ -55,26 +56,27 @@ with (
 
 class MatrixOnboardingSelectionFixture(TestCase):
     def setUp(self) -> None:
-        directory = TemporaryDirectory(dir="runtime", prefix="matrix-onboarding-selection-")
+        directory = TemporaryDirectory(dir="/tmp/opencode", prefix="matrix-onboarding-selection-")
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.path = self.root / "relay.json"
         self.config = RelayConfig(
             schema_version=1,
+            matrix=MatrixConfig(base_path=str(self.root / "managed")),
             storage=StorageConfig(sqlite_path=str(self.root / "inbox.db")),
             sources=(SourceConfig(id="source", plugin="uninstalled-source", options={
                 "headers": {"Authorization": "${ENV:UNSET_SOURCE_AUTH}"},
             }),),
             clients=(
                 ClientConfig(id="other", plugin="uninstalled-client", options={"custom": True}),
-                ClientConfig(id="matrix", plugin="matrix_e2ee", options={
-                    "crypto_store_path": str(self.root / "crypto"),
+                ClientConfig(id="18446744073709551615", plugin="matrix_e2ee", options={
                     "access_token_env": "SELECTED_MATRIX_TOKEN",
                 }),
             ),
             targets=(
                 TargetConfig(id="other_room", client_id="other", destination={"url_env": "UNSET"}),
-                TargetConfig(id="room", client_id="matrix", destination={"url_env": "ROOM_ENV"}),
+                TargetConfig(id="room", client_id="18446744073709551615",
+                             destination={"url_env": "ROOM_ENV"}),
             ),
             routes=(RouteConfig(
                 id="route", source_ids=("source",), target_ids=("room",),
@@ -88,9 +90,9 @@ class MatrixOnboardingSelectionFixture(TestCase):
     def add_second_target(self) -> None:
         self.config = self.config.model_copy(update={
             "clients": (*self.config.clients, ClientConfig(
-                id="second", plugin="matrix_e2ee", options={"access_token_env": "SECOND_TOKEN"},
+                id="0", plugin="matrix_e2ee", options={"access_token_env": "SECOND_TOKEN"},
             )),
             "targets": (*self.config.targets, TargetConfig(
-                id="second_room", client_id="second", destination={"url_env": "SECOND_ROOM"},
+                id="second_room", client_id="0", destination={"url_env": "SECOND_ROOM"},
             )),
         })

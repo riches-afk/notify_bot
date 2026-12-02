@@ -10,6 +10,9 @@
 
 #### Added
 
+- Matrix onboarding target bindings derive their private crypto location from
+  the managed root and canonical client ID, including in-memory registration
+  drafts that do not yet have credentials.
 - Added structured Matrix deletion previews with explicit configuration and root
   scope, strict interactive lowercase `y` confirmation, escaped file/config keys
   and cancellation that retains ownership through physical cleanup.
