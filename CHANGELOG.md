@@ -10,6 +10,9 @@
 
 #### Added
 
+- Added source-preserving Matrix registration and removal edits with explicit
+  reference cleanup, safe alias rejection and conflict-checked atomic YAML
+  publication. Unrelated configuration text and routing history remain intact.
 - Added the managed Matrix root configuration and canonical uint64 client ID
   contract, with credential and per-ID crypto paths derived from the root.
   Matrix clients require the root node and reject manual crypto path overrides;
