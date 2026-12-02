@@ -21,7 +21,7 @@ from tests.manual.matrix_state import MatrixIdentity
 
 class MatrixRoomSendFixture(MatrixSessionFixture):
     async def asyncSetUp(self) -> None:
-        temporary = partial(TemporaryDirectory, dir="runtime", prefix="matrix-room-send-")
+        temporary = partial(TemporaryDirectory, prefix="matrix-room-send-")
         with (
             patch("tests.infrastructure.matrix_session_wire_fixture.TemporaryDirectory", temporary),
             patch("tests.sources.tls_fixture.TemporaryDirectory", temporary),

@@ -46,7 +46,7 @@ class MatrixOnboardingSasShutdownTests(IsolatedAsyncioTestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.root = Path(self.stack.enter_context(TemporaryDirectory(
-            prefix="matrix-sas-shutdown-", dir="runtime",
+            prefix="matrix-sas-shutdown-",
         ))).absolute()
         self.crypto = self.root / "crypto"
         self.credentials = self.root / "onboarding" / "credentials.json"

@@ -16,7 +16,7 @@ PHASES: Final = ("login_pending", "authenticated", "provisioning", "verifying", 
 
 class MatrixOnboardingFixture(TestCase):
     def setUp(self) -> None:
-        self.temporary = TemporaryDirectory(prefix="onboarding-state-", dir="runtime")
+        self.temporary = TemporaryDirectory(prefix="onboarding-state-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).absolute()
         self.path = self.root / "onboarding" / "credentials.json"

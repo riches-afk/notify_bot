@@ -3,9 +3,6 @@ import ssl
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from functools import partial
-from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from aiohttp import web
 from pydantic import JsonValue
@@ -69,8 +66,7 @@ class OnboardingServer:
 
 @asynccontextmanager
 async def onboarding_server() -> AsyncIterator[OnboardingServer]:
-    temporary = partial(TemporaryDirectory, dir="runtime")
-    with patch("tests.sources.tls_fixture.TemporaryDirectory", temporary), tls_certificate(
+    with tls_certificate(
         prefix="matrix-onboard-", dns_names=("onboard-target.invalid",),
     ) as tls:
         server = OnboardingServer(tls.client_context)

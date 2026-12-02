@@ -80,7 +80,7 @@ class MatrixOnboardingVerificationFixture(IsolatedAsyncioTestCase):
         await self.stack.__aenter__()
         self.addAsyncCleanup(self.stack.aclose)
         self.root = Path(self.stack.enter_context(TemporaryDirectory(
-            dir="runtime", prefix="matrix-onboarding-verification-",
+            prefix="matrix-onboarding-verification-",
         )))
         self.server = await self.stack.enter_async_context(matrix_onboarding_server())
         certificate = self.server.client_ssl_context.get_ca_certs(binary_form=True)[0]

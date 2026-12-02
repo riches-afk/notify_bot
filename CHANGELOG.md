@@ -62,6 +62,9 @@
 
 #### Fixed
 
+- Test fixtures use isolated temporary parents instead of the operator `runtime/`
+  directory; relative log-file coverage retains a separate working directory and
+  configuration directory.
 - Matrix YAML cleanup can replay known-ID reference removal after the client
   entry is gone, and captures canonical configuration paths for durable retry
   bindings. Source metadata is checked at the parser boundary.

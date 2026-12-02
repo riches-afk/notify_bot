@@ -1,5 +1,3 @@
-import asyncio
-import os
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -20,8 +18,7 @@ from tests.manual.matrix_wire import KeyQuery
 
 class MatrixTofuRuntimeRosterTests(MatrixSessionFixture):
     async def asyncSetUp(self) -> None:
-        runtime_root = await asyncio.to_thread(os.path.abspath, "runtime")
-        directory = TemporaryDirectory(dir=runtime_root, prefix="matrix-tofu-roster-")
+        directory = TemporaryDirectory(prefix="matrix-tofu-roster-")
         self.addCleanup(directory.cleanup)
         with patch("tempfile.tempdir", directory.name):
             await super().asyncSetUp()

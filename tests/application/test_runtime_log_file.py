@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextlib import chdir
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,13 +17,18 @@ from relay_engine.infrastructure.json_logging import JsonLogWriter
 class RuntimeLogFileTests(IsolatedAsyncioTestCase):
     async def test_writes_file_only_when_real_runtime_uses_relative_log_file(self) -> None:
         """Given real composition; When stopped cleanly; Then write lifecycle only to the file."""
-        with TemporaryDirectory(dir=Path.cwd() / "runtime") as directory:
+        with TemporaryDirectory() as directory:
             root = Path(directory)
-            log_file = root / "relay.jsonl"
-            relative = log_file.relative_to(Path.cwd())
-            config = root / "relay.yaml"
+            workspace = root / "workspace"
+            workspace.mkdir(mode=0o700)
+            (workspace / "logs").mkdir(mode=0o700)
+            log_file = workspace / "logs" / "relay.jsonl"
+            config_directory = root / "configuration"
+            config_directory.mkdir(mode=0o700)
+            config = config_directory / "relay.yaml"
             config.write_text(json.dumps({
-                "schema_version": 1, "engine": {"log_file": str(relative), "log_level": "DEBUG"},
+                "schema_version": 1,
+                "engine": {"log_file": "logs/relay.jsonl", "log_level": "DEBUG"},
                 "storage": {"sqlite_path": str(root / "relay.db")},
             }), encoding="utf-8")
             runtime = Runtime(config)
@@ -38,7 +44,7 @@ class RuntimeLogFileTests(IsolatedAsyncioTestCase):
                 if phase == "running":
                     runtime.stop()
 
-            with (patch("sys.stderr", stderr), patch("sys.stdout", stdout),
+            with (chdir(workspace), patch("sys.stderr", stderr), patch("sys.stdout", stdout),
                   patch.object(JsonLogWriter, "publish", publish)):
                 await asyncio.wait_for(runtime.run(), 10)
 

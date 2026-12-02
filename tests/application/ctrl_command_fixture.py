@@ -12,7 +12,7 @@ ROOT: Final = Path(__file__).resolve().parents[2]
 
 class ControllerCase(TestCase):
     def setUp(self) -> None:
-        temporary = TemporaryDirectory(prefix='ctrl-t6a-', dir=os.environ.get('TMPDIR', 'runtime'))
+        temporary = TemporaryDirectory(prefix='ctrl-t6a-')
         self.addCleanup(temporary.cleanup)
         self.workspace = Path(temporary.name).resolve()
         (self.workspace / 'runtime').mkdir(mode=0o700)
