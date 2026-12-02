@@ -90,8 +90,10 @@ class TextPresentationTests(TestCase):
     def test_rejects_link_when_scheme_authority_port_or_characters_are_unsafe(self) -> None:
         """Given unsafe URLs; When parsing linked spans; Then reject rather than normalize."""
         links = ("http://example.com", "javascript:alert(1)", "//example.com", "https:///path",
-                 "https://user@example.com", "https://user:password@example.com",
-                 "https://@example.com", "https://example.com:bad", "https://example.com:65536",
+                  "https://user@example.com", "https://user:password@example.com",
+                  "https://@example.com", "https://example.com:bad", "https://example.com:65536",
+                  "https://example.com:", "https://example.com:0",
+                  "https:example.com", "https:/example.com",
                  "https://[::1", "https://example.com:\\443", " https://example.com",
                  "https://example.com/a b", "https://example.com/\tpath",
                  "https://example.com/\npath", "https://example.com/\rpath",
@@ -109,7 +111,8 @@ class TextPresentationTests(TestCase):
     def test_accepts_link_when_https_has_host_and_valid_optional_port(self) -> None:
         """Given valid HTTPS URLs; When parsing; Then retain the original link bytes."""
         for url in ("https://example.com", "https://example.com:443/path#part",
-                    "https://[::1]:8443/a", "https://example.com/a%20b?q=%26"):
+                    "https://[::1]:8443/a", "https://example.com/a%20b?q=%26",
+                    "HTTPS://EXAMPLE.COM/path"):
             raw = {"text": f"Read ({url})", "presentation": {"version": 1, "spans": [
                 {"text": "Read", "bold": True, "url": url},
             ]}}

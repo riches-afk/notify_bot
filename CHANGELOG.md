@@ -26,6 +26,11 @@
   Frozen detail admission and title shortening render both saved representations
   together, preserving selection, checkpoints and historical pending content.
 
+#### Fixed
+
+- Presentation URL validation uses the domain's permitted Pydantic dependency,
+  retaining HTTPS, authority and port checks without normalizing stored links.
+
 ### 2026-12-01
 
 #### Added

@@ -1,14 +1,16 @@
 import copy
 import math
+import re
 from datetime import UTC, datetime
 from typing import Final, Literal, assert_never
-from urllib.parse import urlsplit
 
 from pydantic import (
+    AnyUrl,
     BaseModel,
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    ValidationError,
     field_validator,
     model_serializer,
     model_validator,
@@ -77,14 +79,15 @@ class TextSpan(FrozenModel):
         if any(character.isspace() or ord(character) < 32 or 127 <= ord(character) <= 159
                for character in value) or "\\" in value:
             raise ValueConstraintError("presentation URL must be safe HTTPS")
+        authority = re.match(r"https://([^/?#]+)", value, flags=re.IGNORECASE)
+        if (authority is None or "@" in authority.group(1)
+                or authority.group(1).endswith(":")):
+            raise ValueConstraintError("presentation URL must be safe HTTPS")
         try:
-            endpoint = urlsplit(value)
-            host = endpoint.hostname
-            port = endpoint.port
-        except ValueError:
+            endpoint = AnyUrl(value)
+        except ValidationError:
             raise ValueConstraintError("presentation URL must be safe HTTPS") from None
-        if (endpoint.scheme != "https" or not host or "@" in endpoint.netloc
-                or port == 0 or endpoint.netloc.endswith(":")):
+        if endpoint.scheme != "https" or not endpoint.host or endpoint.port == 0:
             raise ValueConstraintError("presentation URL must be safe HTTPS")
         return value
 
