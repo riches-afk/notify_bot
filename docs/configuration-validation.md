@@ -60,6 +60,10 @@ Connection reference names need no corresponding environment values: homeserver,
 token, pickle key and room bindings come from that client's file. There's no
 five-variable Matrix requirement, global environment merge or environment fallback.
 Other plugins keep their existing secret-reference and configuration semantics.
+Each Ready identity binds one room. Additional targets may reuse its bound target's
+`url_env` reference, but unbound room references are rejected even when an ambient
+environment value names the same room. Registered crypto metadata requires both
+`crypto.db` and `owner.lock`; only WAL/SHM files are optional.
 
 Use `matrix login -c CONFIG [--trust-mode sas|tofu] [--target-id ID]` to register
 a new identity interactively. After Ready it appends the client and a minimal

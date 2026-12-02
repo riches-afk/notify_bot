@@ -279,5 +279,7 @@ PYTHONPATH=src python3 -m relay_engine matrix deleteid -c runtime/relay.yaml "14
 只有此终结操作可在独占保护下清理已退休 ID 的锁，普通运行和恢复仍须保持锁 inode 稳定。
 
 中断后不会自动续删；核对现状，显式重试、重新查看预览并再次输入小写 `y`。
+选中的 YAML、inbox、WAL/SHM 及 inbox 所有权目录不能与该 ID 的删除命名空间重叠；
+冲突会在创建 inbox 所有权文件或展示删除计划前拒绝，不能用重试绕过。
 删除不清空旧 inbox、历史快照或投递记录，也不将旧工作改投到新 ID；历史绑定缺失须按原恢复边界处理。
 它是本地身份与配置删除，不证明远端 token 撤销或已分享的 group keys 被收回。
