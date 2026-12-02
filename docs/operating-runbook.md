@@ -279,22 +279,23 @@ Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 
 文件缺失、不可读、UTF-8 无效或内容为空会拒绝启动；只读 `config check` 不读取提示词。
 使用已安装包时须修改实际部署包内对应的 `prompts/polymarket_shortening.txt`。
 
-精简在采集 deadline 结束后按父事件顺序执行；每个事件独立调用一次，使用默认八秒预算，
-整份摘要的耗时会累加，node 自身超时可更早生效。请求与回复均为
+精简在采集 deadline 结束后按父事件顺序执行；命中会话缓存时复用标题，未命中时独立调用，
+每个事件使用默认八秒预算，多次调用的耗时会累加，node 自身超时可更早生效。请求与回复均为
 `title` 和 `markets[{id,label}]`，ID 沿用当前父事件内原始子项序号，必须原样返回且顺序一致。
 一个 logical call 可含 native SDK 重试，功能自身不重试或补问。
 预算到期后须取消并等待实际调用排空，随后才回退当前事件并继续后续事件；
-不能提前释放单来源执行占用。退出 opener 前先 drain 已接纳的 poll/completion work，再关闭自有服务，
+不能提前释放单来源执行占用。退出 opener 前先 drain 已接纳的 poll/completion work，再清空标题缓存并关闭自有服务，
 反复取消也不能跳过 physical drain。其他已入库投递仍可继续处理。
 
 预期失败只保留当前父事件原文，其他成功事件仍保留精简结果；最终合成一份通知，
 正文与 checkpoint 原子提交。checkpoint v1、有序 parent IDs signature、
 revision 与 external ID 行为保持原样，LLM 配置和 prompt 不进入 routing snapshot。
-正常模式下回退已提交后，相同有序 IDs 会抑制再次推理；provider 恢复或修改 node、prompt、标题
-不会补发。`options.debug` 仍为每次有效观察生成新 revision 并采用该 Source 的 `external_id` 去重，
-非空观察可每轮推理，空列表零调用。正常模式 `content_window` 仍按正文弱去重，精简可改变内容 hash。
+正常模式的相同有序 IDs 仍在精简前抑制；已提交回退后，provider 恢复或修改 node、prompt、标题
+不会补发。`options.debug: true` 仍为每次有效观察生成新 revision 并采用该 Source 的 `external_id` 去重，
+可复用缓存标题并按本轮观察重建摘要，空列表零调用。正常模式 `content_window` 仍按正文弱去重，精简可改变内容 hash。
 
-投递重试和重启续跑复用 durable 正文，不重新调用模型；推理完成但提交前崩溃则可能再次推理和计费。
+投递重试和重启续跑复用已接纳的 durable 正文，不重新调用模型。
+新会话或进程重启从冷缓存开始，即使再次借用同一个 `llm_service`；推理完成但提交前崩溃则可能再次推理和计费。
 将 `enabled` 改回 `false` 只影响未来观察，不重写 pending work。
 回退旧 binary 前移除它不支持的 `llm_summary` 或根 LLM 字段，再执行旧版只读配置检查。
 保留数据库、Source IDs、checkpoints、snapshots 和当前 Matrix crypto state，不重置 baseline 强迫发送。

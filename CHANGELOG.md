@@ -26,6 +26,8 @@
 
 #### Changed
 
+- Updated Polymarket title-shortening documentation for session cache reuse,
+  current-observation rendering, failure boundaries and cold-session recovery.
 - Polymarket digests use linked, emphasized event titles, compact K/M/B volume,
   displayed/total market counts and emphasized probabilities. Binary Yes/No
   markets omit the Yes label; other selected outcomes retain their names.
