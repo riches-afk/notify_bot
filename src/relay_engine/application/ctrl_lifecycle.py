@@ -132,11 +132,30 @@ class LockedLifecycle:
                     return self.result('exited' if self.exit is not None else 'unknown')
                 self.handle = self.handles.enter_context(self.processes.open(self.state.launch_id))
             except ProcessError as error:
-                if error.category not in ('identity', 'exited'):
-                    raise
-                if error.category == 'exited':
-                    self.exit = ProcessExit(None)
-                return self.result('unknown')
+                match error.category:
+                    case 'exited':
+                        self.exit = ProcessExit(None)
+                    case 'identity':
+                        if released or not self.released():
+                            return self.result('unknown')
+                        try:
+                            self.exit = self.processes.observe_exit(self.state.launch_id)
+                        except ProcessError as observation_error:
+                            match observation_error.category:
+                                case 'identity':
+                                    return self.result('unknown')
+                                case ('capability' | 'spawn' | 'exited' | 'handle' | 'wait'
+                                      | 'signal'):
+                                    raise
+                                case unreachable_observation:
+                                    assert_never(unreachable_observation)
+                        if self.exit is None:
+                            return self.result('unknown')
+                    case 'capability' | 'spawn' | 'handle' | 'wait' | 'signal':
+                        raise
+                    case unreachable_error:
+                        assert_never(unreachable_error)
+                return self.result('exited' if self.released() else 'stopping')
             if self.handle.identity != self.child.identity:
                 raise CtrlError('binding')
         self.exit = self.handle.wait(0)

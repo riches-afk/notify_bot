@@ -75,6 +75,9 @@
 
 #### Fixed
 
+- Controller stop observation reconciles a child that exits or releases its
+  reservation while the verified process handle is opening. Physical exit and
+  reservation release are both required; unverified identity remains unknown.
 - Matrix root context annotations remain deferred on CPython 3.12 and 3.13, so
   type-only configuration imports do not fail module loading.
 - Matrix identity CLI dependencies obey the shared CLI boundary: application

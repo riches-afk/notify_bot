@@ -26,7 +26,8 @@ class CtrlCommandLifecycleTests(ControllerCase):
                 assert state is not None
                 self.assertEqual(report['launch_id'], state.launch_id)
             finally:
-                self.assertTrue(asyncio.run(ManagedStop(files).stop(wait_seconds=15)).stopped)
+                stopped = asyncio.run(ManagedStop(files).stop(wait_seconds=15))
+                self.assertTrue(stopped.stopped, stopped)
 
     def test_completes_lifecycle_when_source_entrypoint_is_reopened(self) -> None:
         # Given the real source entrypoint and a provider-free selected configuration.
