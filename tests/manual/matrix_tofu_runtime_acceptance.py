@@ -3,7 +3,7 @@ import asyncio
 import json
 import sqlite3
 from pathlib import Path
-from uuid import uuid4
+from tempfile import NamedTemporaryFile
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -44,9 +44,9 @@ def main() -> int:
     except (OSError, sqlite3.Error):
         code = "io"
     else:
-        output = Path("runtime") / f"matrix-tofu-runtime-{uuid4().hex}.json"
-        with output.open("x", encoding="ascii") as stream:
-            output.chmod(0o600)
+        with NamedTemporaryFile(
+            mode="w", encoding="ascii", prefix="matrix-tofu-runtime-", suffix=".json", delete=False,
+        ) as stream:
             stream.write(report.model_dump_json())
         print(report.model_dump_json())
         return 0

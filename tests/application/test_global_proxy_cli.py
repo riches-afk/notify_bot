@@ -16,7 +16,7 @@ class GlobalProxyCliTests(IsolatedAsyncioTestCase):
     async def test_provisions_sender_when_global_authenticated_proxy_is_configured(self) -> None:
         """Given global proxy auth; When real CLI provisions; Then Matrix uses SOCKS exclusively."""
         async with proxy_cli_fixture() as fixture:
-            result = await fixture.matrix("provision", "--target-id", "room")
+            result = await fixture.matrix("provision", "--target-id", "room", "--resume")
             self.assertEqual(result.returncode, 0, "provision CLI failed")
             self.assertGreater(fixture.proxy.connection_count, 0, "provision bypassed proxy")
             self.assertEqual(fixture.proxy.auth_failures, 0)
@@ -38,7 +38,7 @@ class GlobalProxyCliTests(IsolatedAsyncioTestCase):
     async def test_denies_direct_fallback_when_configured_proxy_rejects_devices(self) -> None:
         """Given reachable Matrix; When proxy denies devices; Then fail without origin requests."""
         async with proxy_cli_fixture() as fixture:
-            provisioned = await fixture.matrix("provision", "--target-id", "room")
+            provisioned = await fixture.matrix("provision", "--target-id", "room", "--resume")
             self.assertEqual(provisioned.returncode, 0, "provision CLI failed")
             async with socks5_proxy(credentials=AUTH, reject=True) as denied:
                 config = RelayConfig.model_validate_json(fixture.config.read_bytes())
@@ -60,7 +60,7 @@ class GlobalProxyCliTests(IsolatedAsyncioTestCase):
     async def test_fails_cold_when_global_proxy_coexists_with_enabled_apprise(self) -> None:
         """Given Matrix and Apprise; When real run starts; Then fail before ownership."""
         async with proxy_cli_fixture() as fixture:
-            provisioned = await fixture.matrix("provision", "--target-id", "room")
+            provisioned = await fixture.matrix("provision", "--target-id", "room", "--resume")
             self.assertEqual(provisioned.returncode, 0, "provision CLI failed")
             config = RelayConfig.model_validate_json(fixture.config.read_bytes())
             config = config.model_copy(update={"clients": (*config.clients, ClientConfig(

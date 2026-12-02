@@ -7,7 +7,6 @@ from pathlib import Path
 from time import time_ns
 
 from relay_engine.application.ctrl_preparation import (
-    credential_selection,
     prepare_start,
     workspace_path,
 )
@@ -28,7 +27,6 @@ from relay_engine.infrastructure.ctrl_process import CtrlProcesses
 @dataclass(frozen=True, slots=True)
 class StartRequest:
     config_path: Path
-    matrix_credentials: Path | None = None
     wait_seconds: float = 30
 
     def __post_init__(self) -> None:
@@ -51,7 +49,7 @@ class ManagedStart:
 
     def _phase(self, state: CtrlState, phase: CtrlPhase, lock: CtrlLock) -> CtrlState:
         updated = CtrlState(
-            version=1, workspace=state.workspace, launch_id=state.launch_id,
+            version=2, workspace=state.workspace, launch_id=state.launch_id,
             operation_id=state.operation_id, operation=state.operation, phase=phase,
             updated_at_ms=time_ns() // 1_000_000, previous_launch_id=state.previous_launch_id,
             interrupted_from=state.phase if phase == 'interrupted' else None,
@@ -63,10 +61,7 @@ class ManagedStart:
         intent = self.files.read(CtrlIntent, launch_id=state.launch_id)
         if intent is None:
             raise CtrlError('record')
-        if (intent.config_path != str(workspace_path(self.files, request.config_path))
-                or intent.credentials != credential_selection(
-                    self.files, request.matrix_credentials,
-                )):
+        if intent.config_path != str(workspace_path(self.files, request.config_path)):
             raise CtrlError('binding')
         with self.files.lock('reservation', launch_id=state.launch_id):
             return
@@ -129,7 +124,7 @@ class ManagedStart:
         self, lock: CtrlLock, intent: CtrlIntent, *, previous_launch_id: str | None = None,
     ) -> tuple[CtrlState, ChildProcess]:
         state = CtrlState(
-            version=1, workspace=self.files.workspace, launch_id=intent.launch_id,
+            version=2, workspace=self.files.workspace, launch_id=intent.launch_id,
             operation_id=intent.operation_id,
             operation='start' if previous_launch_id is None else 'reload', phase='prepared',
             updated_at_ms=time_ns() // 1_000_000, previous_launch_id=previous_launch_id,
@@ -191,8 +186,7 @@ class ManagedStart:
                             if isinstance(reservation, CtrlBusy):
                                 raise CtrlError('binding')
                     self.processes.preflight()
-                    intent = prepare_start(self.files, request.config_path,
-                                           matrix_credentials=request.matrix_credentials)
+                    intent = prepare_start(self.files, request.config_path)
                     state, owned = self._launch_locked(lock, intent)
                     created = True
             result = await self._observe(

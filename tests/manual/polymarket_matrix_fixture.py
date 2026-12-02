@@ -9,9 +9,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from relay_engine.domain.inbox import RoutingSnapshot
+from relay_engine.domain.matrix_onboarding import MatrixReady
+from relay_engine.domain.matrix_storage import MatrixStorageLayout
 from relay_engine.infrastructure.config_schema import (
     ClientConfig,
     EngineConfig,
+    MatrixConfig,
     RelayConfig,
     RetryConfig,
     RouteConfig,
@@ -21,6 +24,7 @@ from relay_engine.infrastructure.config_schema import (
 )
 from relay_engine.infrastructure.routing_snapshot import routing_snapshot_payload
 from tests.manual.entry_point_fixture import SourceEntryPoint
+from tests.manual.matrix_managed_fixture import MATRIX_CLIENT_ID, managed_matrix_identity
 from tests.manual.matrix_server import MatrixServer
 from tests.manual.polymarket_matrix_data import BODY_CANARY, DETAIL_CANARY, PICKLE_KEY
 from tests.manual.polymarket_matrix_gamma import GammaFeed
@@ -32,6 +36,8 @@ class PipelineFixture:
     config: Path
     database: Path
     snapshot: RoutingSnapshot
+    layout: MatrixStorageLayout
+    ready: MatrixReady = field(repr=False)
     environment: dict[str, str] = field(repr=False)
     canaries: tuple[str, ...] = field(repr=False)
 
@@ -63,7 +69,8 @@ def pipeline_fixture(
         polymarket_entry_point() as ep,
     ):
         root = Path(directory)
-        identity = server.provision("sender", "SENDER")
+        layout = MatrixStorageLayout(root / "matrix")
+        ready = managed_matrix_identity(layout, server, PICKLE_KEY)
         certificate = server.client_ssl_context.get_ca_certs(binary_form=True)[0]
         ca = root / "matrix-ca.pem"
         ca.write_text(ssl.DER_cert_to_PEM_cert(certificate), encoding="ascii")
@@ -74,23 +81,21 @@ def pipeline_fixture(
             "SSL_CERT_FILE": selected["SSL_CERT_FILE"],
             "LOOPBACK_HTTP_CA": selected["LOOPBACK_HTTP_CA"],
             "PHASE7_RELAY_PATH": str(relay_path.resolve()),
-            "MATRIX_HOMESERVER": server.url, "MATRIX_USER_ID": identity.user_id,
-            "MATRIX_DEVICE_ID": identity.device_id, "MATRIX_ACCESS_TOKEN": identity.access_token,
-            "MATRIX_PICKLE_KEY": PICKLE_KEY, "MATRIX_ROOM": server.room_id,
         }
         database = root / "inbox.db"
         config = RelayConfig(
             schema_version=1, storage=StorageConfig(sqlite_path=str(database)),
+            matrix=MatrixConfig(base_path=str(layout.base_path)),
             engine=EngineConfig(shutdown_grace_seconds=3),
             retry=RetryConfig(base_delay_seconds=1, max_delay_seconds=1),
             sources=(SourceConfig(
                 id="top10", plugin="loopback_polymarket", interval_seconds=1, timeout_seconds=4,
                 options={"endpoint": gamma.endpoint},
             ),),
-            clients=(ClientConfig(id="matrix", plugin="matrix_e2ee", options={
-                "crypto_store_path": str(root / "crypto"), "timeout_seconds": 4,
+            clients=(ClientConfig(id=MATRIX_CLIENT_ID, plugin="matrix_e2ee", options={
+                "timeout_seconds": 4,
             }),),
-            targets=(TargetConfig(id="room", client_id="matrix",
+            targets=(TargetConfig(id="room", client_id=MATRIX_CLIENT_ID,
                                   destination={"url_env": "MATRIX_ROOM"}),),
             routes=(RouteConfig(id="digest", source_ids=("top10",), target_ids=("room",)),),
         )
@@ -99,7 +104,7 @@ def pipeline_fixture(
         rules = json.dumps(routing_snapshot_payload(config).model_dump(mode="json"),
                            sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         snapshot = RoutingSnapshot(sha256(rules.encode()).hexdigest(), rules)
-        yield PipelineFixture(root, path, database, snapshot, environment, (
-            identity.access_token, PICKLE_KEY, server.url, gamma.endpoint, BODY_CANARY,
+        yield PipelineFixture(root, path, database, snapshot, layout, ready, environment, (
+            ready.access_token, PICKLE_KEY, server.url, gamma.endpoint, BODY_CANARY,
             DETAIL_CANARY, "fixture:", "plaintext_room",
         ))

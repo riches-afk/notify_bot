@@ -26,7 +26,7 @@ def invoke_controller(argv: Sequence[str] | None, parsers: CommandParsers) -> in
     try:
         with open_ctrl_files(outer.workspace, create=True) as files:
             commands = ControllerCommands(files, parsers, SessionSelection(
-                outer.config, outer.matrix_credentials,
+                outer.config,
             ))
             try:
                 if command is not None:

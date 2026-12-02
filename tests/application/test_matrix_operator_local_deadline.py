@@ -3,15 +3,19 @@ import json
 import os
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 from relay_engine.domain.matrix_errors import MatrixSessionError
+from relay_engine.domain.matrix_lifecycle import MatrixStorageError
 from relay_engine.infrastructure.matrix_state import open_matrix_state
+from relay_engine.infrastructure.matrix_storage import open_matrix_root
 from relay_engine.infrastructure.matrix_store_api import OlmAccount
-from tests.application.matrix_operator_fixture import CliResult, MatrixOperatorFixture
+from tests.application.matrix_operator_fixture import CliResult
+from tests.infrastructure.matrix_provision_fixture import MatrixProvisionBackendFixture
 
 
-class MatrixOperatorLocalDeadlineTests(MatrixOperatorFixture):
+class MatrixOperatorLocalDeadlineTests(MatrixProvisionBackendFixture):
     async def asyncSetUp(self) -> None:
         self.descriptors = frozenset(await asyncio.to_thread(os.listdir, "/proc/self/fd"))
         self.addAsyncCleanup(self.assert_cleanup)
@@ -45,11 +49,7 @@ class MatrixOperatorLocalDeadlineTests(MatrixOperatorFixture):
 
         async with await asyncio.start_server(connect, "127.0.0.1", 0) as server:
             self.environment["MATRIX_LOCAL_GATE_PORT"] = str(server.sockets[0].getsockname()[1])
-            script = Path(__file__).with_name("matrix_operator_local_gate.py")
-            launch = f"import runpy; runpy.run_path({str(script)!r}, run_name='__main__')"
-            task = asyncio.create_task(self.invoke(
-                "provision", "--target-id", "room", launch=launch,
-            ))
+            task = asyncio.create_task(self.invoke_backend(gated=True))
             writer: asyncio.StreamWriter | None = None
             timer: asyncio.TimerHandle | None = None
             try:
@@ -63,6 +63,10 @@ class MatrixOperatorLocalDeadlineTests(MatrixOperatorFixture):
                     self.inode = (self.path / "crypto.db").stat().st_ino
                     self.assertEqual([entry.kind for entry in self.server.records],
                                      ["whoami", "query"])
+                    with self.assertRaises(MatrixStorageError), open_matrix_root(
+                        self.layout, exclusive=True,
+                    ):
+                        self.fail("maintenance entered during unfinished local creation")
                     timer = loop.call_later(2.25, writer.write, b"R")
                     released = (await reader.readline()).decode("ascii").split()
                     self.assertEqual(released[0], "R")
@@ -72,6 +76,10 @@ class MatrixOperatorLocalDeadlineTests(MatrixOperatorFixture):
                     self.assertFalse(task.done())
                     with self.assertRaises(MatrixSessionError):
                         open_matrix_state(self.connection, self.path)
+                    with self.assertRaises(MatrixStorageError), open_matrix_root(
+                        self.layout, exclusive=True,
+                    ):
+                        self.fail("maintenance entered before physical crypto close")
                     writer.write(b"R")
                     await writer.drain()
                     self.assertEqual(await reader.readline(), b"F\n")
@@ -110,9 +118,9 @@ class MatrixOperatorLocalDeadlineTests(MatrixOperatorFixture):
 
     async def test_preserves_identity_when_explicit_short_budget_expires(self) -> None:
         """Given slow work; When explicitly time limited; Then drain and resume the same keys."""
-        config = json.loads(self.config.read_text())
-        config["clients"][0]["options"]["timeout_seconds"] = 2
-        self.config.write_text(json.dumps(config))
+        self.settings = replace(self.settings, options=self.settings.options.model_copy(update={
+            "timeout_seconds": 2,
+        }))
         result = await self.delayed_provision()
         self.assertEqual(result.code, 1)
         self.assertEqual(json.loads(result.stdout), {"result": "failed", "category": "transient"})
@@ -120,7 +128,7 @@ class MatrixOperatorLocalDeadlineTests(MatrixOperatorFixture):
         self.assertEqual(self.server.device_keys, {})
         self.assertNotIn("upload", [entry.kind for entry in self.server.records])
         self.assertFalse(self.account().shared)
-        resumed = await self.invoke("provision", "--target-id", "room", "--resume")
+        resumed = await self.invoke_backend(resume=True)
         self.assertEqual(resumed.code, 0, resumed.stdout + resumed.stderr)
         self.assertEqual(json.loads(resumed.stdout)["state"], "shared")
         self.assertEqual(self.local_keys(), (self.before["ed25519"], self.before["curve25519"]))

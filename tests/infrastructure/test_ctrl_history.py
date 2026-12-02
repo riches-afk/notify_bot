@@ -25,7 +25,7 @@ def test_filters_memory_and_disk_when_legacy_and_submitted_lines_contain_secrets
     with open_ctrl_files(tmp_path, create=True) as files:
         path = tmp_path / 'runtime/notify_bot_ctrl/history.jsonl'
         path.write_bytes(b'+CANARY\n{broken\n\xff\n' + b'\n'.join(
-            json.dumps({'version': 1, 'line': line}).encode()
+            json.dumps({'version': 2, 'line': line}).encode()
             for line in ('status', 'status -c CANARY')) + b'\n')
         path.chmod(0o600)
         # When loading actual prompt history and appending an unsafe submission.
@@ -53,7 +53,7 @@ def test_omits_history_when_real_parser_requires_missing_named_options(
     with open_ctrl_files(tmp_path, create=True) as files:
         path = tmp_path / 'runtime/notify_bot_ctrl/history.jsonl'
         entries = ('status', line) if loaded else ('status',)
-        path.write_text(''.join(json.dumps({'version': 1, 'line': entry}) + '\n'
+        path.write_text(''.join(json.dumps({'version': 2, 'line': entry}) + '\n'
                                 for entry in entries))
         path.chmod(0o600)
         # When actual prompt history loads the old entry or receives a new submission.
@@ -88,8 +88,9 @@ def test_scrubs_owned_disk_when_legacy_canary_is_loaded_without_append(tmp_path:
     # Given legacy/corrupt and versioned canaries before any new submission.
     with open_ctrl_files(tmp_path, create=True) as files:
         path = tmp_path / 'runtime/notify_bot_ctrl/history.jsonl'
-        path.write_bytes(b'+CANARY\n{"version":1,"line":"status -c CANARY"}\n'
-                         b'{"version":1,"line":"status"}\n')
+        path.write_bytes(b'+CANARY\n{"version":2,"line":"status -c CANARY"}\n'
+                         b'{"version":1,"line":"start"}\n'
+                         b'{"version":2,"line":"status"}\n')
         path.chmod(0o600)
         # When the actual prompt history loads; Then sanitization already reaches disk.
         history = PromptHistory(CtrlHistory(files))

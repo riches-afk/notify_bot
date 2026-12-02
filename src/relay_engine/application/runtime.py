@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import Mapping
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from relay_engine.application.config_check import check_configuration
+from relay_engine.application.config_check import capture_configuration, check_configuration_text
+from relay_engine.application.matrix_runtime import open_matrix_runtime_root
 from relay_engine.application.network_runtime import preflight_network
 from relay_engine.application.polling_tasks import collect
 from relay_engine.application.runtime_hooks import ManagedPublisher, ManagedRuntimeHooks
@@ -20,7 +20,7 @@ from relay_engine.application.runtime_support import SessionFactory as SessionFa
 from relay_engine.application.runtime_tasks import RuntimeTasks
 from relay_engine.contracts.llm_debug import LlmDebugSink
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
-from relay_engine.domain.matrix_trust import RequiredMatrixRoom
+from relay_engine.domain.matrix_storage import parse_matrix_client_id
 
 if TYPE_CHECKING:
     from relay_engine.application.runtime_services import RuntimeServices
@@ -29,11 +29,9 @@ if TYPE_CHECKING:
 class Runtime:
     def __init__(
         self, config_path: Path, *, session_factory: SessionFactory | None = None,
-        matrix_credentials: Path | None = None,
         managed: ManagedRuntimeHooks | None = None,
     ) -> None:
         self._config_path = config_path
-        self._matrix_credentials = matrix_credentials
         self._managed = managed
         self._factory = streaming_session if session_factory is None else session_factory
         self._supplied_factory = session_factory is not None
@@ -81,30 +79,13 @@ class Runtime:
     async def _execute(self) -> None:
         if self._stop_requested:
             return
-        environment: Mapping[str, str] = os.environ
-        required_room: RequiredMatrixRoom | None = None
-        if self._matrix_credentials is None:
-            parsed = check_configuration(self._config_path)
-        else:
-            from relay_engine.application.matrix_credentials import matrix_credentials_context
-
-            context = matrix_credentials_context(
-                self._config_path, self._matrix_credentials,
-            )
-            environment = context.environment
-            required_room = context.required_room
-            parsed = check_configuration(self._config_path, environment=environment)
+        environment = os.environ
+        capture = capture_configuration(self._config_path)
         if self._stop_requested:
             return
         from relay_engine.infrastructure.secrets import SecretResolver
 
-        config = parsed.config
-        secrets = SecretResolver(environment)
-        proxy = preflight_network(config, secrets=secrets)
-        if proxy is not None and self._supplied_factory:
-            raise ConfigurationError(
-                "network.proxy", "supplied session factory cannot enforce global proxy",
-            )
+        config = capture.config
         from relay_engine.application.runtime_services import RuntimeServices
         from relay_engine.infrastructure.runtime_sidecar import open_runtime_owner
         from relay_engine.infrastructure.sqlite_connection import SqliteSettings
@@ -124,9 +105,27 @@ class Runtime:
         resources = AsyncExitStack()
         completed = False
         try:
+            root = resources.enter_context(open_matrix_runtime_root(config, client_ids=frozenset()))
             publisher = await resources.enter_async_context(open_runtime_owner(settings.database))
             if self._managed is not None:
+                self._managed.verify_configuration()
+                verify_database_binding(settings.database, self._managed.expected_database)
                 publisher = ManagedPublisher(publisher, self._managed)
+            if root is not None:
+                for client in config.clients:
+                    if client.plugin == "matrix_e2ee":
+                        root.require_active(parse_matrix_client_id(client.id))
+            if self._stop_requested:
+                completed = True
+                return
+            checked = check_configuration_text(capture.text, environment=environment)
+            parsed = checked.parsed
+            secrets = SecretResolver(environment)
+            proxy = preflight_network(parsed.config, secrets=secrets)
+            if proxy is not None and self._supplied_factory:
+                raise ConfigurationError(
+                    "network.proxy", "supplied session factory cannot enforce global proxy",
+                )
             if not self._stop_requested:
                 self._services = RuntimeServices(
                     parsed, settings, publisher=publisher, tasks=self._tasks,
@@ -136,7 +135,7 @@ class Runtime:
 
                 def bind_logger(sink: LlmDebugSink) -> SessionFactory:
                     return bind_streaming_session(
-                        diagnostics, required_matrix_room=required_room,
+                        diagnostics, matrix_contexts=checked.matrix_contexts,
                         llm_config_path=self._config_path, llm_environment=environment,
                         llm_debug_sink=sink,
                     )

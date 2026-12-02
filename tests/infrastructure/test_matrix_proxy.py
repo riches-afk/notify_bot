@@ -169,10 +169,11 @@ class MatrixProxyTests(IsolatedAsyncioTestCase):
 
 class MatrixOperationProxyConfigTests(TestCase):
     def setUp(self) -> None:
-        temporary = TemporaryDirectory()
+        temporary = TemporaryDirectory(prefix="matrix-operation-proxy-")
         self.addCleanup(temporary.cleanup)
         self.path = Path(temporary.name) / "relay.yaml"
-        self.text = """schema_version: 1
+        self.text = f"schema_version: 1\nmatrix: {{base_path: {self.path.parent / 'matrix'}}}\n"
+        self.text += """
 network:
   proxy:
     enabled: true
@@ -180,14 +181,14 @@ network:
     username_env: MISSING_PROXY_USERNAME
     password_env: MISSING_PROXY_PASSWORD
 clients:
-  - {id: matrix, plugin: matrix_e2ee, options: {crypto_store_path: ./operator-state}}
+  - {id: '18446744073709551615', plugin: matrix_e2ee, options: {}}
   - {id: other, plugin: apprise, enabled: false}
 sources:
   - {id: source, plugin: custom_source, enabled: false}
 targets:
-  - {id: room, client_id: matrix, destination: {url_env: MISSING_MATRIX_ROOM}}
+  - {id: room, client_id: '18446744073709551615', destination: {url_env: MISSING_MATRIX_ROOM}}
 """
-        self.selection = MatrixOperationSelection(self.path, "matrix", "room")
+        self.selection = MatrixOperationSelection(self.path, "18446744073709551615", "room")
 
     def test_projects_proxy_when_offline_inspector_skips_network_validation(self) -> None:
         """Given offline incompatible bindings; When reading; Then project unresolved proxy."""

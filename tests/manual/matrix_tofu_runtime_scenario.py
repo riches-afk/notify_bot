@@ -44,12 +44,11 @@ class TofuRuntimeReport(BaseModel):
 
 
 async def run_case(relay_path: Path, *, baseline_present: bool) -> TofuRuntimeReport:
-    runtime_root = await asyncio.to_thread(os.path.abspath, "runtime")
     relay_root = await asyncio.to_thread(relay_path.resolve)
     previous = os.umask(0o077)
     try:
         with (
-            TemporaryDirectory(dir=runtime_root, prefix="matrix-tofu-runtime-") as directory,
+            TemporaryDirectory(prefix="matrix-tofu-runtime-") as directory,
             patch("tempfile.tempdir", directory), matrix_logging_scope(),
         ):
             return await _run_case(relay_root, baseline_present=baseline_present)
@@ -64,7 +63,7 @@ async def _run_case(relay_path: Path, *, baseline_present: bool) -> TofuRuntimeR
             async with matrix_peer(server, receiver_id, fixture.root / "receiver") as receiver:
                 ready = ready_credentials(fixture)
                 driver = TofuCliDriver(fixture, relay_path, ready)
-                await driver.matrix("provision", "--target-id", "room")
+                await driver.matrix("provision", "--target-id", "room", "--resume")
                 await driver.trust("RECEIVER", receiver.identity_keys)
                 if baseline_present:
                     outsider_id = server.provision("outsider", "OUTSIDER")
@@ -78,7 +77,8 @@ async def _run_case(relay_path: Path, *, baseline_present: bool) -> TofuRuntimeR
                     server.members["@empty:fixture.invalid"] = "join"
                     initialize_baseline(server, ready)
                 identity_before = await driver.matrix("inspect")
-                crypto_inode = (fixture.root / "crypto" / "crypto.db").stat().st_ino
+                crypto = Path(ready.crypto_store_path) / "crypto.db"
+                crypto_inode = crypto.stat().st_ino
                 credentials_before = driver.credentials.read_bytes()
                 body_hash = None
                 with matrix_trace(server) as trace:
@@ -128,8 +128,8 @@ async def _run_case(relay_path: Path, *, baseline_present: bool) -> TofuRuntimeR
                         assert trace.counts["plaintext_room"] == 0
                     identity_after = await driver.matrix("inspect")
                     retained = identity_before == identity_after and crypto_inode == (
-                        fixture.root / "crypto" / "crypto.db"
-                    ).stat().st_ino
+                        crypto.stat().st_ino
+                    )
                     assert retained, "identity_changed"
                     assert driver.credentials.read_bytes() == credentials_before
                     assert rows(fixture.database, "SELECT COUNT(*) FROM dead_letters") == ((1,),)

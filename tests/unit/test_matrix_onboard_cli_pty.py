@@ -14,11 +14,11 @@ class MatrixOnboardCliPtyTests(IsolatedAsyncioTestCase):
         """Given a real PTY without config; When requesting help; Then exit zero without input."""
         environment = {**os.environ, "PYTHONPATH": "src", "PYTHONDONTWRITEBYTECODE": "1"}
 
-        async with onboard_process(("--help",), environment) as child:
+        async with onboard_process(("matrix", "login", "--help"), environment) as child:
             self.assertEqual(await child.finish(), 0)
 
     async def test_publishes_ready_when_only_login_and_room_are_supplied(self) -> None:
-        """Given verified TLS and idle peers; When using the actual PTY script; Then ready."""
+        """Given verified TLS and idle peers; When using main through a PTY; Then ready."""
         async with (
             onboard_scenario() as fixture,
             onboard_process(fixture.arguments(), fixture.environment()) as child,
@@ -30,7 +30,7 @@ class MatrixOnboardCliPtyTests(IsolatedAsyncioTestCase):
             fixture.assert_passive()
 
     async def test_refuses_login_when_mxid_is_invalid(self) -> None:
-        """Given an invalid MXID; When typed into the script; Then no discovery/login occurs."""
+        """Given an invalid MXID; When typed into main; Then no discovery/login occurs."""
         async with (
             onboard_scenario(peers=0) as fixture,
             onboard_process(fixture.arguments(), fixture.environment()) as child,
@@ -40,7 +40,7 @@ class MatrixOnboardCliPtyTests(IsolatedAsyncioTestCase):
             self.assertEqual(await child.finish(), 1)
             self.assertEqual(fixture.server.login_attempt_count, 0)
             self.assertFalse(fixture.server.onboarding_records)
-            self.assertFalse(fixture.credentials.exists())
+            self.assertFalse(fixture.credential_files)
             fixture.assert_private_output(child)
             fixture.assert_passive()
 
@@ -56,7 +56,7 @@ class MatrixOnboardCliPtyTests(IsolatedAsyncioTestCase):
             child.send("no\n")
             self.assertEqual(await child.finish(), 1)
             self.assertEqual(fixture.server.login_attempt_count, 0)
-            self.assertFalse(fixture.credentials.exists())
+            self.assertFalse(fixture.credential_files)
             self.assertNotIn("Password:", child.output)
             fixture.assert_private_output(child)
             fixture.assert_passive()
@@ -73,11 +73,11 @@ class MatrixOnboardCliPtyTests(IsolatedAsyncioTestCase):
                 fixture.assert_private_output(child)
                 fixture.assert_passive()
             async with onboard_process(
-                ("run", "-c", str(fixture.config_path), "--matrix-credentials",
-                 str(fixture.credentials)), fixture.environment(), script=False,
-            ) as engine:
-                self.assertEqual(await engine.finish(), 1)
-                fixture.assert_private_output(engine)
+                fixture.arguments(resume=True), fixture.environment(),
+            ) as resumed:
+                self.assertEqual(await resumed.finish(), 1)
+                self.assertFalse(fixture.config.clients)
+                fixture.assert_private_output(resumed)
                 fixture.assert_passive()
 
     async def test_restores_terminal_when_repeated_signals_interrupt_hidden_password(self) -> None:

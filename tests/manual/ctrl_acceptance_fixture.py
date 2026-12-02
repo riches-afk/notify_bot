@@ -25,13 +25,12 @@ CHECKPOINT: Final = '{"cursor":"ctrl-t8-explicit-cursor","revision":7}'
 def acceptance_workspace() -> Iterator[Path]:
     """Retain synthetic evidence only when the caller explicitly selects a parent."""
     retained = os.environ.get('CTRL_T8_EVIDENCE')
-    parent = Path(retained) if retained else ROOT / 'runtime'
     with ExitStack() as stack:
         if retained:
-            directory = mkdtemp(prefix='ctrl-t8-acceptance-', dir=parent)
+            directory = mkdtemp(prefix='ctrl-t8-acceptance-', dir=retained)
         else:
             directory = stack.enter_context(TemporaryDirectory(
-                prefix='ctrl-t8-acceptance-', dir=parent,
+                prefix='ctrl-t8-acceptance-',
             ))
         workspace = Path(directory).resolve()
         (workspace / 'runtime').mkdir(mode=0o700)

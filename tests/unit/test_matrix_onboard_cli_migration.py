@@ -1,15 +1,15 @@
 from unittest import IsolatedAsyncioTestCase
 
 from tests.manual.matrix_onboard_fixture import onboard_scenario
-from tests.manual.matrix_onboard_flows import legacy_conversion
+from tests.manual.matrix_onboard_flows import reject_mode_conversion
 
 
 class MatrixOnboardCliMigrationTests(IsolatedAsyncioTestCase):
-    async def test_converts_retained_legacy_when_resume_and_migration_are_explicit(self) -> None:
-        """Given legacy ready without roster; When explicitly converting in the PTY; Then v2."""
+    async def test_preserves_sas_identity_when_another_trust_mode_is_requested(self) -> None:
+        """Given SAS Ready; When TOFU resume is requested; Then reject the mode change."""
         async with onboard_scenario() as fixture:
-            ready = await legacy_conversion(fixture)
+            ready = await reject_mode_conversion(fixture)
 
-            self.assertEqual(ready.schema_version, 2)
+            self.assertEqual(ready.schema_version, 1)
             self.assertEqual(fixture.server.login_count, 1)
             fixture.assert_passive()

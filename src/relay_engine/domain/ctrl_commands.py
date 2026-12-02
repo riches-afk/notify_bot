@@ -2,8 +2,7 @@ from dataclasses import dataclass, replace
 from typing import Final, Literal, assert_never
 
 type CommandKind = Literal[
-    'legacy', 'start', 'preflight', 'config_use', 'credentials_use',
-    'credentials_clear', 'settings', 'onboarding', 'help',
+    'legacy', 'start', 'preflight', 'config_use', 'settings', 'help',
     'stop', 'wait', 'recover', 'process_status', 'reload',
     'logs', 'history', 'history_clear', 'exit',
 ]
@@ -12,7 +11,6 @@ type CommandKind = Literal[
 @dataclass(frozen=True, slots=True)
 class ForegroundCommand:
     argv: tuple[str, ...]
-    mode: Literal['legacy', 'onboarding'] = 'legacy'
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,8 +36,6 @@ class Command:
 
 
 CONFIG: Final = CommandOption(('-c', '--config'), 'path')
-CREDENTIALS: Final = CommandOption(('--matrix-credentials',), 'path')
-ENVIRONMENT: Final = CommandOption(('--environment-only',))
 WAIT: Final = CommandOption(('--wait-seconds',), 'seconds')
 EXIT_OPTIONS: Final = (CommandOption(('--stop',)), replace(WAIT, requires=('--stop',)))
 LIMIT: Final = CommandOption(('--limit',), 'integer')
@@ -48,12 +44,7 @@ TARGET: Final = CommandOption(('--target-id',), 'text', required=True)
 USER: Final = CommandOption(('--user-id',), 'text', required=True)
 DEVICE: Final = CommandOption(('--device-id',), 'text', required=True)
 RESUME: Final = CommandOption(('--resume',))
-ONBOARDING: Final = (
-    CONFIG, CommandOption(('--credentials', '--matrix-credentials'), 'path', required=True),
-    replace(TARGET, required=False), RESUME,
-    CommandOption(('--trust-mode',), 'choice', ('sas', 'tofu')),
-    CommandOption(('--migrate-tofu',)),
-)
+TRUST_MODE: Final = CommandOption(('--trust-mode',), 'choice', ('sas', 'tofu'))
 COMMANDS: Final = (
     Command(('help',), 'help', 'Show command help without side effects.', operands=('command',)),
     Command(('history',), 'history', 'Show admitted whole-line command history.'),
@@ -63,7 +54,7 @@ COMMANDS: Final = (
     Command(('exit',), 'exit', 'Leave the console; detached Runtime continues.', EXIT_OPTIONS),
     Command(('quit',), 'exit', 'Leave the console; detached Runtime continues.', EXIT_OPTIONS),
     Command(('start',), 'start', 'Start or observe a detached Runtime.',
-            (CONFIG, CREDENTIALS, ENVIRONMENT, WAIT)),
+            (CONFIG, WAIT)),
     Command(('stop',), 'stop', 'Gracefully stop recorded launch; stopped is a successful no-op.',
             (WAIT,)),
     Command(('wait',), 'wait', 'Observe startup or physical shutdown without signaling or replay.',
@@ -72,25 +63,23 @@ COMMANDS: Final = (
     Command(('process', 'status'), 'process_status',
             'Observe recorded process evidence or an external Runtime; never adopt it.'),
     Command(('reload',), 'reload', 'Preflight, physically stop, then start a fresh replacement.',
-            (CONFIG, CREDENTIALS, ENVIRONMENT, WAIT)),
+            (CONFIG, WAIT)),
     Command(('config', 'use'), 'config_use', 'Select an existing local configuration.',
             operands=('path',)),
     Command(('config', 'preflight'), 'preflight', 'Validate locally without provider or inbox I/O.',
-            (CONFIG, CREDENTIALS, ENVIRONMENT)),
-    Command(('credentials', 'use'), 'credentials_use', 'Select a private file reference only.',
-            operands=('path',)),
-    Command(('credentials', 'clear'), 'credentials_clear', 'Clear the selected reference.'),
+            (CONFIG,)),
     Command(('settings', 'show'), 'settings', 'Show paths and observation wait defaults.'),
-    Command(('matrix', 'login'), 'onboarding',
-            'Onboard in foreground; require --credentials / --matrix-credentials output.',
-            ONBOARDING, requires_idle=True),
-    Command(('matrix', 'resume'), 'onboarding',
-            'Resume retained identity; require --credentials / --matrix-credentials output.',
-            ONBOARDING, requires_idle=True),
-    Command(('run',), 'legacy',
-            'Run attached through drain; --environment-only skips selected credentials.',
-            (CONFIG, CREDENTIALS, ENVIRONMENT), requires_idle=True),
-    Command(('config', 'check'), 'legacy', 'Validate ambient names without run credentials.',
+    Command(('matrix', 'login'), 'legacy', 'Create a managed Matrix identity in foreground.',
+            (CONFIG, replace(TARGET, required=False), TRUST_MODE), requires_idle=True),
+    Command(('matrix', 'resume'), 'legacy', 'Resume an explicitly selected managed identity.',
+            (CONFIG, CLIENT, TRUST_MODE), requires_idle=True),
+    Command(('matrix', 'lsid'), 'legacy', 'List managed Matrix identities offline.', (CONFIG,)),
+    Command(('matrix', 'deleteid'), 'legacy',
+            'Show the deletion manifest and request confirmation.',
+            (CONFIG,), ('client_id',), requires_idle=True),
+    Command(('run',), 'legacy', 'Run attached through physical drain.',
+            (CONFIG,), requires_idle=True),
+    Command(('config', 'check'), 'legacy', 'Validate configuration and required environment names.',
             (CONFIG,)),
     Command(('status',), 'legacy', 'Read durable gauges and runtime observations.', (CONFIG,)),
     Command(('health',), 'legacy', 'Read runtime freshness and database access.', (CONFIG,)),
@@ -137,13 +126,13 @@ def command_guidance(command: Command) -> str:
                        'Startup observation defaults to 30 seconds.')
             suffix = ' -c runtime/relay.yaml --wait-seconds 30'
         case 'reload':
-            effects = ('Uses recorded config/credentials unless explicitly overridden here. '
+            effects = ('Uses recorded config unless explicitly overridden here. '
                        'Preflights before stopping; replacement requires physical old exit. '
                        'No active launch returns 1 with action start. '
                        'Default whole budget: 60 seconds.')
             suffix = ' --wait-seconds 60'
         case 'stop':
-            effects = ('Stops the recorded process independently of current YAML/credentials. '
+            effects = ('Stops the recorded process independently of current YAML. '
                        'Exit 0 requires physical exit and reservation release, '
                        'or no active launch. '
                        'Default observation: 60 seconds; pending shutdown returns 1 and continues.')
@@ -163,13 +152,9 @@ def command_guidance(command: Command) -> str:
                        'External processes are never adopted/signaled. '
                        'Unresolved evidence returns 1.')
         case 'preflight':
-            suffix = ' -c runtime/relay.yaml --environment-only'
+            suffix = ' -c runtime/relay.yaml'
         case 'config_use':
             suffix = ' runtime/relay.yaml'
-        case 'credentials_use':
-            suffix = ' runtime/matrix/credentials.json'
-        case 'onboarding':
-            suffix = ' -c runtime/relay.yaml --credentials runtime/matrix/credentials.json'
         case 'logs':
             effects = ('Reads only the recorded launch; default last 100 lines, range 1..1000. '
                        'Follow stays pinned to that launch; Ctrl-C returns to the prompt.')
@@ -194,7 +179,7 @@ def command_guidance(command: Command) -> str:
             if any('--output' in option.names for option in command.options):
                 suffix += ' --output runtime/backup.db'
             suffix += ''.join(' ' + operand.upper() for operand in command.operands)
-        case 'credentials_clear' | 'settings' | 'help' | 'history' | 'history_clear':
+        case 'settings' | 'help' | 'history' | 'history_clear':
             suffix = ''
         case unreachable:
             assert_never(unreachable)

@@ -8,11 +8,9 @@ from relay_engine.application.runtime_hooks import ManagedRuntimeHooks
 
 
 def run(
-    config_path: Path, *, matrix_credentials: Path | None = None,
-    managed: ManagedRuntimeHooks | None = None,
+    config_path: Path, *, managed: ManagedRuntimeHooks | None = None,
 ) -> None:
-    runtime = (Runtime(config_path, matrix_credentials=matrix_credentials) if managed is None
-               else Runtime(config_path, matrix_credentials=matrix_credentials, managed=managed))
+    runtime = Runtime(config_path) if managed is None else Runtime(config_path, managed=managed)
 
     def stop(signum: int, frame: FrameType | None) -> None:
         runtime._signal_stop()

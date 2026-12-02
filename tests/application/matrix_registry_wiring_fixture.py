@@ -1,17 +1,18 @@
 import asyncio
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
 import yaml
 
+from relay_engine.domain.matrix_storage import MatrixStorageLayout
 from relay_engine.domain.models import DeliveryRequest, TextContent
 from relay_engine.domain.repository import DeliveryCandidate
 from relay_engine.infrastructure.config import parse_configuration
+from relay_engine.infrastructure.matrix_storage import open_matrix_root
 from relay_engine.infrastructure.registry import builtin_registry
+from tests.application.matrix_credentials_fixture import ManagedMatrixCredentialsFixture
 from tests.clients.matrix_fixture import MatrixSecrets
 from tests.unit.matrix_config_fixture import matrix_text
 
@@ -35,18 +36,27 @@ def matrix_preflight_guard(*, inbox: bool = True) -> Iterator[None]:
         yield
 
 
-class MatrixRegistryWiringFixture(IsolatedAsyncioTestCase):
+class MatrixRegistryWiringFixture(ManagedMatrixCredentialsFixture, IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.directory = Path(temporary.name)
-        self.store = self.directory / "missing-crypto"
+        super().setUp()
+        self.directory = self.root
+        self.store = self.crypto
         self.database = self.directory / "inbox.db"
         self.config_path = self.directory / "relay.yaml"
         self.secrets = MatrixSecrets()
-        self.parsed = parse_configuration(matrix_text({
-            "crypto_store_path": str(self.store), "timeout_seconds": 17,
-        }), builtin_registry(), self.secrets.values)
+        with open_matrix_root(MatrixStorageLayout(self.base)):
+            pass
+        self.ready_files(
+            homeserver=self.secrets.values["MATRIX_HOMESERVER"],
+            user_id=self.secrets.values["MATRIX_USER_ID"],
+            device_id=self.secrets.values["MATRIX_DEVICE_ID"],
+            access_token=self.secrets.values["MATRIX_ACCESS_TOKEN"],
+            pickle_key=self.secrets.values["MATRIX_PICKLE_KEY"],
+            room_id=self.secrets.values["MATRIX_ROOM_ID"],
+        )
+        self.parsed = parse_configuration(matrix_text({"timeout_seconds": 17}).replace(
+            "matrix: {}", f"matrix: {{base_path: {self.base}}}",
+        ), builtin_registry(), {})
         self.snapshot = self.parsed.snapshot
         self.config = self.parsed.config.model_copy(update={
             "storage": self.parsed.config.storage.model_copy(update={
@@ -56,7 +66,7 @@ class MatrixRegistryWiringFixture(IsolatedAsyncioTestCase):
         self.candidate = DeliveryCandidate(DeliveryRequest(
             delivery_id="delivery", event_id="event", route_id="route", target_id="alerts",
             destination={"url_env": "MATRIX_ROOM_ID"}, content=TextContent(text="synthetic"),
-        ), "notices", self.snapshot.config_hash)
+        ), self.client_id, self.snapshot.config_hash)
 
     def write_config(self) -> None:
         self.config_path.write_text(
@@ -65,22 +75,22 @@ class MatrixRegistryWiringFixture(IsolatedAsyncioTestCase):
 
 
 def cold_matrix_runtime_probe() -> None:
-    with TemporaryDirectory() as directory, matrix_preflight_guard():
+    fixture = MatrixRegistryWiringFixture()
+    fixture.setUp()
+    try:
         from relay_engine.application.client_runtime import open_client_runtime
         from relay_engine.clients.matrix_e2ee import MatrixClient
 
-        secrets = MatrixSecrets()
-        parsed = parse_configuration(matrix_text({
-            "crypto_store_path": str(Path(directory) / "missing-crypto"),
-        }), builtin_registry(), secrets.values)
-
         async def exercise() -> None:
-            with patch.object(MatrixClient, "send", side_effect=AssertionError("preflight send")):
-                async with open_client_runtime(parsed.config, secrets=secrets) as runtime:
-                    assert isinstance(runtime.clients["notices"], MatrixClient)
-                    assert secrets.lookups == []
-                    await runtime.bindings.validate_routing_snapshot(parsed.snapshot)
-            assert set(secrets.lookups) == set(secrets.values)
+            with (matrix_preflight_guard(), patch.object(
+                MatrixClient, "send", side_effect=AssertionError("preflight send"),
+            )):
+                async with open_client_runtime(fixture.config, secrets=fixture.secrets) as runtime:
+                    assert isinstance(runtime.clients[fixture.client_id], MatrixClient)
+                    await runtime.bindings.validate_routing_snapshot(fixture.snapshot)
+            assert fixture.secrets.lookups == []
 
         asyncio.run(exercise())
-        assert list(Path(directory).iterdir()) == []
+        assert not fixture.database.exists()
+    finally:
+        fixture.doCleanups()

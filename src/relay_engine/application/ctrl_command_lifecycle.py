@@ -55,13 +55,8 @@ class CommandLifecycle:
                                               read_settings(self.files).stop_wait_seconds),
                             )
                         case 'reload':
-                            credentials: Path | None | Literal['inherit'] = 'inherit'
-                            if arguments.environment_only:
-                                credentials = None
-                            elif arguments.matrix_credentials is not None:
-                                credentials = arguments.matrix_credentials
                             reloaded = await ManagedReload(self.files, self.processes).reload(
-                                ReloadRequest(arguments.config, credentials,
+                                ReloadRequest(arguments.config,
                                               arguments.wait_seconds or
                                               read_settings(self.files).stop_wait_seconds),
                             )

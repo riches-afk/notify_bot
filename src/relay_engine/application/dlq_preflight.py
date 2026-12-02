@@ -36,11 +36,11 @@ async def validate_requeue(
             ))
         case unreachable:
             assert_never(unreachable)
-    async with open_client_runtime(
-        config, secrets=SecretResolver() if secrets is None else secrets,
-        registry=registry, client_ids=client_ids,
-    ) as runtime:
-        try:
+    try:
+        async with open_client_runtime(
+            config, secrets=SecretResolver() if secrets is None else secrets,
+            registry=registry, client_ids=client_ids,
+        ) as runtime:
             match context:
                 case DeliveryRequeueContext():
                     await runtime.bindings.validate_candidate(DeliveryCandidate(
@@ -50,5 +50,5 @@ async def validate_requeue(
                     await runtime.bindings.validate_routing_snapshot(context.snapshot)
                 case unreachable_context:
                     assert_never(unreachable_context)
-        except ConfigurationError:
-            raise SendError("permanent", code="client_incompatible") from None
+    except ConfigurationError:
+        raise SendError("permanent", code="client_incompatible") from None

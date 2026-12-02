@@ -29,7 +29,7 @@ def test_latches_stop_before_runtime_when_request_precedes_or_follows_registrati
             with files.lock() as controller:
                 assert isinstance(controller, CtrlLock)
                 original(files, CtrlStopRequest(
-                    version=1, workspace=files.workspace, launch_id=intent.launch_id,
+                    version=2, workspace=files.workspace, launch_id=intent.launch_id,
                     operation_id='stop-1', requested_at_ms=1,
                 ), controller)
 
@@ -47,7 +47,7 @@ def test_latches_stop_before_runtime_when_request_precedes_or_follows_registrati
             child = ManagedChild(files, intent, reservation)
             try:
                 # When bootstrap registers, the request must be consumed before parsing/config I/O.
-                with (patch('relay_engine.application.runtime.check_configuration',
+                with (patch('relay_engine.application.runtime.capture_configuration',
                             side_effect=AssertionError('Runtime work before stop latch')),
                       patch.object(CtrlFiles, 'write', write if phase == 'after' else original)):
                     run(Path(intent.config_path), managed=child.hooks)
@@ -73,7 +73,7 @@ def test_registration_failure_prevents_engine_when_atomic_publish_fails(tmp_path
                 # When bootstrap invokes the real registration hook, Runtime must not enter.
                 with (patch('relay_engine.infrastructure.ctrl_records.os.replace',
                             side_effect=OSError('private-error-canary')),
-                      patch('relay_engine.application.runtime.check_configuration',
+                      patch('relay_engine.application.runtime.capture_configuration',
                             side_effect=AssertionError('unregistered Runtime')),
                       pytest.raises(CtrlError) as raised):
                     run(Path(intent.config_path), managed=child.hooks)

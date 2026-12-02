@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 from relay_engine.application.client_runtime import open_client_runtime
 from relay_engine.application.delivery import _jitter
 from relay_engine.application.delivery_dispatcher import now_ms
+from relay_engine.application.matrix_credentials import MatrixCredentialsContext
+from relay_engine.application.matrix_runtime import open_matrix_runtime_root
 from relay_engine.application.polling_session import PollingSession as PollingSession
 from relay_engine.application.polling_tasks import collect
 from relay_engine.application.polymarket_llm_runtime import open_polymarket_llm
@@ -24,6 +26,7 @@ from relay_engine.contracts.scheduler import PollingScheduler, PollJob
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
 from relay_engine.domain.errors import ConfigurationError, SendError
+from relay_engine.domain.matrix_storage import MatrixClientId
 from relay_engine.domain.routing_retry import RoutingRetryPolicy
 from relay_engine.infrastructure.config import ParsedConfiguration, _snapshot, _validate_references
 from relay_engine.infrastructure.polling_scheduler import ApsPollingScheduler
@@ -43,6 +46,7 @@ async def open_polling(
     max_decoded_response_bytes: int = 33_554_432,
     clock: Callable[[], int] = now_ms, jitter: Callable[[], float] = _jitter,
     diagnostics: DiagnosticObserver | None = None,
+    matrix_contexts: Mapping[MatrixClientId, MatrixCredentialsContext] | None = None,
     llm_service: LlmService | None = None, llm_config_path: Path | None = None,
     llm_environment: Mapping[str, str] | None = None,
     llm_debug_sink: LlmDebugSink | None = None,
@@ -65,6 +69,7 @@ async def open_polling(
     session_owner: PollingSession | None = None
     completed = False
     try:
+        resources.enter_context(open_matrix_runtime_root(config))
         llm_opener = (open_polymarket_llm if config.llm is None or not config.llm.debug
                       or llm_debug_sink is None else partial(
                           open_polymarket_llm, llm_debug_sink=llm_debug_sink,
@@ -82,7 +87,7 @@ async def open_polling(
             max_event_bytes=effective_settings.max_event_bytes,
         ))
         runtime = await resources.enter_async_context(open_client_runtime(
-            config, secrets=secrets, registry=registry,
+            config, secrets=secrets, registry=registry, matrix_contexts=matrix_contexts,
         ))
         compiler = RoutingCompiler(runtime.registry)
         compiler.compile(parsed.snapshot)

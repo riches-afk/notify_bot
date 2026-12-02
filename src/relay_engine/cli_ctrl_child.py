@@ -19,8 +19,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         child = prepare_child(args.workspace, args.launch_id, args.reservation_fd)
-        run(Path(child.intent.config_path), matrix_credentials=child.matrix_credentials,
-            managed=child.hooks)
+        run(Path(child.intent.config_path), managed=child.hooks)
     except (CtrlError, ConfigurationError, ValueConstraintError, StorageError, RuntimeStateError):
         print('managed runtime failed', file=sys.stderr)
         return 1

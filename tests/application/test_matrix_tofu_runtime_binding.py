@@ -4,13 +4,13 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from relay_engine.application.matrix_credentials import (
-    matrix_credentials_context,
-    matrix_credentials_environment,
+    load_matrix_credentials,
 )
 from relay_engine.application.matrix_runtime import create_matrix_session
 from relay_engine.application.runtime import Runtime
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.domain.matrix_options import MatrixOptions
+from relay_engine.domain.matrix_storage import parse_matrix_client_id
 from relay_engine.domain.matrix_trust import RequiredMatrixRoom
 from relay_engine.domain.network import Socks5Proxy
 from relay_engine.infrastructure.matrix_onboarding_files import read_matrix_credentials
@@ -18,6 +18,12 @@ from tests.application.matrix_credentials_fixture import MatrixCredentialsFixtur
 
 
 class MatrixTofuCredentialsBindingTests(MatrixCredentialsFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        self.crypto.mkdir(mode=0o700, parents=True)
+        self.crypto.parent.chmod(0o700)
+        (self.crypto / "crypto.db").touch(mode=0o600)
+
     def test_preserves_private_intent_when_loading_each_credential_version_once(self) -> None:
         """Given either ready version; When loading once; Then keep v2 intent private."""
         self.write_config()
@@ -28,10 +34,14 @@ class MatrixTofuCredentialsBindingTests(MatrixCredentialsFixture):
                 patch("relay_engine.application.matrix_credentials.read_matrix_credentials",
                       wraps=read_matrix_credentials) as reader,
             ):
-                context = matrix_credentials_context(self.config_path, self.path)
+                context = load_matrix_credentials(self.config)[
+                    parse_matrix_client_id(self.config.clients[0].id)
+                ]
 
                 reader.assert_called_once_with(self.path)
-                self.assertEqual(dict(context.environment), {**self.environment, **self.expected})
+                self.assertEqual({name: context.secrets.get(name) for name in self.expected},
+                                 self.expected)
+                self.assertEqual(context.options.crypto_store_path, str(self.crypto))
                 self.assertEqual(dict(os.environ), self.environment)
             if version == 1:
                 self.assertIsNone(context.required_room)
@@ -42,28 +52,6 @@ class MatrixTofuCredentialsBindingTests(MatrixCredentialsFixture):
                 ))
                 self.assertEqual(repr(context.required_room), "RequiredMatrixRoom()")
             self.assertEqual(repr(context), "MatrixCredentialsContext()")
-
-    def test_keeps_mapping_api_when_existing_environment_caller_loads_v2(self) -> None:
-        """Given v2 credentials; When using the old mapping API; Then return only normal names."""
-        self.write_config()
-        self.raw_file(self.payload("ready", schema_version=2))
-        with patch.dict(os.environ, self.environment, clear=True):
-            overlay = matrix_credentials_environment(self.config_path, self.path)
-
-        self.assertEqual(dict(overlay), {**self.environment, **self.expected})
-        self.assertIsNot(overlay, os.environ)
-
-    async def test_keeps_injected_factory_keywords_when_v2_credentials_are_used(self) -> None:
-        """Given a trusted legacy factory; When running v2; Then keep its exact keyword port."""
-        self.write_config()
-        self.raw_file(self.payload("ready", schema_version=2))
-        with patch.dict(os.environ, self.environment, clear=True):
-            await self.drive(Runtime(
-                self.config_path, matrix_credentials=self.path, session_factory=self.factory,
-            ))
-
-        self.assertEqual(self.values, {**self.expected, **self.environment})
-        self.assertFalse(self.crypto.exists())
 
     async def test_remains_cold_when_default_runtime_binds_v2_before_any_send(self) -> None:
         """Given no SDK/store; When the default v2 Runtime starts; Then only inbox state opens."""
@@ -82,11 +70,11 @@ class MatrixTofuCredentialsBindingTests(MatrixCredentialsFixture):
             patch("relay_engine.application.matrix_credentials.read_matrix_credentials",
                   wraps=read_matrix_credentials) as reader,
         ):
-            await self.drive(Runtime(self.config_path, matrix_credentials=self.path))
+            await self.drive(Runtime(self.config_path))
 
         reader.assert_called_once_with(self.path)
         self.assertEqual(self.path.read_bytes(), before)
-        self.assertFalse(self.crypto.exists())
+        self.assertTrue(self.crypto.exists())
 
 
 class MatrixTofuSessionBindingTests(TestCase):

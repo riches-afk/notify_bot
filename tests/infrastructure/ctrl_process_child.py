@@ -32,7 +32,7 @@ def main() -> int:
         signal.signal(signal.SIGTERM, stopped)
         reservation = inherited_reservation(files, args.launch_id, args.reservation_fd)
         files.write(CtrlChild(
-            version=1, workspace=files.workspace, launch_id=args.launch_id,
+            version=2, workspace=files.workspace, launch_id=args.launch_id,
             identity=process_identity(os.getpid()), effective_uid=os.geteuid(),
             reservation=reservation.identity, status='registered', registered_at_ms=1,
         ), reservation)

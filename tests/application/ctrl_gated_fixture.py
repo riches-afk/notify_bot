@@ -64,7 +64,7 @@ def gated_start(files: CtrlFiles, request: StartRequest) -> Iterator[GatedStart]
             with files.lock() as lock:
                 assert isinstance(lock, CtrlLock)
                 files.write(CtrlStopRequest(
-                    version=1, workspace=files.workspace, launch_id=state.launch_id,
+                    version=2, workspace=files.workspace, launch_id=state.launch_id,
                     operation_id='cleanup', requested_at_ms=1,
                 ), lock)
             if files.read(CtrlChild, launch_id=state.launch_id) is not None:

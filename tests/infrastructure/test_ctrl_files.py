@@ -16,7 +16,7 @@ from relay_engine.domain.ctrl_state import (
     CtrlStopRequest,
     ReadinessBinding,
 )
-from relay_engine.domain.ctrl_values import CtrlBusy, CtrlError, EnvironmentCredentials
+from relay_engine.domain.ctrl_values import CtrlBusy, CtrlError
 from relay_engine.domain.runtime_status import FileIdentity, ProcessIdentity, RuntimeStateError
 from relay_engine.infrastructure.ctrl_files import CtrlLock, open_ctrl_files
 from relay_engine.infrastructure.ctrl_records import MAX_RECORD_BYTES
@@ -37,12 +37,12 @@ with open_ctrl_files(Path(sys.argv[1])) as files, files.lock() as lock:
             print('published successfully', flush=True)
             os._exit(23)
         with patch('relay_engine.infrastructure.ctrl_records.os.replace', interrupt):
-            files.write(CtrlSettings(version=1, workspace=files.workspace,
+            files.write(CtrlSettings(version=2, workspace=files.workspace,
                         start_wait_seconds=99.0), lock)
     else:
         current = files.read(CtrlSettings)
         assert current.start_wait_seconds == 41.0
-        files.write(CtrlSettings(version=1, workspace=files.workspace,
+        files.write(CtrlSettings(version=2, workspace=files.workspace,
                     start_wait_seconds=42.0), lock)
 '''
 
@@ -62,7 +62,7 @@ def test_serializes_writers_when_real_processes_compete(tmp_path: Path) -> None:
         assert isinstance(lock, CtrlLock)
         identity = lock.identity
         assert not os.get_inheritable(lock.descriptor)
-        files.write(CtrlSettings(version=1, workspace=files.workspace,
+        files.write(CtrlSettings(version=2, workspace=files.workspace,
                                  start_wait_seconds=41.0), lock)
         # When another interpreter attempts to mutate settings; Then it gets safe busy.
         denied = child(tmp_path, 'write')
@@ -81,7 +81,7 @@ def test_keeps_previous_when_publication_process_exits_before_replace(tmp_path: 
     # Given a durable old record.
     with open_ctrl_files(tmp_path, create=True) as files, files.lock() as lock:
         assert isinstance(lock, CtrlLock)
-        expected = CtrlSettings(version=1, workspace=files.workspace)
+        expected = CtrlSettings(version=2, workspace=files.workspace)
         files.write(expected, lock)
     # When a writer dies after temp-file fsync while claiming success on stdout.
     result = child(tmp_path, 'interrupt')
@@ -98,8 +98,8 @@ def test_reports_uncertainty_when_publication_fsync_fails(tmp_path: Path, stage:
     # Given an established record and a disk failure at one durability boundary.
     with open_ctrl_files(tmp_path, create=True) as files, files.lock() as lock:
         assert isinstance(lock, CtrlLock)
-        old = CtrlSettings(version=1, workspace=files.workspace)
-        new = CtrlSettings(version=1, workspace=files.workspace, start_wait_seconds=55.0)
+        old = CtrlSettings(version=2, workspace=files.workspace)
+        new = CtrlSettings(version=2, workspace=files.workspace, start_wait_seconds=55.0)
         files.write(old, lock)
         original = os.fsync
 
@@ -121,9 +121,9 @@ def test_reports_uncertainty_when_publication_fsync_fails(tmp_path: Path, stage:
 
 @pytest.mark.parametrize('raw', [
     b'{', b'[]', b'null', b'{"version":2}',
-    b'{"version":1,"version":1,"workspace":'
+    b'{"version":2,"version":2,"workspace":'
     b'{"path":"/workspace","identity":{"device":1,"inode":2}}}',
-    b'{"version":1,"x":NaN}', b'{"version":1,"x":Infinity}',
+    b'{"version":2,"x":NaN}', b'{"version":2,"x":Infinity}',
     b'[' * 40 + b'0' + b']' * 40, b'\xff', b' ' * (MAX_RECORD_BYTES + 1),
 ])
 def test_rejects_record_when_wire_is_malformed_or_oversized(tmp_path: Path, raw: bytes) -> None:
@@ -187,13 +187,13 @@ def test_pins_workspace_when_cwd_changes_and_rejects_stale_binding(tmp_path: Pat
     with open_ctrl_files(tmp_path, create=True) as files:
         with files.lock() as lock:
             assert isinstance(lock, CtrlLock)
-            files.write(CtrlSettings(version=1, workspace=files.workspace), lock)
+            files.write(CtrlSettings(version=2, workspace=files.workspace), lock)
         other = tmp_path / 'other'
         other.mkdir(mode=0o700)
         with open_ctrl_files(other, create=True) as foreign, foreign.lock() as lock:
             assert isinstance(lock, CtrlLock)
             with pytest.raises(CtrlError):
-                foreign.write(CtrlSettings(version=1, workspace=files.workspace), lock)
+                foreign.write(CtrlSettings(version=2, workspace=files.workspace), lock)
         with (patch('os.geteuid', return_value=os.geteuid() + 1), pytest.raises(CtrlError)):
             files.read(CtrlSettings)
         with patch('os.getcwd', return_value=str(other)):
@@ -210,13 +210,13 @@ def test_rejects_write_when_lock_is_retired_and_keeps_history_independent(tmp_pa
             with files.lock('history') as busy:
                 assert busy == CtrlBusy('history')
             with pytest.raises(CtrlError):
-                files.write(CtrlSettings(version=1, workspace=files.workspace), history)
+                files.write(CtrlSettings(version=2, workspace=files.workspace), history)
         path = tmp_path / 'runtime/notify_bot_ctrl/controller.lock'
         path.rename(path.with_name('retired.lock'))
         path.touch(mode=0o600)
         # When a stale owner tries publication; Then reject the lost lock binding.
         with pytest.raises(CtrlError):
-            files.write(CtrlSettings(version=1, workspace=files.workspace), lock)
+            files.write(CtrlSettings(version=2, workspace=files.workspace), lock)
 
 
 def test_creates_stable_reservation_when_launch_is_prepared(tmp_path: Path) -> None:
@@ -230,7 +230,7 @@ def test_creates_stable_reservation_when_launch_is_prepared(tmp_path: Path) -> N
             assert not os.get_inheritable(reservation.descriptor)
             with files.lock('reservation', launch_id='launch-1') as busy:
                 assert busy == CtrlBusy('reservation')
-            files.write(CtrlStopRequest(version=1, workspace=files.workspace, launch_id='launch-1',
+            files.write(CtrlStopRequest(version=2, workspace=files.workspace, launch_id='launch-1',
                                         operation_id='stop-1', requested_at_ms=100), owner)
             assert files.read(CtrlStopRequest, launch_id='launch-1') is not None
         with pytest.raises(CtrlError):
@@ -273,20 +273,20 @@ def test_roundtrips_launch_records_when_owners_publish_evidence(tmp_path: Path) 
     with open_ctrl_files(tmp_path, create=True) as files, files.lock() as owner:
         assert isinstance(owner, CtrlLock)
         files.create_launch('launch-1', owner)
-        state = CtrlState(version=1, workspace=files.workspace, launch_id='launch-1',
+        state = CtrlState(version=2, workspace=files.workspace, launch_id='launch-1',
                           operation_id='op-1', operation='start', phase='interrupted',
                           interrupted_from='registering', updated_at_ms=100)
         intent = CtrlIntent(
-            version=1, workspace=files.workspace, launch_id='launch-1', operation_id='op-1',
+            version=2, workspace=files.workspace, launch_id='launch-1', operation_id='op-1',
             mode='detached', cwd=files.workspace.path, interpreter='/usr/bin/python3',
             interpreter_identity=FileIdentity(1, 2), config_path='/workspace/config.yaml',
             config_digest='a' * 64, database_path='/workspace/runtime/relay.db',
             database_parent=FileIdentity(1, 3), database_identity=None,
-            credentials=EnvironmentCredentials(), boot_id='boot-1', created_at_ms=100)
+            boot_id='boot-1', created_at_ms=100)
         with files.lock('reservation', launch_id='launch-1') as reservation:
             assert isinstance(reservation, CtrlLock)
             registered = CtrlChild(
-                version=1, workspace=files.workspace, launch_id='launch-1',
+                version=2, workspace=files.workspace, launch_id='launch-1',
                 identity=ProcessIdentity('boot-1', 123, 10, FileIdentity(1, 5), FileIdentity(1, 6)),
                 effective_uid=os.geteuid(), reservation=reservation.identity,
                 status='ready',

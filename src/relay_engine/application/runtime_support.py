@@ -9,13 +9,14 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from relay_engine.application.matrix_credentials import MatrixCredentialsContext
 from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.llm_debug import LlmDebugSink
 from relay_engine.contracts.observability import OutcomeObserver
 from relay_engine.contracts.polling import PollingReporter
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.streaming import StreamReporter
-from relay_engine.domain.matrix_trust import RequiredMatrixRoom
+from relay_engine.domain.matrix_storage import MatrixClientId
 
 if TYPE_CHECKING:
     from relay_engine.application.polling_session import PollingSession
@@ -35,41 +36,31 @@ def streaming_session(
     settings: SqliteSettings, *, parsed: ParsedConfiguration,
     secrets: SecretProvider, reporter: PollingReporter, stream_reporter: StreamReporter,
     outcomes: OutcomeObserver, diagnostics: DiagnosticObserver | None = None,
-    required_matrix_room: RequiredMatrixRoom | None = None,
+    matrix_contexts: Mapping[MatrixClientId, MatrixCredentialsContext] | None = None,
     llm_config_path: Path | None = None,
     llm_environment: Mapping[str, str] | None = None,
     llm_debug_sink: LlmDebugSink | None = None,
 ) -> AbstractAsyncContextManager[PollingSession]:
     from relay_engine.application.streaming import open_streaming
 
-    if required_matrix_room is not None:
-        return open_streaming(
-            settings, parsed=parsed, secrets=secrets, reporter=reporter,
-            stream_reporter=stream_reporter, outcomes=outcomes, diagnostics=diagnostics,
-            required_matrix_room=required_matrix_room,
-            llm_config_path=llm_config_path, llm_environment=llm_environment,
-            llm_debug_sink=llm_debug_sink,
-        )
     return open_streaming(
         settings, parsed=parsed, secrets=secrets, reporter=reporter,
         stream_reporter=stream_reporter, outcomes=outcomes, diagnostics=diagnostics,
+        matrix_contexts=matrix_contexts,
         llm_config_path=llm_config_path, llm_environment=llm_environment,
         llm_debug_sink=llm_debug_sink,
     )
 
 
 def bind_streaming_session(
-    diagnostics: DiagnosticObserver, *, required_matrix_room: RequiredMatrixRoom | None = None,
+    diagnostics: DiagnosticObserver, *,
+    matrix_contexts: Mapping[MatrixClientId, MatrixCredentialsContext] | None = None,
     llm_config_path: Path | None = None, llm_environment: Mapping[str, str] | None = None,
     llm_debug_sink: LlmDebugSink | None = None,
 ) -> SessionFactory:
     """Bind built-in observations without adding keywords to the injected factory contract."""
-    if required_matrix_room is None:
-        return partial(streaming_session, diagnostics=diagnostics,
-                       llm_config_path=llm_config_path, llm_environment=llm_environment,
-                       llm_debug_sink=llm_debug_sink)
     return partial(streaming_session, diagnostics=diagnostics,
-                   required_matrix_room=required_matrix_room,
+                   matrix_contexts=matrix_contexts,
                    llm_config_path=llm_config_path, llm_environment=llm_environment,
                    llm_debug_sink=llm_debug_sink)
 

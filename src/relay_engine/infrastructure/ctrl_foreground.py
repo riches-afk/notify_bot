@@ -8,7 +8,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
-from typing import assert_never
 
 from relay_engine.contracts.ctrl_process import ProcessError
 from relay_engine.domain.ctrl_commands import ForegroundCommand
@@ -36,13 +35,6 @@ def operation_reservation(files: CtrlFiles) -> Iterator[int]:
 def run_foreground(
     workspace: Path, command: ForegroundCommand, reservation: int | None = None,
 ) -> int:
-    match command.mode:
-        case 'legacy':
-            module = 'relay_engine'
-        case 'onboarding':
-            module = 'relay_engine.application.ctrl_onboarding'
-        case unreachable:
-            assert_never(unreachable)
     environment = {key: value for key, value in os.environ.items() if not key.startswith('PYTHON')}
     environment.update(PYTHONPATH=str(Path(__file__).absolute().parents[2]),
                        PYTHONNOUSERSITE='1', PYTHONDONTWRITEBYTECODE='1')
@@ -62,7 +54,8 @@ def run_foreground(
         for signum in previous:
             signal.signal(signum, interrupt)
         with subprocess.Popen(
-            (sys.executable, '-P', '-m', module, *command.argv), cwd=workspace, env=environment,
+            (sys.executable, '-P', '-m', 'relay_engine', *command.argv),
+            cwd=workspace, env=environment,
             shell=False, close_fds=True, pass_fds=() if reservation is None else (reservation,),
         ) as process:
             child = process

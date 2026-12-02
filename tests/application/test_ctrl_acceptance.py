@@ -75,7 +75,7 @@ class CtrlAcceptanceTests(TestCase):
                     with console_process(ConsoleLaunch(workspace)) as console:
                         console.prompt()
                         console.command('config use runtime/config.yaml', b'selection saved')
-                        console.command('config preflight --environment-only',
+                        console.command('config preflight',
                                         b'local preflight passed')
                         console.command('process status', b'"process": "running"')
                         self.assertEqual(console.finish(), 0)

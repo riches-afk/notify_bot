@@ -10,6 +10,9 @@
 
 #### Added
 
+- Added main-CLI Matrix `login`, `resume`, `lsid` and positional-ID `deleteid`,
+  with controller forwarding, generated identity registration after Ready,
+  retained-session recovery and confirmed cleanup of identity files and YAML references.
 - Matrix onboarding target bindings derive their private crypto location from
   the managed root and canonical client ID, including in-memory registration
   drafts that do not yet have credentials.
@@ -52,6 +55,13 @@
 
 #### Changed
 
+- Matrix configuration checks and execution resolve private per-client identity
+  files, reject retired identities and isolate Matrix secrets from other services.
+  Runtime retains Matrix-root and inbox ownership from preflight through physical
+  drain; identity deletion requires a proven stopped instance and never stops it.
+- Controller records and history use strict version 2, with configuration-only
+  selection. Former Matrix configurations and controller records are rejected
+  without compatibility readers, automatic migration or durable-history rewrites.
 - Updated Polymarket title-shortening documentation for session cache reuse,
   current-observation rendering, failure boundaries and cold-session recovery.
 - Polymarket digests use linked, emphasized event titles, compact K/M/B volume,
@@ -75,6 +85,12 @@
   checkpoint formats remain unchanged; no data migration is required.
 - Polymarket LLM title shortening accepts parent positions through 100, so larger
   rankings no longer fail at position 11. Existing per-parent and byte budgets are unchanged.
+
+#### Removed
+
+- Removed the standalone Matrix onboarding script, controller credential-selection
+  commands and global Matrix credential/environment overrides. Login and resume
+  are available only through the main CLI and controller forwarding.
 
 ### 2026-12-01
 

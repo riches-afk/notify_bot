@@ -34,7 +34,7 @@ class ControllerConsole:
         config = option_value(argv, ('-c', '--config'))
         if config is None:
             raise CommandUsageError()
-        selected = select_reference(self.commands.files, Path(config), private=False)
+        selected = select_reference(self.commands.files, Path(config))
         print('Confirm ' + json.dumps({'operation': ' '.join(command.path),
                                      'config': os.path.relpath(selected, self.workspace)},
                                     ensure_ascii=True))

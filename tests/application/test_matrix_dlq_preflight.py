@@ -2,7 +2,6 @@ import asyncio
 import subprocess
 import sys
 from dataclasses import replace
-from unittest.mock import patch
 
 from relay_engine.application.dlq import requeue_dead_letter, show_dead_letter
 from relay_engine.application.dlq_preflight import validate_requeue
@@ -29,14 +28,14 @@ class MatrixDlqPreflightTests(MatrixRegistryWiringFixture):
         self.contexts = (DeliveryRequeueContext(
             dead_letter_id="dead-delivery", dead_letter_state="open", origin_id="delivery",
             origin_status="dead", config_hash=self.snapshot.config_hash, snapshot=self.snapshot,
-            client_id="notices", request=self.candidate.request,
+            client_id=self.client_id, request=self.candidate.request,
         ), RoutingRequeueContext(
             dead_letter_id="dead-routing", dead_letter_state="open", origin_id="event",
             origin_status="dead", config_hash=self.snapshot.config_hash, snapshot=self.snapshot,
         ))
         self.config = self.config.model_copy(update={
             "clients": (*self.config.clients, ClientConfig(
-                id="unrelated-matrix", plugin="matrix_e2ee", options={
+                id="6", plugin="matrix_e2ee", options={
                     "homeserver_env": "UNRELATED_HOMESERVER", "user_id_env": "UNRELATED_USER",
                     "device_id_env": "UNRELATED_DEVICE", "access_token_env": "UNRELATED_TOKEN",
                     "pickle_key_env": "UNRELATED_PICKLE",
@@ -59,40 +58,41 @@ class MatrixDlqPreflightTests(MatrixRegistryWiringFixture):
 
                 await validate_requeue(self.config, context, secrets=self.secrets)
 
-            self.assertEqual(set(self.secrets.lookups), set(self.secrets.values))
-        self.assertFalse(self.store.exists())
+            self.assertEqual(self.secrets.lookups, [])
+        self.assertTrue(self.store.exists())
         self.assertFalse(self.database.exists())
 
-    async def test_rejects_selected_values_when_matrix_room_or_identity_is_invalid(self) -> None:
-        """Given malformed secrets; When preflighting both origins; Then fail without I/O."""
+    async def test_rejects_selected_ready_when_matrix_room_or_identity_is_invalid(self) -> None:
+        """Given malformed Ready files; When preflighting either origin; Then reject locally."""
         cases = (
-            ("MATRIX_ROOM_ID", "#alias:example.invalid", "destination_invalid"),
-            ("MATRIX_HOMESERVER", "http://matrix.example.invalid", "client_incompatible"),
-            ("MATRIX_USER_ID", "relay", "client_incompatible"),
-            ("MATRIX_DEVICE_ID", " ", "client_incompatible"),
-            ("MATRIX_ACCESS_TOKEN", " ", "client_incompatible"),
-            ("MATRIX_PICKLE_KEY", "short", "client_incompatible"),
+            ("room_id", "#alias:example.invalid"),
+            ("homeserver", "http://matrix.example.invalid"),
+            ("user_id", "relay"),
+            ("device_id", " "),
+            ("access_token", " "),
+            ("pickle_key", "short"),
         )
-        for name, value, code in cases:
-            with patch.dict(self.secrets.values, {name: value}):
-                for context in self.contexts:
-                    with (self.subTest(name=name, kind=context.kind), matrix_preflight_guard(),
-                          self.assertRaises(SendError) as raised):
+        for name, value in cases:
+            self.path.write_bytes(self.payload(**{name: value}))
+            for context in self.contexts:
+                with (self.subTest(name=name, kind=context.kind), matrix_preflight_guard(),
+                      self.assertRaises(SendError) as raised):
 
-                        await validate_requeue(self.config, context, secrets=self.secrets)
+                    await validate_requeue(self.config, context, secrets=self.secrets)
 
-                    self.assertEqual(raised.exception.code, code)
+                self.assertEqual(raised.exception.code, "client_incompatible")
 
-    async def test_requires_secret_when_selected_matrix_environment_value_is_missing(self) -> None:
-        """Given an absent selected secret; When preflighting; Then reject without crypto state."""
-        for name in tuple(self.secrets.values):
-            values = {key: value for key, value in self.secrets.values.items() if key != name}
-            with (self.subTest(name=name), patch.object(self.secrets, "values", values),
-                  matrix_preflight_guard(), self.assertRaises(SendError) as raised):
+    async def test_requires_ready_when_selected_matrix_credentials_are_missing(self) -> None:
+        """Given ambient credentials only; When preflighting; Then never fall back to them."""
+        self.path.unlink()
+        for context in self.contexts:
+            with (self.subTest(kind=context.kind), matrix_preflight_guard(),
+                  self.assertRaises(SendError) as raised):
 
-                await validate_requeue(self.config, self.contexts[0], secrets=self.secrets)
+                await validate_requeue(self.config, context, secrets=self.secrets)
 
-            self.assertEqual(raised.exception.code, "secret_missing")
+            self.assertEqual(raised.exception.code, "client_incompatible")
+            self.assertEqual(self.secrets.lookups, [])
 
     async def test_rejects_binding_when_current_configuration_redirects_history(self) -> None:
         """Given changed target/plugin bindings; When preflighting history; Then never redirect."""
@@ -102,7 +102,7 @@ class MatrixDlqPreflightTests(MatrixRegistryWiringFixture):
                 "destination": {"url_env": "UNSET"},
             }),)}),
             self.config.model_copy(update={"targets": (target.model_copy(update={
-                "client_id": "unrelated-matrix",
+                "client_id": "6",
             }),)}),
             self.config.model_copy(update={"clients": (client.model_copy(update={
                 "plugin": "apprise", "options": {},
@@ -155,8 +155,8 @@ class MatrixDlqPreflightTests(MatrixRegistryWiringFixture):
         detail = await show_dead_letter(self.config_path, identifier)
         assert detail is not None
         self.assertEqual((detail.summary.state, detail.total_attempts), ("requeued", 0))
-        self.assertEqual(set(self.secrets.lookups), set(self.secrets.values))
-        self.assertFalse(self.store.exists())
+        self.assertEqual(self.secrets.lookups, [])
+        self.assertTrue(self.store.exists())
 
     async def test_rejects_snapshot_when_historical_hash_is_changed(self) -> None:
         """Given mismatched history; When preflighting; Then reject before resolving any secrets."""
@@ -190,4 +190,4 @@ class MatrixDlqPreflightTests(MatrixRegistryWiringFixture):
 
                 self.assertEqual(process.returncode, 0, process.stderr)
                 self.assertNotIn("Traceback", process.stderr)
-        self.assertFalse(self.store.exists())
+        self.assertTrue(self.store.exists())

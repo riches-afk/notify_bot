@@ -69,24 +69,22 @@ def test_preserves_clear_when_another_real_console_had_loaded_old_history(tmp_pa
         assert first.finish() == 0
 
 
-def test_clears_outer_credentials_when_repl_selections_are_changed_explicitly(
+def test_rejects_global_credentials_when_removed_commands_are_entered_in_repl(
     tmp_path: Path,
 ) -> None:
-    # Given a valid config, an invalid outer credential override and an owned private reference.
+    # Given a valid config and an unrelated private credential file.
     (tmp_path / 'config.yaml').write_text(
         'schema_version: 1\nstorage: {sqlite_path: runtime/unused.db}\n',
     )
     credentials = tmp_path / 'selected.json'
     credentials.touch(mode=0o600)
     with console_process(ConsoleLaunch(
-        tmp_path, ('-c', 'config.yaml', '--matrix-credentials', 'missing.json'),
+        tmp_path, ('-c', 'config.yaml'),
     )) as child:
         child.prompt()
-        # When explicit use/clear replaces session selections before actual preflight.
-        child.command('credentials use selected.json', b'selection saved')
-        stored = json.loads((tmp_path / 'runtime/notify_bot_ctrl/settings.json').read_bytes())
-        assert stored['selected_credentials'] == str(credentials)
-        child.command('credentials clear', b'selection saved')
+        # When removed selection commands precede a normal YAML-only preflight.
+        child.command('credentials use selected.json', b'invalid command syntax')
+        child.command('credentials clear', b'invalid command syntax')
         child.command('config preflight', b'local preflight passed')
         # Then no old ready-file read or engine work occurs and the user file is preserved.
         assert credentials.exists()
@@ -96,14 +94,13 @@ def test_clears_outer_credentials_when_repl_selections_are_changed_explicitly(
 def test_keeps_one_shot_actions_cold_when_toolkit_sdk_and_discovery_are_trapped(
     tmp_path: Path,
 ) -> None:
-    # Given a selected unreadable credential reference and no engine database.
+    # Given selected YAML and no engine database.
     config = tmp_path / 'config.yaml'
     config.write_text('schema_version: 1\nstorage: {sqlite_path: runtime/absent.db}\n')
     with open_ctrl_files(tmp_path, create=True) as files, files.lock() as lock:
         assert isinstance(lock, CtrlLock)
-        files.write(CtrlSettings(version=1, workspace=files.workspace,
-                                 selected_config=str(config),
-                                 selected_credentials=str(tmp_path / 'CANARY-missing.json')), lock)
+        files.write(CtrlSettings(version=2, workspace=files.workspace,
+                                 selected_config=str(config)), lock)
     code = '''
 import importlib.abc, importlib.metadata, sys
 from unittest.mock import patch

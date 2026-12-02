@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 from relay_engine.application.client_runtime import open_client_runtime
 from relay_engine.application.delivery import _jitter
 from relay_engine.application.delivery_dispatcher import now_ms
+from relay_engine.application.matrix_credentials import MatrixCredentialsContext
+from relay_engine.application.matrix_runtime import open_matrix_runtime_root
 from relay_engine.application.observed_deliveries import ObservedDeliveryRepository
 from relay_engine.application.observed_inbox import ObservedPollingRepository
 from relay_engine.application.polling_session import PollingSession
@@ -29,7 +31,7 @@ from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.streaming import StreamReporter
 from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
 from relay_engine.domain.errors import ConfigurationError
-from relay_engine.domain.matrix_trust import RequiredMatrixRoom
+from relay_engine.domain.matrix_storage import MatrixClientId
 from relay_engine.domain.routing_retry import RoutingRetryPolicy
 from relay_engine.infrastructure.config import ParsedConfiguration, _snapshot, _validate_references
 from relay_engine.infrastructure.polling_scheduler import ApsPollingScheduler
@@ -50,7 +52,7 @@ async def open_streaming(
     clock: Callable[[], int] = now_ms, jitter: Callable[[], float] = _jitter,
     outcomes: OutcomeObserver | None = None,
     diagnostics: DiagnosticObserver | None = None,
-    required_matrix_room: RequiredMatrixRoom | None = None,
+    matrix_contexts: Mapping[MatrixClientId, MatrixCredentialsContext] | None = None,
     llm_service: LlmService | None = None, llm_config_path: Path | None = None,
     llm_environment: Mapping[str, str] | None = None,
     llm_debug_sink: LlmDebugSink | None = None,
@@ -69,6 +71,7 @@ async def open_streaming(
     session_owner: PollingSession | None = None
     completed = False
     try:
+        resources.enter_context(open_matrix_runtime_root(config))
         llm_opener = (open_polymarket_llm if config.llm is None or not config.llm.debug
                       or llm_debug_sink is None else partial(
                           open_polymarket_llm, llm_debug_sink=llm_debug_sink,
@@ -87,12 +90,9 @@ async def open_streaming(
             max_message_bytes=max_message_bytes,
             max_event_bytes=effective_settings.max_event_bytes,
         ))
-        client_context = (open_client_runtime(config, secrets=secrets, registry=registry)
-                          if required_matrix_room is None else open_client_runtime(
-                              config, secrets=secrets, registry=registry,
-                              required_matrix_room=required_matrix_room,
-                          ))
-        runtime = await resources.enter_async_context(client_context)
+        runtime = await resources.enter_async_context(open_client_runtime(
+            config, secrets=secrets, registry=registry, matrix_contexts=matrix_contexts,
+        ))
         compiler = RoutingCompiler(runtime.registry)
         compiler.compile(parsed.snapshot)
         for target in config.targets:

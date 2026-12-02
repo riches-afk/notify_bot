@@ -9,22 +9,23 @@ from unittest import TestCase
 class MatrixOnboardCliTests(TestCase):
     def invoke(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            (sys.executable, "scripts/matrix_onboard.py", *arguments),
+            (sys.executable, "-m", "relay_engine", "matrix", "login", *arguments),
             env={**os.environ, "PYTHONPATH": "src", "PYTHONDONTWRITEBYTECODE": "1"},
             text=True, capture_output=True, timeout=10,
         )
 
     def test_exits_zero_when_help_requires_no_terminal_or_config(self) -> None:
-        """Given pipes and no config; When requesting help; Then the script exits successfully."""
+        """Given pipes and no config; When requesting login help; Then main exits successfully."""
         result = self.invoke("--help")
 
         self.assertEqual(result.returncode, 0)
-        for option in ("--config", "--credentials", "--target-id", "--resume", "--migrate-tofu"):
+        for option in ("--config", "--target-id", "--trust-mode"):
             self.assertIn(option, result.stdout)
-        self.assertNotIn("--client-id", result.stdout)
+        for option in ("--client-id", "--credentials", "--resume", "--migrate-tofu"):
+            self.assertNotIn(option, result.stdout)
 
     def test_exits_usage_when_config_is_missing(self) -> None:
-        """Given no config; When invoking the script; Then usage fails before terminal input."""
+        """Given no config; When invoking login; Then usage fails before terminal input."""
         result = self.invoke()
 
         self.assertEqual(result.returncode, 2)
@@ -44,13 +45,13 @@ def audit(event, args):
         assert not args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT)
 
 sys.addaudithook(audit)
-sys.argv = ["scripts/matrix_onboard.py", "--help"]
+sys.argv = ["relayctl", "matrix", "login", "--help"]
 with (
     patch("os.isatty", side_effect=AssertionError("Terminal probing is forbidden")),
     patch("shutil.get_terminal_size", side_effect=AssertionError("Width probing is forbidden")),
 ):
     try:
-        runpy.run_path("scripts/matrix_onboard.py", run_name="__main__")
+        runpy.run_module("relay_engine", run_name="__main__")
     except SystemExit as result:
         assert result.code == 0
 assert "nio" not in sys.modules
@@ -67,18 +68,18 @@ assert "relay_engine.application.matrix_onboarding_selection" not in sys.modules
 
     def test_rejects_client_flag_when_only_target_selection_is_supported(self) -> None:
         """Given the obsolete client flag; When parsing; Then reject it as usage, without writes."""
-        with TemporaryDirectory(dir="runtime", prefix="matrix-onboard-help-") as directory:
+        with TemporaryDirectory(prefix="matrix-onboard-help-") as directory:
             credentials = Path(directory) / "private" / "credentials.json"
 
             result = self.invoke("-c", "missing", "--credentials", str(credentials),
-                                 "--client-id", "matrix")
+                                 "--client-id", "7")
 
             self.assertEqual(result.returncode, 2)
             self.assertFalse(credentials.parent.exists())
 
     def test_rejects_migration_when_resume_is_missing_before_any_side_effect(self) -> None:
         """Given conversion without resume; When parsing; Then exit usage before touching paths."""
-        with TemporaryDirectory(dir="runtime", prefix="matrix-onboard-migrate-") as directory:
+        with TemporaryDirectory(prefix="matrix-onboard-migrate-") as directory:
             credentials = Path(directory) / "private" / "credentials.json"
 
             result = self.invoke("-c", "missing", "--credentials", str(credentials),

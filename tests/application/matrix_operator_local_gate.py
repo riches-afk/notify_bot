@@ -1,5 +1,4 @@
 import os
-import runpy
 import socket
 from pathlib import Path
 from time import monotonic
@@ -8,10 +7,10 @@ from unittest.mock import patch
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.infrastructure.matrix_state import MatrixState, create_matrix_state
 from relay_engine.infrastructure.matrix_transport import GuardedMatrixClient
+from tests.infrastructure.matrix_provision_harness import main
 
 
-def run_cli() -> None:
-    """Delay/delegate native creation and physical cleanup in this CLI child only."""
+def run_backend() -> None:
     original_close = MatrixState.close
     original_http_close = GuardedMatrixClient.close
     with socket.create_connection(("127.0.0.1", int(os.environ["MATRIX_LOCAL_GATE_PORT"])),
@@ -48,8 +47,8 @@ def run_cli() -> None:
         with (patch("relay_engine.infrastructure.matrix_operator_provision.create_matrix_state",
                     create), patch.object(GuardedMatrixClient, "close", close_http),
               patch.object(MatrixState, "close", close_state)):
-            runpy.run_module("relay_engine", run_name="__main__")
+            main()
 
 
 if __name__ == "__main__":
-    run_cli()
+    run_backend()

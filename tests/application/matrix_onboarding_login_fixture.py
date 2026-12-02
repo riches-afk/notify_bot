@@ -15,8 +15,10 @@ from relay_engine.domain.matrix_onboarding import (
     MatrixProvisioning,
     MatrixVerifying,
 )
+from relay_engine.domain.matrix_storage import MatrixStorageLayout, parse_matrix_client_id
 from relay_engine.infrastructure.config_schema import (
     ClientConfig,
+    MatrixConfig,
     NetworkConfig,
     ProxyConfig,
     RelayConfig,
@@ -29,6 +31,7 @@ from relay_engine.infrastructure.matrix_onboarding_files import (
     open_matrix_onboarding,
     read_matrix_onboarding_state,
 )
+from relay_engine.infrastructure.matrix_storage import open_matrix_root
 from tests.manual.matrix_onboarding_server import matrix_onboarding_server
 from tests.manual.matrix_onboarding_wire import SyntheticAccount
 
@@ -72,11 +75,16 @@ class MatrixOnboardingLoginFixture(IsolatedAsyncioTestCase):
         await self.stack.__aenter__()
         self.addAsyncCleanup(self.stack.aclose)
         directory = self.stack.enter_context(TemporaryDirectory(
-            dir="runtime", prefix="matrix-onboarding-login-",
+            prefix="matrix-onboarding-login-",
         ))
         self.root = Path(directory)
-        self.crypto = self.root / "crypto"
-        self.credentials = self.root / "credentials.json"
+        self.layout = MatrixStorageLayout(self.root / "managed")
+        self.layout.base_path.mkdir(mode=0o700)
+        with open_matrix_root(self.layout) as root:
+            root.check()
+        self.client_id = parse_matrix_client_id("14653128907430852617")
+        self.crypto = self.layout.crypto_store_path(self.client_id)
+        self.credentials = self.layout.credential_path(self.client_id)
         self.stack.enter_context(patch(
             "tests.sources.tls_fixture.TemporaryDirectory",
             partial(TemporaryDirectory, dir=self.root),
@@ -89,13 +97,14 @@ class MatrixOnboardingLoginFixture(IsolatedAsyncioTestCase):
         self.stack.enter_context(patch.dict("os.environ", SSL_CERT_FILE=str(self.ca)))
         self.config = RelayConfig(
             schema_version=1, storage=StorageConfig(sqlite_path=str(self.root / "inbox.db")),
+            matrix=MatrixConfig(base_path=str(self.layout.base_path)),
             sources=(SourceConfig(id="unrelated", plugin="uninstalled-source", options={
                 "authorization": "${ENV:UNRELATED_SECRET}",
             }),),
-            clients=(ClientConfig(id="matrix", plugin="matrix_e2ee", options={
-                "crypto_store_path": str(self.crypto), "timeout_seconds": 3,
+            clients=(ClientConfig(id=self.client_id, plugin="matrix_e2ee", options={
+                "timeout_seconds": 3,
             }),),
-            targets=(TargetConfig(id="room", client_id="matrix",
+            targets=(TargetConfig(id="room", client_id=self.client_id,
                                   destination={"url_env": "UNREAD_ROOM_SECRET"}),),
         )
         self.config_path = self.root / "config.json"

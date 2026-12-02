@@ -16,13 +16,13 @@ from relay_engine.infrastructure.dlq_config import read_dlq_configuration
 from relay_engine.infrastructure.registry import builtin_registry
 from relay_engine.infrastructure.routing_snapshot import routing_snapshot_payload
 from relay_engine.infrastructure.routing_snapshot_reader import decode_routing_snapshot
+from tests.application.matrix_credentials_fixture import ManagedMatrixCredentialsFixture
 from tests.unit.config_fixture import ENVIRONMENT, MINIMAL
 from tests.unit.matrix_config_fixture import (
     EXAMPLE_CONFIG_HASH,
     EXAMPLE_RULES_JSON,
     MATRIX_ENVIRONMENT,
     MATRIX_OVERRIDES,
-    MATRIX_REFERENCES,
     OVERRIDDEN_REFERENCES,
     NamesOnlyEnvironment,
     matrix_text,
@@ -53,6 +53,7 @@ class MatrixSnapshotCompatibilityTests(TestCase):
         """Given a Matrix client; When snapshotting/replaying; Then keep the existing wire shape."""
         expected = PHASE2_RULES_JSON.replace('"plugin":"apprise"', '"plugin":"matrix_e2ee"')
         expected = expected.replace("TELEGRAM_APPRISE_URL", "MATRIX_ROOM_ID")
+        expected = expected.replace("notices", "18446744073709551615")
         parsed = parse_configuration(matrix_text(), builtin_registry(), NamesOnlyEnvironment())
 
         replayed = decode_routing_snapshot(parsed.snapshot)
@@ -85,12 +86,15 @@ class MatrixSnapshotCompatibilityTests(TestCase):
         }
 
         changed = parse_configuration(
-            matrix_text(MATRIX_OVERRIDES), builtin_registry(), environment,
+            matrix_text(MATRIX_OVERRIDES).replace(
+                "matrix: {}", "matrix: {base_path: ./private/root}",
+            ),
+            builtin_registry(), environment,
         )
 
         self.assertEqual(changed.snapshot, original.snapshot)
         self.assertNotEqual(changed.config.clients[0].options, original.config.clients[0].options)
-        for value in (*environment.values(), "./private/crypto"):
+        for value in (*environment.values(), "./private/root"):
             self.assertNotIn(value, changed.snapshot.rules_json)
 
     def test_loads_base_only_when_matrix_secrets_and_plugins_are_unavailable(self) -> None:
@@ -116,58 +120,55 @@ class MatrixSnapshotCompatibilityTests(TestCase):
         self.assertEqual(config.targets[0].destination, {"url_env": "MATRIX_ROOM_ID"})
 
 
-class MatrixConfigCheckCliTests(TestCase):
+class MatrixConfigCheckCliTests(ManagedMatrixCredentialsFixture):
     def invoke_check(
-        self, text: str, environment: Mapping[str, str] = MATRIX_ENVIRONMENT,
+        self, text: str | None = None, environment: Mapping[str, str] = MATRIX_ENVIRONMENT,
     ) -> subprocess.CompletedProcess[str]:
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "relay.yaml"
-            path.write_text(text, encoding="utf-8")
-            parent_environment = {
-                name: value for name, value in os.environ.items() if not name.startswith("MATRIX_")
-            }
-            result = subprocess.run(
-                [sys.executable, "-B", "-m", "relay_engine", "config", "check", "-c", str(path)],
-                cwd=directory,
-                env={**parent_environment, **environment, "PYTHONPATH": os.pathsep.join((
-                    str(ROOT / "tests/unit/matrix_config_guard"), str(ROOT / "src"),
-                ))},
-                capture_output=True, text=True, check=False, timeout=10,
-            )
-            self.assertEqual(sorted(entry.name for entry in Path(directory).iterdir()), [path.name])
-            return result
+        self.config_path.write_text(self.text if text is None else text, encoding="utf-8")
+        before = sorted(self.root.rglob("*"))
+        parent_environment = {
+            name: value for name, value in os.environ.items() if not name.startswith("MATRIX_")
+        }
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "relay_engine", "config", "check", "-c",
+             str(self.config_path)],
+            cwd=self.root,
+            env={**parent_environment, **environment, "PYTHONPATH": os.pathsep.join((
+                str(ROOT / "tests/unit/matrix_config_guard"), str(ROOT / "src"),
+            ))},
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+        self.assertEqual(sorted(self.root.rglob("*")), before)
+        return result
 
-    def test_checks_cli_when_only_placeholder_matrix_values_are_present(self) -> None:
-        """Given unusable placeholders and blocked SDK/I/O; When checking CLI; Then exit zero."""
-        result = self.invoke_check(matrix_text())
+    def test_checks_cli_when_only_managed_ready_files_are_available(self) -> None:
+        # Given
+        self.ready_files()
+        # When
+        result = self.invoke_check(environment={})
 
+        # Then
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("configuration valid: sha256=", result.stdout)
         self.assertEqual(result.stderr, "")
         for value in MATRIX_ENVIRONMENT.values():
             self.assertNotIn(value, result.stdout)
 
-    def test_reports_cli_field_when_each_matrix_name_or_room_name_is_missing(self) -> None:
-        """Given one missing name; When checking the real CLI; Then fail safely at that field."""
-        for field, name in (*MATRIX_REFERENCES, ("room", "MATRIX_ROOM_ID")):
-            environment = {key: value for key, value in MATRIX_ENVIRONMENT.items() if key != name}
-
-            with self.subTest(name=name):
-                result = self.invoke_check(matrix_text(), environment)
-
-                self.assertEqual(result.returncode, 1, result.stderr)
-                path = ("targets.0.destination.url_env" if field == "room"
-                        else f"clients.0.options.{field}")
-                self.assertIn(path, result.stderr)
-                self.assertIn(name, result.stderr)
-                self.assertEqual(result.stdout, "")
-                self.assertNotIn("Traceback", result.stderr)
-                for value in MATRIX_ENVIRONMENT.values():
-                    self.assertNotIn(value, result.stderr)
+    def test_rejects_cli_when_ambient_names_cannot_replace_missing_ready_file(self) -> None:
+        # Given all ambient names, but no managed file
+        # When
+        result = self.invoke_check()
+        # Then
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("matrix_credentials", result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertNotIn("Traceback", result.stderr)
+        for value in (*MATRIX_ENVIRONMENT.values(), str(self.path), str(self.crypto)):
+            self.assertNotIn(value, result.stderr)
 
     def test_rejects_cli_when_matrix_lease_equals_timeout_plus_margin(self) -> None:
         """Given a 35-second lease/default timeout; When checking CLI; Then reject equality."""
-        text = matrix_text().replace("workers: {}", "workers: {delivery_lease_seconds: 35}")
+        text = self.text.replace("workers: {}", "workers: {delivery_lease_seconds: 35}")
 
         result = self.invoke_check(text)
 

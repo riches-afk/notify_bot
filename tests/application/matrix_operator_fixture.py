@@ -10,9 +10,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
 
-from relay_engine.domain.matrix import MatrixConnection
+from relay_engine.domain.matrix_storage import MatrixStorageLayout
 from relay_engine.infrastructure.matrix_logging import matrix_logging_scope
 from relay_engine.infrastructure.matrix_state import open_matrix_state
+from tests.manual.matrix_managed_fixture import managed_matrix_identity
 from tests.manual.matrix_peer import MatrixPeer, matrix_peer
 from tests.manual.matrix_server import matrix_server
 
@@ -31,18 +32,22 @@ class MatrixOperatorFixture(IsolatedAsyncioTestCase):
         self.stack = AsyncExitStack()
         await self.stack.__aenter__()
         self.addAsyncCleanup(self.stack.aclose)
-        self.root = Path(self.stack.enter_context(TemporaryDirectory()))
+        self.root = Path(self.stack.enter_context(TemporaryDirectory(
+            prefix="matrix-operator-",
+        )))
         self.server = await self.stack.enter_async_context(matrix_server())
-        self.identity = self.server.provision("sender", "SENDER")
-        self.path = self.root / "crypto"
+        self.layout = MatrixStorageLayout(self.root / "matrix")
+        self.ready = managed_matrix_identity(
+            self.layout, self.server, "operator-private-pickle-canary-" * 2,
+        )
+        self.client_id = self.ready.client_id
+        self.identity = self.server.identities[self.ready.access_token]
+        self.path = Path(self.ready.crypto_store_path)
         self.config = self.root / "relay.json"
         self.ca = self.root / "ca.pem"
         certificate = self.server.client_ssl_context.get_ca_certs(binary_form=True)[0]
         self.ca.write_text(ssl.DER_cert_to_PEM_cert(certificate), encoding="ascii")
-        self.connection = MatrixConnection(
-            self.server.url, self.identity.user_id, self.identity.device_id,
-            self.identity.access_token, "operator-private-pickle-canary-" * 2,
-        )
+        self.connection = self.ready.connection()
         self.environment = {
             **os.environ, "PYTHONPATH": str(ROOT / "src"),
             "SSL_CERT_FILE": str(self.ca), "MATRIX_HOMESERVER": self.server.url,
@@ -52,17 +57,17 @@ class MatrixOperatorFixture(IsolatedAsyncioTestCase):
         }
         self.config.write_text(json.dumps({
             "schema_version": 1, "storage": {"sqlite_path": str(self.root / "inbox.db")},
+            "matrix": {"base_path": str(self.layout.base_path)},
             "clients": [
-                {"id": "matrix", "plugin": "matrix_e2ee", "options": {
-                    "crypto_store_path": str(self.path),
-                }},
+                {"id": self.client_id, "plugin": "matrix_e2ee", "options": {}},
                 {"id": "unrelated", "plugin": "missing-plugin", "options": {"secret": "UNSET"}},
             ],
             "sources": [{"id": "unrelated", "plugin": "missing-source", "options": {
                 "url": "${ENV:OPERATOR_UNSET_SOURCE}",
             }}],
             "targets": [
-                {"id": "room", "client_id": "matrix", "destination": {"url_env": "MATRIX_ROOM"}},
+                {"id": "room", "client_id": self.client_id,
+                 "destination": {"url_env": "MATRIX_ROOM"}},
                 {"id": "other", "client_id": "unrelated", "destination": {"url_env": "UNSET"}},
             ],
         }), encoding="utf-8")
@@ -73,7 +78,7 @@ class MatrixOperatorFixture(IsolatedAsyncioTestCase):
         entry = ("-m", "relay_engine") if launch is None else ("-c", launch)
         process = await asyncio.create_subprocess_exec(
             sys.executable, *entry, "matrix", command, "-c", str(self.config),
-            "--client-id", "matrix", *arguments, env=self.environment, cwd=self.root,
+            "--client-id", self.client_id, *arguments, env=self.environment, cwd=self.root,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         try:
@@ -91,7 +96,7 @@ class MatrixOperatorFixture(IsolatedAsyncioTestCase):
         return result
 
     async def provision(self) -> CliResult:
-        result = await self.invoke("provision", "--target-id", "room")
+        result = await self.invoke("provision", "--target-id", "room", "--resume")
         self.assertEqual(result.code, 0, result.stderr + result.stdout)
         return result
 

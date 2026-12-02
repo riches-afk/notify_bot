@@ -24,7 +24,7 @@ def prepared_launch(files: CtrlFiles, *, database: Path | None = None) -> CtrlIn
         files.create_launch(intent.launch_id, lock)
         files.write(intent, lock)
         files.write(CtrlState(
-            version=1, workspace=files.workspace, launch_id=intent.launch_id,
+            version=2, workspace=files.workspace, launch_id=intent.launch_id,
             operation_id=intent.operation_id, operation='start', phase='registering',
             updated_at_ms=intent.created_at_ms,
         ), lock)

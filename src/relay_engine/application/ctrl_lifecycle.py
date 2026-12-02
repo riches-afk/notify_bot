@@ -89,7 +89,7 @@ class LockedLifecycle:
         if current.phase == phase:
             return current
         updated = CtrlState(
-            version=1, workspace=current.workspace, launch_id=current.launch_id,
+            version=2, workspace=current.workspace, launch_id=current.launch_id,
             operation_id=current.operation_id, operation=current.operation, phase=phase,
             updated_at_ms=time_ns() // 1_000_000, previous_launch_id=current.previous_launch_id,
             interrupted_from=current.phase if phase == 'interrupted' else None,

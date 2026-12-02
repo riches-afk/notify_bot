@@ -1,8 +1,11 @@
 import asyncio
+import json
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from unittest import IsolatedAsyncioTestCase
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import IsolatedAsyncioTestCase, TestCase
 
 from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.runtime import Runtime
@@ -13,21 +16,35 @@ from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.contracts.streaming import StreamReporter
 from relay_engine.domain.matrix import MatrixConnection
 from relay_engine.domain.matrix_options import MatrixOptions
+from relay_engine.domain.matrix_storage import MatrixStorageLayout
+from relay_engine.domain.models import JsonValue
 from relay_engine.infrastructure.config import ParsedConfiguration
 from relay_engine.infrastructure.config_schema import (
     ClientConfig,
+    MatrixConfig,
     RelayConfig,
     StorageConfig,
     TargetConfig,
 )
+from relay_engine.infrastructure.matrix_storage import open_matrix_root
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
 from tests.application.polling_fixture import GatedScheduler
 from tests.infrastructure.matrix_onboarding_fixture import MatrixOnboardingFixture
+from tests.unit.matrix_config_fixture import MATRIX_ENVIRONMENT, matrix_text
 
 
 class MatrixCredentialsFixture(MatrixOnboardingFixture, IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        super().setUp()
+        self.temporary = TemporaryDirectory(prefix="matrix-credentials-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.base = self.root / "managed"
+        self.base.mkdir(mode=0o700)
+        with open_matrix_root(MatrixStorageLayout(self.base)) as root:
+            root.check()
+        self.path = self.base / "credential" / "18446744073709551615.json"
+        self.crypto = self.base / "crypto" / "18446744073709551615"
+        self.lock = self.path.with_name(f".{self.path.name}.onboarding.lock")
         self.config_path = self.root / "relay.json"
         self.options = MatrixOptions(
             homeserver_env="OVERLAY_SERVER", user_id_env="OVERLAY_USER",
@@ -36,12 +53,15 @@ class MatrixCredentialsFixture(MatrixOnboardingFixture, IsolatedAsyncioTestCase)
         )
         self.config = RelayConfig(
             schema_version=1, storage=StorageConfig(sqlite_path=str(self.root / "inbox.db")),
-            clients=(ClientConfig(id="matrix-client", plugin="matrix_e2ee",
-                                  options=self.options.model_dump(mode="json")),),
+            matrix=MatrixConfig(base_path=str(self.base)),
+            clients=(ClientConfig(id="18446744073709551615", plugin="matrix_e2ee",
+                                  options=self.options.model_dump(
+                                      mode="json", exclude={"crypto_store_path"},
+                                  )),),
             targets=(
-                TargetConfig(id="other-target", client_id="matrix-client",
+                TargetConfig(id="other-target", client_id="18446744073709551615",
                              destination={"url_env": "OTHER_ROOM"}),
-                TargetConfig(id="matrix-target", client_id="matrix-client",
+                TargetConfig(id="matrix-target", client_id="18446744073709551615",
                              destination={"url_env": "OVERLAY_ROOM"}),
             ),
         )
@@ -55,6 +75,9 @@ class MatrixCredentialsFixture(MatrixOnboardingFixture, IsolatedAsyncioTestCase)
         self.received: ParsedConfiguration | None = None
         self.connection: MatrixConnection | None = None
         self.values: dict[str, str] = {}
+
+    def payload(self, stage: str = "login_pending", **updates: JsonValue) -> bytes:
+        return super().payload(stage, **{"client_id": "18446744073709551615", **updates})
 
     def write_config(self) -> None:
         self.config_path.write_text(self.config.model_dump_json(), encoding="utf-8")
@@ -97,3 +120,42 @@ class MatrixCredentialsFixture(MatrixOnboardingFixture, IsolatedAsyncioTestCase)
 
     def ambient(self) -> dict[str, str]:
         return {**os.environ, **self.environment}
+
+
+class ManagedMatrixCredentialsFixture(TestCase):
+    def setUp(self) -> None:
+        self.temporary = TemporaryDirectory(prefix="managed-matrix-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.base = self.root / "managed"
+        self.base.mkdir(mode=0o700)
+        with open_matrix_root(MatrixStorageLayout(self.base)) as root:
+            root.check()
+        self.client_id = "18446744073709551615"
+        self.path = self.base / "credential" / f"{self.client_id}.json"
+        self.crypto = self.base / "crypto" / self.client_id
+        self.config_path = self.root / "relay.yaml"
+        self.text = matrix_text().replace("matrix: {}", f"matrix: {{base_path: {self.base}}}")
+        self.environment = dict(MATRIX_ENVIRONMENT)
+
+    def write_config(self) -> None:
+        self.config_path.write_text(self.text, encoding="utf-8")
+
+    def payload(self, **updates: JsonValue) -> bytes:
+        values: dict[str, JsonValue] = {
+            "schema_version": 1, "phase": "ready", "client_id": self.client_id,
+            "target_id": "alerts", "homeserver": "https://matrix.example.org",
+            "user_id": "@bot:example.org", "device_id": "ENGINE",
+            "access_token": "private-access-token", "pickle_key": "private-pickle-key-" * 3,
+            "room_id": "!room:example.org", "crypto_store_path": str(self.crypto),
+        }
+        values.update(updates)
+        return json.dumps(values).encode()
+
+    def ready_files(self, **updates: JsonValue) -> None:
+        for directory in (self.path.parent, self.crypto.parent, self.crypto):
+            directory.mkdir(mode=0o700, exist_ok=True)
+        self.path.write_bytes(self.payload(**updates))
+        self.path.chmod(0o600)
+        self.path.with_name(f".{self.path.name}.onboarding.lock").touch(mode=0o600)
+        (self.crypto / "crypto.db").touch(mode=0o600)

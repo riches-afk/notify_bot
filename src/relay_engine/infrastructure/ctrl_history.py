@@ -59,7 +59,7 @@ def _decode(raw: bytes) -> tuple[str, ...]:
 
 
 def _encode(lines: tuple[str, ...]) -> bytes:
-    return b''.join(_Line(version=1, line=line).model_dump_json().encode() + b'\n'
+    return b''.join(_Line(version=2, line=line).model_dump_json().encode() + b'\n'
                     for line in lines)
 
 

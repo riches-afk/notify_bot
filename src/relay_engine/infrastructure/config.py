@@ -14,7 +14,7 @@ from relay_engine.domain.inbox import RoutingSnapshot
 from relay_engine.infrastructure.config_schema import RelayConfig
 from relay_engine.infrastructure.delivery_config import validate_delivery_limits
 from relay_engine.infrastructure.llm_config import require_llm_secret_references
-from relay_engine.infrastructure.matrix_config import require_matrix_secret_references
+from relay_engine.infrastructure.matrix_config import normalized_plugin_options
 from relay_engine.infrastructure.network_proxy import (
     require_proxy_secret_references,
     validate_proxy_bindings,
@@ -94,7 +94,7 @@ def _normalize_plugins(
         )
         validate_source_options(config, options, index)
         _require_source_secret_references(options, resolver, index)
-        sources.append(source.model_copy(update={"options": _normalized_options(options)}))
+        sources.append(source.model_copy(update={"options": normalized_plugin_options(options)}))
     clients = []
     for index, client in enumerate(config.clients):
         plugin = _plugin(
@@ -104,8 +104,7 @@ def _normalize_plugins(
         options = _validate_options(
             plugin.options_schema, client.options, f"clients.{index}.options"
         )
-        require_matrix_secret_references(options, resolver, index)
-        clients.append(client.model_copy(update={"options": _normalized_options(options)}))
+        clients.append(client.model_copy(update={"options": normalized_plugin_options(options)}))
     routes = []
     for route_index, route in enumerate(config.routes):
         processors = []
@@ -117,17 +116,12 @@ def _normalize_plugins(
             )
             options = _validate_options(plugin.options_schema, processor.options, f"{path}.options")
             processors.append(
-                processor.model_copy(update={"options": _normalized_options(options)})
+                processor.model_copy(update={"options": normalized_plugin_options(options)})
             )
         routes.append(route.model_copy(update={"processors": tuple(processors)}))
     return config.model_copy(update={
         "sources": tuple(sources), "clients": tuple(clients), "routes": tuple(routes),
     })
-
-
-def _normalized_options(options: BaseModel) -> dict[str, JsonValue]:
-    normalized: dict[str, JsonValue] = options.model_dump(mode="json")
-    return normalized
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,7 +192,10 @@ def _require_unique_references(references: tuple[str, ...], path: str) -> None:
 
 
 def _validate_secret_references(config: RelayConfig, resolver: SecretResolver) -> None:
+    managed_clients = {client.id for client in config.clients if client.plugin == "matrix_e2ee"}
     for index, target in enumerate(config.targets):
+        if target.client_id in managed_clients:
+            continue
         name = target.destination["url_env"]
         path = f"targets.{index}.destination.url_env"
         resolver.require(resolver.reference(f"${{ENV:{name}}}", path), path)

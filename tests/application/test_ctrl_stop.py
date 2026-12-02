@@ -24,17 +24,12 @@ def test_preserves_finalizer_when_stop_times_out_and_is_repeated(tmp_path: Path)
     before = set(Path('/proc/self/fd').iterdir())
     with open_ctrl_files(tmp_path, create=True) as files, ready_gate(files) as gate:
         launch = gate.result.state.launch_id
-        credentials = tmp_path / 'runtime/selected-credentials.json'
-        credentials.write_text('{}')
-        credentials.chmod(0o600)
         with files.lock() as lock:
             assert isinstance(lock, CtrlLock)
             files.write(CtrlSettings(
-                version=1, workspace=files.workspace,
+                version=2, workspace=files.workspace,
                 selected_config=str(tmp_path / 'runtime/other.yaml'),
-                selected_credentials=str(credentials),
             ), lock)
-        credentials.unlink()
         gate.request.config_path.unlink()
         original = VerifiedProcess.terminate
 

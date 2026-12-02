@@ -124,7 +124,7 @@ class MatrixProxyFactoryBindingTests(MatrixRegistryWiringFixture):
         self.assertEqual(received, [Socks5Proxy(
             "proxy.invalid", 1080, ("private-user", "private-password"),
         )])
-        self.assertFalse(self.store.exists())
+        self.assertTrue(self.store.exists())
         self.assertFalse(self.database.exists())
 
     def test_forwards_proxy_when_lazy_nio_session_is_constructed(self) -> None:

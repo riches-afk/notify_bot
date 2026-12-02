@@ -56,7 +56,7 @@ with (
 
 class MatrixOnboardingSelectionFixture(TestCase):
     def setUp(self) -> None:
-        directory = TemporaryDirectory(dir="/tmp/opencode", prefix="matrix-onboarding-selection-")
+        directory = TemporaryDirectory(prefix="matrix-onboarding-selection-")
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.path = self.root / "relay.json"

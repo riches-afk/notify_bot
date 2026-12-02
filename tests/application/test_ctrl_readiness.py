@@ -186,7 +186,7 @@ def test_refuses_controller_writer_when_ready_record_is_published(tmp_path: Path
     with open_ctrl_files(tmp_path, create=True) as files:
         intent = prepared_launch(files)
         child = CtrlChild(
-            version=1, workspace=files.workspace, launch_id=intent.launch_id,
+            version=2, workspace=files.workspace, launch_id=intent.launch_id,
             identity=process_identity(os.getpid()), effective_uid=os.geteuid(),
             reservation=files.workspace.identity, status='ready', registered_at_ms=1,
             readiness=ReadinessBinding(run_id='invented', database=files.workspace.identity),

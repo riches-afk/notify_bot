@@ -9,10 +9,10 @@ from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.runtime_status import FileIdentity, ProcessIdentity
 
 
-def _version(value: int) -> Literal[1]:
-    if type(value) is not int or value != 1:
-        raise ValueConstraintError('controller version must be integer 1')
-    return 1
+def _version(value: int) -> Literal[2]:
+    if type(value) is not int or value != 2:
+        raise ValueConstraintError('controller version must be integer 2')
+    return 2
 
 
 def local_path(value: str) -> str:
@@ -28,7 +28,7 @@ type LocalPath = Annotated[str, Field(min_length=1, max_length=4096), AfterValid
 type Identifier = Annotated[str, Field(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_-]+$')]
 type Measurement = Annotated[int, Field(ge=0, le=2**63 - 1)]
 type WaitSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
-type Version = Annotated[Literal[1], BeforeValidator(_version)]
+type Version = Annotated[Literal[2], BeforeValidator(_version)]
 type CtrlPhase = Literal[
     'prepared', 'registering', 'starting', 'running', 'stopping', 'exited',
     'interrupted', 'unknown',
@@ -66,20 +66,6 @@ class CtrlValue(BaseModel):
 class WorkspaceBinding(CtrlValue):
     path: LocalPath
     identity: RecordedFileIdentity
-
-
-class EnvironmentCredentials(CtrlValue):
-    mode: Literal['environment'] = 'environment'
-
-
-class FileCredentials(CtrlValue):
-    mode: Literal['file'] = 'file'
-    path: LocalPath
-
-
-type CredentialSelection = Annotated[
-    EnvironmentCredentials | FileCredentials, Field(discriminator='mode'),
-]
 
 
 @dataclass(slots=True)

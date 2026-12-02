@@ -192,6 +192,16 @@ class MatrixRootLease:
                 continue
 
 
+def inspect_matrix_lifecycle(layout: MatrixStorageLayout) -> MatrixLifecycleState:
+    selected = MatrixStorageLayout(Path(os.path.abspath(layout.base_path)))
+    with (_boundary(), _directory(selected.base_path) as directory,
+          private_file(directory, ROOT_LOCK_NAME) as lock):
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        if os.pread(lock, 64, 0) != _ROOT_MARKER:
+            raise MatrixStorageError('state')
+        return MatrixRootLease(selected, directory, lock).read()
+
+
 @contextmanager
 def open_matrix_root(
     layout: MatrixStorageLayout, *, exclusive: bool = False,

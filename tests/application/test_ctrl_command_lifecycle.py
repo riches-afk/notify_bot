@@ -70,19 +70,13 @@ class CtrlCommandLifecycleTests(ControllerCase):
                 stopped = asyncio.run(ManagedStop(files).stop(wait_seconds=15))
                 self.assertTrue(stopped.stopped)
 
-    def test_manages_recorded_process_when_yaml_and_selected_credentials_are_deleted(self) -> None:
-        # Given a real launch, followed by unavailable current config and selected credentials.
+    def test_manages_recorded_process_when_selected_yaml_is_deleted(self) -> None:
+        # Given a real launch followed by unavailable current configuration.
         self.select_config()
         with open_ctrl_files(self.workspace) as files:
             try:
                 started = self.invoke('start', '--wait-seconds', '10')
                 self.assertEqual(started.returncode, 0, started.stderr)
-                credentials = self.workspace / 'runtime/deleted.json'
-                credentials.write_text('{}')
-                credentials.chmod(0o600)
-                selected = self.invoke('credentials', 'use', 'runtime/deleted.json')
-                self.assertEqual(selected.returncode, 0, selected.stderr)
-                credentials.unlink()
                 self.config.unlink()
 
                 # When status/recover/wait/stop use the recorded process and database binding.
@@ -90,7 +84,7 @@ class CtrlCommandLifecycleTests(ControllerCase):
                               ('stop', '--wait-seconds', '10')):
                     result = self.invoke(*words)
 
-                    # Then neither unavailable input blocks observation or physical stop.
+                    # Then unavailable YAML does not block observation or physical stop.
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertNotIn('Traceback', result.stderr)
             finally:

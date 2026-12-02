@@ -3,6 +3,7 @@ import json
 from dataclasses import asdict, dataclass
 
 from tests.manual.cli_process import PythonChild
+from tests.manual.matrix_managed_fixture import MATRIX_CLIENT_ID
 from tests.manual.matrix_nio import RoomMessageText
 from tests.manual.matrix_peer import matrix_peer
 from tests.manual.matrix_state import MatrixFault
@@ -63,7 +64,7 @@ def durable_delivery(fixture: ProxyCliFixture) -> None:
                 "d.attempts, a.attempt_no, a.outcome, a.error_code, "
                 "a.finished_at_ms IS NOT NULL FROM deliveries d "
                 "JOIN delivery_attempts a ON a.delivery_id=d.id") == (
-        ("forward", "room", "matrix", "succeeded", 1, 1, "success", None, 1),
+        ("forward", "room", MATRIX_CLIENT_ID, "succeeded", 1, 1, "success", None, 1),
     ), "one_settled_delivery_attempt"
     assert rows(fixture.database, "SELECT COUNT(*) FROM dead_letters") == ((0,),), "unexpected_dlq"
 
@@ -80,10 +81,14 @@ async def offline_commands(fixture: ProxyCliFixture) -> int:
     )
     assert untrusted.returncode == 0, "offline_untrust_requires_proxy_secrets"
     assert JSON_RECORD.validate_json(untrusted.stdout)["result"] == "revoked", "untrust_result"
-    missing_connection = {key: value for key, value in environment.items()
-                          if key != "MATRIX_PICKLE_KEY"}
-    absent = await fixture.matrix("inspect", environment=missing_connection)
-    assert absent.returncode == 1, "offline_inspect_skips_matrix_secret_requirements"
+    credentials = fixture.layout.credential_path(MATRIX_CLIENT_ID)
+    retained = credentials.read_bytes()
+    credentials.write_text("{}", encoding="ascii")
+    try:
+        absent = await fixture.matrix("inspect", environment=environment)
+        assert absent.returncode == 1, "offline_inspect_skips_ready_requirements"
+    finally:
+        credentials.write_bytes(retained)
     assert (fixture.proxy.connection_count, fixture.server.request_count) == before, (
         "offline_network"
     )
@@ -92,7 +97,7 @@ async def offline_commands(fixture: ProxyCliFixture) -> int:
 
 async def run_proxy_cli_scenario() -> ProxyCliReport:
     async with asyncio.timeout(50), proxy_cli_fixture() as fixture:
-        provisioned = await fixture.matrix("provision", "--target-id", "room")
+        provisioned = await fixture.matrix("provision", "--target-id", "room", "--resume")
         assert provisioned.returncode == 0, "provision_cli"
         phases = [matrix_phase(fixture, 0)]
         assert not fixture.database.exists(), "operator_created_inbox"

@@ -2,6 +2,14 @@ from tests.application.ctrl_command_fixture import ControllerCase
 
 
 class CtrlCliTests(ControllerCase):
+    def test_rejects_credential_selection_when_removed_command_is_requested(self) -> None:
+        # Given the removed global credential selection command.
+        # When invoking the public controller entry point.
+        result = self.invoke('credentials', 'clear')
+        # Then reject it without creating controller state.
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertFalse((self.workspace / 'runtime/notify_bot_ctrl').exists())
+
     def test_reports_capability_when_real_pidfd_preflight_is_unavailable(self) -> None:
         # Given a failed operating-system capability probe with private raw error text.
         import json

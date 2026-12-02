@@ -11,9 +11,7 @@ from relay_engine.infrastructure.registry import builtin_registry
 from tests.unit.config_fixture import ENVIRONMENT, MINIMAL
 from tests.unit.matrix_config_fixture import (
     MATRIX_DEFAULTS,
-    MATRIX_ENVIRONMENT,
     MATRIX_OVERRIDES,
-    MATRIX_REFERENCES,
     OVERRIDDEN_REFERENCES,
     NamesOnlyEnvironment,
     matrix_text,
@@ -39,38 +37,31 @@ class MatrixConfigurationTests(TestCase):
 
         self.assertEqual(parsed.config.clients[0].options, MATRIX_OVERRIDES)
 
-    def test_reports_safe_field_when_each_matrix_environment_name_is_missing(self) -> None:
-        """Given one missing credential name; When parsing; Then identify only its fixed path."""
-        for field, name in MATRIX_REFERENCES:
-            environment = NamesOnlyEnvironment(frozenset(MATRIX_ENVIRONMENT) - {name})
+    def test_parses_references_when_all_managed_environment_names_are_missing(self) -> None:
+        # Given
+        environment = NamesOnlyEnvironment(frozenset())
+        for options in (MATRIX_DEFAULTS, MATRIX_OVERRIDES):
+            with self.subTest(options=options):
+                # When
+                parsed = parse_configuration(matrix_text(options), builtin_registry(), environment)
+                # Then
+                self.assertEqual(parsed.config.clients[0].options, options)
+                self.assertEqual(
+                    parsed.config.targets[0].destination, {"url_env": "MATRIX_ROOM_ID"},
+                )
 
-            with self.subTest(field=field):
-                with self.assertRaises(ConfigurationError) as raised:
-                    parse_configuration(matrix_text(), builtin_registry(), environment)
-
-                self.assertEqual(raised.exception.path, f"clients.0.options.{field}")
-                self.assertIn(name, str(raised.exception))
-                for value in MATRIX_ENVIRONMENT.values():
-                    self.assertNotIn(value, str(raised.exception))
-
-    def test_reports_override_name_when_overridden_environment_is_missing(self) -> None:
-        """Given overridden names but default environment; When parsing; Then require overrides."""
+    def test_requires_other_target_secret_when_managed_matrix_shares_configuration(self) -> None:
+        # Given
+        text = matrix_text().replace(
+            "targets:", "  - id: legacy\n    plugin: apprise\n    options: {}\ntargets:",
+        ).replace(
+            "routes:", "  - id: legacy-target\n    client_id: legacy\n"
+            "    destination: {url_env: MISSING_APPRISE_URL}\nroutes:",
+        )
+        # When / Then
         with self.assertRaises(ConfigurationError) as raised:
-            parse_configuration(matrix_text(MATRIX_OVERRIDES), builtin_registry(),
-                                NamesOnlyEnvironment())
-
-        self.assertEqual(raised.exception.path, "clients.0.options.homeserver_env")
-        self.assertIn("OVERRIDE_MATRIX_HOMESERVER", str(raised.exception))
-
-    def test_requires_target_name_when_matrix_room_environment_is_missing(self) -> None:
-        """Given all client names but no room name; When parsing; Then preserve target preflight."""
-        environment = NamesOnlyEnvironment(frozenset(name for _, name in MATRIX_REFERENCES))
-
-        with self.assertRaises(ConfigurationError) as raised:
-            parse_configuration(matrix_text(), builtin_registry(), environment)
-
-        self.assertEqual(raised.exception.path, "targets.0.destination.url_env")
-        self.assertIn("MATRIX_ROOM_ID", str(raised.exception))
+            parse_configuration(text, builtin_registry(), {})
+        self.assertEqual(raised.exception.path, "targets.1.destination.url_env")
 
     def test_rejects_lease_when_matrix_timeout_reaches_margin(self) -> None:
         """Given default/explicit timeouts; When lease equals or misses margin; Then reject it."""
@@ -102,13 +93,14 @@ class MatrixConfigurationTests(TestCase):
         """Given mixed Clients in either order; When either reaches the lease; Then reject it."""
         for matrix_timeout, apprise_timeout in ((40, 114), (114, 40)):
             for reverse in (False, True):
-                matrix = ("  - {id: notices, plugin: matrix_e2ee, options: "
+                matrix = ("  - {id: '18446744073709551615', plugin: matrix_e2ee, options: "
                           f"{{timeout_seconds: {matrix_timeout}}}}}\n")
                 apprise = ("  - {id: legacy, plugin: apprise, options: "
                            f"{{timeout_seconds: {apprise_timeout}}}}}\n")
                 clients = apprise + matrix if reverse else matrix + apprise
                 text = matrix_text().replace(
-                    "  - id: notices\n    plugin: matrix_e2ee\n    options: {}\n", clients,
+                    "  - id: '18446744073709551615'\n    plugin: matrix_e2ee\n    options: {}\n",
+                    clients,
                 ).replace("workers: {}", "workers: {delivery_lease_seconds: 119}")
 
                 with self.subTest(matrix=matrix_timeout, apprise=apprise_timeout, reverse=reverse):

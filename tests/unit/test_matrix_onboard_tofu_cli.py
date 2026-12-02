@@ -20,8 +20,8 @@ class MatrixOnboardTofuCliTests(IsolatedAsyncioTestCase):
                 (peer.identity.user_id, peer.identity.device_id): peer.peer.identity_keys
                 for peer in fixture.peers
             }
-            self.assertFalse(fixture.credentials.exists())
-            self.assertFalse(fixture.crypto.exists())
+            self.assertEqual(fixture.credential_files, ())
+            self.assertFalse((fixture.layout.base_path / "crypto").exists())
 
             async with onboard_process(fixture.arguments(), fixture.environment()) as child:
                 try:

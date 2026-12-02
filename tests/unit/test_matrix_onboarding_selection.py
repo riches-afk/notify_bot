@@ -279,7 +279,8 @@ class MatrixOnboardingSelectionTests(MatrixOnboardingSelectionFixture):
 
         result = subprocess.run(
             [sys.executable, "-c", COLD_SELECTION, str(self.path)],
-            env={"PYTHONPATH": "src", "PYTHONDONTWRITEBYTECODE": "1",
+            env={"PYTHONPATH": str(Path(__file__).resolve().parents[2] / "src"),
+                 "PYTHONDONTWRITEBYTECODE": "1",
                  "PYDANTIC_DISABLE_PLUGINS": "__all__"},
             capture_output=True, text=True, check=False, timeout=15,
         )

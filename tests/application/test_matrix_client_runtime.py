@@ -1,15 +1,18 @@
 import asyncio
 import subprocess
 import sys
+from dataclasses import replace
 from hashlib import sha256
 from unittest.mock import patch
 
 from relay_engine.application.client_runtime import open_client_runtime
 from relay_engine.application.delivery import open_delivery
+from relay_engine.application.matrix_credentials import load_matrix_credentials
 from relay_engine.clients.matrix_factory import MatrixClientFactory
 from relay_engine.domain.errors import SendError
 from relay_engine.domain.matrix import MatrixConnection, MatrixMessage
 from relay_engine.domain.matrix_options import MatrixOptions
+from relay_engine.domain.matrix_storage import parse_matrix_client_id
 from relay_engine.infrastructure.registry import Registry, builtin_registry
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
 from tests.application.matrix_registry_wiring_fixture import (
@@ -43,7 +46,7 @@ class MatrixClientRuntimeTests(MatrixRegistryWiringFixture):
 
         self.assertEqual(result.remote_message_id, "$synthetic-event")
         self.assertEqual(sessions.calls, [(MatrixOptions.model_validate(
-            self.config.clients[0].options,
+            {**self.config.clients[0].options, "crypto_store_path": str(self.crypto)},
         ), MatrixConnection(
             homeserver=self.secrets.values["MATRIX_HOMESERVER"],
             user_id=self.secrets.values["MATRIX_USER_ID"],
@@ -56,11 +59,11 @@ class MatrixClientRuntimeTests(MatrixRegistryWiringFixture):
             "relay-" + sha256(self.candidate.request.delivery_id.encode()).hexdigest(),
         )])
         self.assertEqual(sessions.session.closes, 1)
-        self.assertFalse(self.store.exists())
+        self.assertTrue(self.store.exists())
         self.assertFalse(self.database.exists())
 
-    async def test_uses_real_nio_session_when_first_send_has_no_existing_store(self) -> None:
-        """Given no crypto state; When defaults first send; Then Nio fails closed before HTTP."""
+    async def test_uses_real_nio_session_when_first_send_has_invalid_crypto_state(self) -> None:
+        """Given invalid crypto state; When defaults first send; Then Nio fails before HTTP."""
         with patch("socket.socket.connect", side_effect=AssertionError("unexpected network")):
             async with open_client_runtime(self.config, secrets=self.secrets) as runtime:
                 client = await runtime.bindings.validate_candidate(self.candidate, self.snapshot)
@@ -75,15 +78,18 @@ class MatrixClientRuntimeTests(MatrixRegistryWiringFixture):
                 self.assertIsInstance(client._session, NioMatrixSession)
         self.assertEqual((raised.exception.category, raised.exception.code),
                          ("permanent", "send_permanent"))
-        self.assertFalse(self.store.exists())
+        self.assertTrue(self.store.exists())
         self.assertFalse(self.database.exists())
 
     async def test_rejects_before_inbox_when_matrix_room_is_invalid(self) -> None:
         """Given an invalid room secret; When opening delivery; Then reject before SQLite or SDK."""
+        contexts = load_matrix_credentials(self.config)
+        client_id = parse_matrix_client_id(self.client_id)
         self.secrets.values["MATRIX_ROOM_ID"] = "#alias:example.invalid"
         with matrix_preflight_guard(), self.assertRaises(SendError) as raised:
             async with open_delivery(
                 SqliteSettings(self.database), config=self.config, secrets=self.secrets,
+                matrix_contexts={client_id: replace(contexts[client_id], secrets=self.secrets)},
             ):
                 self.fail("invalid room reached inbox")
 

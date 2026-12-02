@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from random import uniform
@@ -7,12 +7,14 @@ from time import monotonic as monotonic_clock
 from relay_engine.application.client_runtime import open_client_runtime
 from relay_engine.application.delivery_cleanup import drain
 from relay_engine.application.delivery_dispatcher import DeliveryDispatcher, now_ms
+from relay_engine.application.matrix_credentials import MatrixCredentialsContext
 from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.repository import DeliveryRepository
 from relay_engine.contracts.secrets import SecretProvider
 from relay_engine.domain.delivery import DispatchSettings
 from relay_engine.domain.delivery_retry import DeliveryRetryPolicy
 from relay_engine.domain.errors import SendError
+from relay_engine.domain.matrix_storage import MatrixClientId
 from relay_engine.infrastructure.config_schema import RelayConfig
 from relay_engine.infrastructure.registry import Registry
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
@@ -37,6 +39,7 @@ async def open_delivery(
     clock: Callable[[], int] = now_ms, monotonic: Callable[[], float] = monotonic_clock,
     jitter: Callable[[], float] = _jitter,
     diagnostics: DiagnosticObserver | None = None,
+    matrix_contexts: Mapping[MatrixClientId, MatrixCredentialsContext] | None = None,
 ) -> AsyncIterator[DeliverySession]:
     """Validate enabled destinations before opening SQLite; start no implicit run task.
 
@@ -49,6 +52,7 @@ async def open_delivery(
     )
     async with open_client_runtime(
         config, secrets=secrets, registry=registry, settings=dispatch_settings,
+        matrix_contexts=matrix_contexts,
     ) as runtime:
         configured_ids = {client.id for client in config.clients}
         for target in config.targets:
