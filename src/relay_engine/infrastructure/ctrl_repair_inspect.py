@@ -86,7 +86,7 @@ class Inspection:
             return
         for name in _ROOT_FILES:
             self.file(f'{ROOT}/{name}', required=name in ('controller.lock', 'history.lock'))
-        self.history_known = 'state.json' in names or 'history.jsonl' in names
+        self.history_known = 'state.json' in names
         launches = self.directory(f'{ROOT}/launches', create=set(names) <= {
             'controller.lock', 'history.lock', 'foreground.lock'})
         if launches is not None:

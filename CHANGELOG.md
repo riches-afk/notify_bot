@@ -16,7 +16,8 @@
   exit statuses; persisted controller formats remain unchanged.
 - CLI and managed-child failures retain audited configuration, storage, delivery
   and Matrix details while preserving existing output channels and exit statuses.
-  Configuration reports exclude arbitrary input keys, values and environment names.
+  Configuration reports exclude arbitrary input keys and credential values while
+  identifying audited fields and missing environment references.
 - Added descriptor-bound local repair plans for eligible missing directories,
   first-use controller initialization and in-place private-mode correction.
   Plans recheck identities and admission locks, retain partial-work receipts and
@@ -62,6 +63,9 @@
 - External process-status reports retain safe configuration failures and distinguish
   missing databases or observations, stale/future samples and nonrunning snapshots
   without creating state or changing the existing process fields.
+- Ordinary console command recall no longer counts as durable database history for
+  first-use directory repair; recorded state, launches, bindings and missing stable
+  controller entries retain their recovery restrictions.
 - Process control distinguishes capability, identity, reservation, spawn, wait,
   signal and terminal failures without inferring process exit from unavailable
   evidence. Foreground and pidfd cleanup preserve the first failure and report
