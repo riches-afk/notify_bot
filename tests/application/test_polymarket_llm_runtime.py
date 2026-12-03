@@ -1,6 +1,7 @@
 import asyncio
 from unittest.mock import patch
 
+from relay_engine.application.acquired_work import AcquiredWork
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.models import SourceBatch
 from relay_engine.domain.polymarket_rendering import PreparedObservation
@@ -72,6 +73,7 @@ class PolymarketLlmRuntimeTests(PolymarketLlmRuntimeFixture):
                     for runner in session._sources:
                         assert runner._acquire is not None
                         work = await runner._acquire(None)
+                        assert isinstance(work, AcquiredWork)
                         self.assertIs(work.original_batch, observation.original_batch)
 
     async def test_rejects_mutated_node_when_native_summary_borrows_service(self) -> None:

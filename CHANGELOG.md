@@ -17,6 +17,13 @@
   independent. Default Top 10 digests now have 5000 bytes. No stored-data migration
   is required; remove the new field before rollback to an older binary.
 
+#### Changed
+
+- Acquisition can defer event construction until completion, with observed counts
+  reported independently of a rendered batch. Deferred source-limit failures leave
+  durable events and checkpoints unchanged; completion remains outside the fetch
+  deadline and retains cancellation drain and unexpected-fault propagation.
+
 ### 2026-12-02
 
 #### Added

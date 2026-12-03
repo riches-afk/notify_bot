@@ -194,7 +194,7 @@ class WebSocketSupervisor:
                 with self._diagnostics.acquiring("frame") as observation:
                     batch = await self._next(iterator)
                     if observation is not None:
-                        observation.result = batch
+                        observation.result = None if batch is None else len(batch.events)
             except StopAsyncIteration:
                 return StreamReport(self._binding.source_id, "stream_ended")
             except SourceError as error:

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
+from relay_engine.application.acquired_work import AcquiredWork
 from relay_engine.application.polymarket_llm_runtime import (
     PolymarketLlmContext,
     bind_polymarket_acquire,
@@ -46,6 +47,7 @@ class PolymarketLlmBinderTests(IsolatedAsyncioTestCase):
                            side_effect=AssertionError("ordinary fetch used"))):
             work = await acquire("before-summary")
 
+        assert isinstance(work, AcquiredWork)
         self.assertIs(work.original_batch, observation.original_batch)
         self.assertEqual(checkpoints, ["before-summary"])
         self.assertIsNotNone(work.complete)
