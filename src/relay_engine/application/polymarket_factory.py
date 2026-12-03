@@ -19,7 +19,8 @@ class PolymarketTop10Factory:
 
     def create(self, config: PolymarketTop10Options) -> PolymarketTop10Source:
         return PolymarketTop10Source(
-            replace(self.settings, debug=config.debug, top_n=config.top_n),
+            replace(self.settings, debug=config.debug, top_n=config.top_n,
+                    event_budget_bytes=config.event_budget_bytes),
             on_parse_fallback=self.on_parse_fallback,
             exclude_tag_ids=frozenset(config.exclude_tag_ids),
         )

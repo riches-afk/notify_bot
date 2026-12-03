@@ -43,7 +43,7 @@ class PolymarketRenderPlan:
     header: str = field(repr=False)
     parents: tuple[ParentTitleSlot, ...]
     max_event_bytes: int
-    max_text_bytes: int = 6000
+    max_text_bytes: int
     empty_message: str = "No active events available."
 
     def render_content(self) -> TextContent:

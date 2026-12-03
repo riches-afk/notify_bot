@@ -6,6 +6,17 @@
 
 ## Unreleased
 
+### 2026-12-03
+
+#### Added
+
+- Added strict positive integer Polymarket `options.event_budget_bytes`, defaulting
+  to `500`. Each source derives its shared UTF-8 plaintext budget at startup from
+  this value times configured `top_n`; individual parents can borrow unused space.
+  This replaces the fixed 6000-byte cap, while serialized-event limits remain
+  independent. Default Top 10 digests now have 5000 bytes. No stored-data migration
+  is required; remove the new field before rollback to an older binary.
+
 ### 2026-12-02
 
 #### Added

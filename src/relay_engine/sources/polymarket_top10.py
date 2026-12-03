@@ -118,6 +118,7 @@ class PolymarketTop10Source:
             prepared, baseline, self._settings.max_event_bytes, debug=self._settings.debug,
             tag_filter_enabled=bool(self._exclude_tag_ids),
             top_n=self._settings.top_n,
+            max_text_bytes=self._settings.total_text_budget,
         )
 
     def _new_client(self) -> httpx.AsyncClient:

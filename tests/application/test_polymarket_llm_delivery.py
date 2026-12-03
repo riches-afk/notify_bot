@@ -147,7 +147,7 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                 self.max_event_bytes = 262_144 if text_budget else 2200
                 parents: list[dict[str, JsonValue]] = [
                     {**binary_parent(), "id": str(index),
-                     "title": "x" * (2700 if text_budget else 300),
+                     "title": "x" * (2200 if text_budget else 300),
                      "markets": [quoted_market(question="h" * 900)]}
                     for index in range(2)
                 ]

@@ -4,6 +4,7 @@ from typing import Final, assert_never
 
 from relay_engine.domain.llm import LlmError, LlmReply
 from relay_engine.domain.models import MAX_EVENT_BYTES, SourceBatch, SourceEvent, TextContent
+from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.polymarket_rendering import (
     ChildTitleSlot,
     ParentTitleSlot,
@@ -98,7 +99,8 @@ def expected_batch(text: str) -> SourceBatch:
 
 
 def observation(parents: tuple[ParentTitleSlot, ...] = PARENTS) -> PreparedObservation:
-    plan = PolymarketRenderPlan(HEADER, parents, MAX_EVENT_BYTES)
+    plan = PolymarketRenderPlan(HEADER, parents, MAX_EVENT_BYTES,
+                                PolymarketSettings().total_text_budget)
     batch = expected_batch(plan.render_text())
     event = batch.events[0].model_copy(update={"content": plan.render_content()})
     return PreparedObservation(batch.model_copy(update={"events": (event,)}), plan)

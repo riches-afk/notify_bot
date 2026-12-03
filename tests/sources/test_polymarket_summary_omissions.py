@@ -102,7 +102,8 @@ class PolymarketSummaryOmissionTests(IsolatedAsyncioTestCase):
         self.assertLessEqual(len(batch.events[0].model_dump_json().encode("utf-8")), cap)
 
     async def test_drops_whole_block_when_count_note_exceeds_plaintext_byte_budget(self) -> None:
-        """Given a 6000-byte detail without its count; When fetched; Then keep the complete core."""
+        """Given details filling the pool without counts; When fetched; Then keep the core."""
+        budget = 500 * 10
         parent = unknown_parent()
         with https_server() as server:
             server.enqueue(response([parent]))
@@ -110,11 +111,11 @@ class PolymarketSummaryOmissionTests(IsolatedAsyncioTestCase):
                 known = await source.fetch(None)
                 without_count = digest_text(known).replace(" · Mkts：1/4", "")
                 self.assertIn("25.50%", without_count)
-                title = "Signal arrival" + "x" * (6000 - len(without_count.encode("utf-8")))
+                title = "Signal arrival" + "x" * (budget - len(without_count.encode("utf-8")))
                 server.enqueue(response([{**parent, "title": title}]))
                 batch = await source.fetch(None)
         text = digest_text(batch)
         self.assertEqual(text.split("\n\n")[1:], [
             f"01 · {title} (https://polymarket.com/event/signal-arrival)",
         ])
-        self.assertLessEqual(len(text.encode("utf-8")), 6000)
+        self.assertLessEqual(len(text.encode("utf-8")), budget)

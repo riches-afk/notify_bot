@@ -41,7 +41,7 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
         text = digest_text(batch)
-        self.assertLessEqual(len(text.encode("utf-8")), 6000)
+        self.assertLessEqual(len(text.encode("utf-8")), 500 * 10)
         self.assertEqual(
             re.findall(r"Will signal \d+ arrive\?", text),
             ["Will signal 0 arrive?", "Will signal 1 arrive?", "Will signal 2 arrive?"],
@@ -68,16 +68,17 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
         with https_server() as server:
             for top_n in (10, 100):
                 with self.subTest(top_n=top_n):
+                    settings = PolymarketSettings(top_n=top_n)
                     identifiers = (("9", "1", "8", "2", "7", "3", "6", "4", "5", "0")
                                    if top_n == 10 else tuple(str(index) for index in range(100)))
                     parents: list[WireObject] = []
                     expected = []
                     for rank, identifier in enumerate(identifiers, 1):
-                        title = identifier + ":" + "\u6bd4\u8d5b" * (80 if top_n == 10 else 2)
+                        title = identifier + ":" + "\u6bd4\u8d5b" * 60
                         slug = "signal-arrival" if top_n == 10 else identifier
                         parents.append({
                             **binary_parent(), "markets": [
-                                {**quoted_market(question="\u4fe1\u53f7" * 350),
+                                {**quoted_market(question="\u4fe1\u53f7" * (500 * top_n // 6)),
                                  "outcomes": ["Up", "Down"]},
                             ],
                             "id": identifier, "title": title, "slug": slug,
@@ -85,12 +86,12 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
                         })
                         expected.append(f"{rank:02d} · {title} (https://polymarket.com/event/{slug})")
                     server.enqueue(response(parents))
-                    # When all configured parents compete for the unchanged text budget.
-                    async with polymarket_source(server, PolymarketSettings(top_n=top_n)) as source:
+                    # When all configured parents compete for their shared text budget.
+                    async with polymarket_source(server, settings) as source:
                         batch = await source.fetch(None)
                     # Then every complete title survives while optional blocks are omitted whole.
                     text = digest_text(batch)
-                    self.assertLessEqual(len(text.encode("utf-8")), 6000)
+                    self.assertLessEqual(len(text.encode("utf-8")), 500 * top_n)
                     self.assertEqual(text.split("\n\n")[1:], expected)
 
     async def test_drops_whole_block_when_one_question_exceeds_plaintext_budget(self) -> None:
@@ -105,7 +106,7 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
             async with polymarket_source(server) as source:
                 batch = await source.fetch(None)
         text = digest_text(batch)
-        self.assertLessEqual(len(text.encode("utf-8")), 6000)
+        self.assertLessEqual(len(text.encode("utf-8")), 500 * 10)
         first, healthy = text.split("02 · Signal arrival", 1)
         self.assertEqual(first.split("\n\n")[1:], [
             "01 · Long question (https://polymarket.com/event/signal-arrival)", "",
@@ -157,12 +158,13 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
                                     len(batch.events[0].model_dump_json().encode()), cap,
                                 )
 
-    async def test_bounds_complete_hundred_rows_when_text_reaches_original_byte_limit(self) -> None:
-        # Given a hundred-row title-only base fitting exactly 6000 bytes or exceeding it by one.
+    async def test_bounds_complete_hundred_rows_when_text_reaches_configured_product(self) -> None:
+        # Given a hundred-row title-only base fitting its product or exceeding it by one byte.
+        budget = 500 * 100
         titles = ["\u754c" * 10 for _ in range(100)]
         lines = [f"{rank:02d} · {title}" for rank, title in enumerate(titles, 1)]
         size = len("\n\n".join(["Polymarket · TOP 100", *lines]).encode())
-        titles[0] += "x" * (6000 - size)
+        titles[0] += "x" * (budget - size)
         with https_server() as server:
             for extra in (0, 1):
                 with self.subTest(extra=extra):
@@ -170,7 +172,7 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
                     server.enqueue(response([{"id": str(index), "title": title}
                                              for index, title in enumerate(selected)]))
                     async with polymarket_source(server, PolymarketSettings(top_n=100)) as source:
-                        # When rendering the entire response under the original plaintext cap.
+                        # When rendering the entire response under the configured plaintext cap.
                         if extra:
                             with self.assertRaises(SourceError) as raised:
                                 await source.fetch(None)
@@ -180,7 +182,7 @@ class PolymarketSummaryBudgetTests(IsolatedAsyncioTestCase):
                             batch = await source.fetch(None)
                             # Then every original title and all hundred ranks fit in one event.
                             self.assertEqual(len(batch.events), 1)
-                            self.assertEqual(len(digest_text(batch).encode()), 6000)
+                            self.assertEqual(len(digest_text(batch).encode()), budget)
                             self.assertEqual(digest_text(batch).split("\n\n")[1:], [
                                 f"{rank:02d} · {title}" for rank, title in enumerate(selected, 1)
                             ])

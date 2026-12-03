@@ -5,7 +5,7 @@ from hashlib import sha256
 from math import isfinite
 from typing import assert_never
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.domain.models import (
@@ -39,10 +39,14 @@ class PolymarketSettings:
     proxy: Socks5Proxy | None = field(default=None, repr=False)
     debug: bool = False
     top_n: int = 10
+    event_budget_bytes: int = 500
+    total_text_budget: int = field(init=False)
 
     def __post_init__(self) -> None:
         if type(self.top_n) is not int or not 10 <= self.top_n <= 100:
             raise ValueConstraintError("Polymarket top_n must be an integer from 10 to 100")
+        if type(self.event_budget_bytes) is not int or self.event_budget_bytes <= 0:
+            raise ValueConstraintError("Polymarket event_budget_bytes must be a positive integer")
         if not isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
             raise ValueConstraintError("Polymarket timeout must be finite and positive")
         for value, maximum in ((self.max_event_bytes, MAX_EVENT_BYTES),
@@ -51,6 +55,7 @@ class PolymarketSettings:
                 raise ValueConstraintError(
                     "Polymarket byte limit must be a positive supported integer",
                 )
+        object.__setattr__(self, "total_text_budget", self.event_budget_bytes * self.top_n)
 
 
 class PolymarketCheckpoint(FrozenModel):
@@ -67,16 +72,18 @@ def validate_polymarket_policy(interval_seconds: int) -> None:
 def observation_batch(
     page: PreparedPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
     *, debug: bool = False, tag_filter_enabled: bool = False, top_n: int = 10,
+    max_text_bytes: int | None = None,
 ) -> SourceBatch:
     return prepare_observation(
         page, baseline, max_event_bytes, debug=debug, tag_filter_enabled=tag_filter_enabled,
-        top_n=top_n,
+        top_n=top_n, max_text_bytes=max_text_bytes,
     ).original_batch
 
 
 def prepare_observation(
     page: PreparedPage, baseline: PolymarketCheckpoint | None, max_event_bytes: int,
     *, debug: bool = False, tag_filter_enabled: bool = False, top_n: int = 10,
+    max_text_bytes: int | None = None,
 ) -> PreparedObservation:
     """Suppress unchanged IDs, admit original detail blocks once, then freeze visible slots."""
     ordered_ids = json.dumps([event.id for event in page.parents], ensure_ascii=False,
@@ -89,13 +96,18 @@ def prepare_observation(
     parents = tuple(_title_slot(rank, item) for rank, item in enumerate(page.parents, 1))
     plan = PolymarketRenderPlan(
         f"Polymarket · TOP {top_n}", parents, max_event_bytes,
+        max_text_bytes=(PolymarketSettings(top_n=top_n).total_text_budget
+                        if max_text_bytes is None else max_text_bytes),
         empty_message=("No matching active events available." if tag_filter_enabled
                        else "No active events available."),
     )
     content = plan.render_content()
     if len(content.text.encode("utf-8")) > plan.max_text_bytes:
         raise SourceError("limit") from None
-    event = SourceEvent(external_id=identity, content=content)
+    try:
+        event = SourceEvent(external_id=identity, content=content)
+    except ValidationError:
+        raise SourceError("limit") from None
     if len(event.model_dump_json().encode("utf-8")) > max_event_bytes:
         raise SourceError("limit")
     for position, item in enumerate(page.parents):
@@ -108,7 +120,10 @@ def prepare_observation(
         content = candidate.render_content()
         if len(content.text.encode("utf-8")) > plan.max_text_bytes:
             continue
-        expanded = SourceEvent(external_id=identity, content=content)
+        try:
+            expanded = SourceEvent(external_id=identity, content=content)
+        except ValidationError:
+            continue
         if len(expanded.model_dump_json().encode("utf-8")) <= max_event_bytes:
             plan, event = candidate, expanded
     batch = SourceBatch(events=(event,), has_checkpoint=True, checkpoint={

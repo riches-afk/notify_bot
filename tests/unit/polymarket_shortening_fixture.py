@@ -7,6 +7,7 @@ from relay_engine.domain.models import (
     SourceBatch,
     SourceEvent,
 )
+from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.polymarket_rendering import (
     ChildTitleSlot,
     ParentTitleSlot,
@@ -43,7 +44,7 @@ def observation(
     plan = PolymarketRenderPlan(
         "Polymarket · TOP 10",
         (parent(title, labels), ParentTitleSlot(2, "Unparsed title-only event", None)),
-        MAX_EVENT_BYTES,
+        MAX_EVENT_BYTES, PolymarketSettings().total_text_budget,
     )
     event = SourceEvent(
         external_id="polymarket-top10:v1:4:synthetic",

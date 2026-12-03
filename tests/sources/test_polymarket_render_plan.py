@@ -5,6 +5,7 @@ from relay_engine.domain.models import MAX_EVENT_BYTES, JsonValue, SourceBatch, 
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import (
     PolymarketCheckpoint,
+    PolymarketSettings,
     observation_batch,
     prepare_observation,
 )
@@ -63,7 +64,7 @@ class PolymarketRenderPlanTests(TestCase):
     def test_freezes_whole_block_omission_when_titles_shrink_under_either_budget(self) -> None:
         # Given blocks omitted by either plaintext reservation or the serialized-event cap.
         for mode in ("text", "event"):
-            title = "x" * (2700 if mode == "text" else 300)
+            title = "x" * (2200 if mode == "text" else 300)
             parents: list[JsonValue] = [
                 {**binary_parent(), "id": str(index), "title": title,
                  "markets": [quoted_market(question="h" * (900 if mode == "text" else 80))]}
@@ -167,10 +168,11 @@ class PolymarketRenderPlanTests(TestCase):
 
     def test_rechecks_actual_caps_when_replacement_serialization_expands(self) -> None:
         # Given exact text and serialized-event boundaries, including JSON escaping.
+        budget = PolymarketSettings().total_text_budget
         for mode in ("text", "event"):
             header = "Polymarket · TOP 10\n\n01 · "
             link = " (https://polymarket.com/event/event-limit)"
-            title = "x" * (6000 - len((header + link).encode()) if mode == "text" else 100)
+            title = "x" * (budget - len((header + link).encode()) if mode == "text" else 100)
             page = prepare_page([event("limit", title)], now=MIXED_NOW)
             original = observation_batch(page, None, MAX_EVENT_BYTES)
             cap = (MAX_EVENT_BYTES if mode == "text"

@@ -4,7 +4,7 @@ from unittest import IsolatedAsyncioTestCase
 from relay_engine.application.polymarket_summary import shorten_observation
 from relay_engine.domain.llm import LlmError
 from relay_engine.domain.models import MAX_EVENT_BYTES, TextContent, TextPresentation, TextSpan
-from relay_engine.domain.polymarket import prepare_observation
+from relay_engine.domain.polymarket import PolymarketSettings, prepare_observation
 from relay_engine.domain.polymarket_rendering import ChildTitleSlot, ParentTitleSlot
 from relay_engine.domain.polymarket_summary import prepare_page
 from tests.application.polymarket_per_event_fixture import (
@@ -31,7 +31,8 @@ class PolymarketPerEventTests(IsolatedAsyncioTestCase):
             event(str(i), f"Row {i}") | {"slug": str(i), "volume24hr": None}
             for i in range(1, 101)
         ], now=MIXED_NOW, top_n=100)
-        prepared = prepare_observation(page, None, MAX_EVENT_BYTES, top_n=100)
+        prepared = prepare_observation(page, None, MAX_EVENT_BYTES, top_n=100,
+                                       max_text_bytes=PolymarketSettings(top_n=100).total_text_budget)
         original = prepared.original_batch.model_dump_json()
         service = RecordingService(tuple(
             reply(json.dumps({"title": f"P{i}", "markets": []})) for i in range(1, 101)
