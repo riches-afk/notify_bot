@@ -25,8 +25,8 @@ def test_uses_unknown_when_absolute_deadline_has_unsupported_or_invalid_semantic
     # When the actual classifier sees all original children.
     summary = date_summary(parent)
     # Then semantic uncertainty is ordinary unknown, retaining useful actual quotes.
-    assert (summary.kind, [m.id for m in summary.markets]) == ("unknown", ["date-1", "date-2"])
-    assert [m.quote.price for m in summary.markets] == [Decimal("0.1"), Decimal("0.2")]
+    assert (summary.kind, [m.id for m in summary.markets]) == ("unknown", ["date-2", "date-1"])
+    assert [m.quote.price for m in summary.markets] == [Decimal("0.2"), Decimal("0.1")]
 
 
 @pytest.mark.parametrize("location", ["parent", "children"])
@@ -107,7 +107,7 @@ def test_recognizes_family_when_only_one_verified_description_span_varies(
 @pytest.mark.parametrize(("description", "kind", "selected"), [
     ("Observe 2026-12-31 UTC and 2027-01-01 UTC.", "date_ladder", []),
     ("2026-12-31 UTC 2026-12-31 UTC 2027-01-01 UTC 2027-01-01 UTC.",
-     "unknown", ["date-1", "date-2"]),
+     "unknown", ["date-2", "date-1"]),
 ])
 def test_preserves_expiry_when_identical_common_rules_mention_original_deadlines(
     description: str, kind: str, selected: list[str],
@@ -201,7 +201,7 @@ def test_refuses_ladder_when_negative_risk_or_duplicate_identity_contradicts_it(
     # Then categorical precedence cannot hide a proven nested-date contradiction.
     assert summary.kind == "unknown"
     assert [m.id for m in summary.markets] == ([] if location == "duplicate-id"
-                                              else ["date-1", "date-2"])
+                                              else ["date-2", "date-1"])
 
 
 def test_uses_unknown_when_only_option_label_claims_utc_corroboration() -> None:

@@ -177,6 +177,17 @@ notification heading; the default keeps the existing compact heading unchanged.
 The response may contain `0..N` parents, all ranked in their returned order,
 without refill or pagination. Responses containing more than N parents are rejected.
 
+Within an `unknown` family, eligible child summaries prioritize actual Yes quote
+descending only when every original child has confirmed Yes/No structure; ties use
+`volume24hr` descending (missing last), then original order. At most three children
+are selected, using their full questions as labels. Mixed families, or any
+nonbinary or structurally unconfirmed original child, retain volume order for the
+whole parent's child selection, even if the offending child is ineligible.
+Existing status, complete-quote and duplicate checks still apply; inactive or
+unquoted children with confirmed Yes/No structure remain ineligible without
+disabling this gate. Known date, numeric and categorical policies, parent ranking
+and checkpoint/unchanged-ID behavior are unchanged.
+
 `options.event_budget_bytes` defaults to `500` and accepts only strict positive
 integers; booleans, floats, strings, null, zero and negatives are invalid. At startup,
 the shared digest budget is `event_budget_bytes * configured top_n`, never reduced

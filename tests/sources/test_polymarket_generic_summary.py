@@ -129,7 +129,6 @@ def test_checks_common_rules_when_identical_descriptions_mention_each_option(
     # Then exact common rules recognize the group, while repeated own spans remain unsupported.
     assert isinstance(details, GenericSummary)
     assert details.kind == kind
-    assert [(market.id, market.quote.price) for market in details.markets] == (
-        [("blue", Decimal("0.7")), ("red", Decimal("0.2"))] if kind == "categorical"
-        else [("red", Decimal("0.2")), ("blue", Decimal("0.7"))]
-    )
+    assert [(market.id, market.quote.price) for market in details.markets] == [
+        ("blue", Decimal("0.7")), ("red", Decimal("0.2")),
+    ]
