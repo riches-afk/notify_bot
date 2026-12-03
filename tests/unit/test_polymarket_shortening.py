@@ -154,9 +154,11 @@ def test_checks_actual_rendered_cap_when_labels_fit_but_candidate_does_not(mode:
     assert plan is not None
     original_size = len(prepared.original_batch.events[0].model_dump_json().encode())
     label = '"' * 100
-    text_size = len(digest_text(prepared.original_batch).encode())
+    text_size = len(digest_text(prepared.original_batch).encode()) - len(
+        "\nVol：123.45 · Mkts：2/9".encode(),
+    )
     plan = replace(plan, max_event_bytes=original_size if mode == "event" else MAX_EVENT_BYTES,
-                   max_text_bytes=text_size - 1 if mode == "text" else 6000)
+                   max_text_bytes=text_size - 1 if mode == "text" else plan.max_text_bytes)
     prepared = replace(prepared, render_plan=plan)
     # When JSON escaping or a frozen local text cap makes the candidate too large.
     replacement = parse_shortening_reply(plan.parents[0], reply(plan.parents[0], label))
@@ -168,22 +170,25 @@ def test_checks_actual_rendered_cap_when_labels_fit_but_candidate_does_not(mode:
     assert raised.value.code == "limit"
 
 
-def test_keeps_frozen_omission_when_shorter_titles_free_budget() -> None:
-    # Given a real admitted source plan with all details omitted under its original budget.
+def test_keeps_all_selected_child_ids_when_original_blocks_exceed_budget() -> None:
+    # Given three selected children per parent whose original blocks cannot fit the pool.
     page = prepare_page([
-        {**binary_parent(), "id": str(index), "title": "x" * 2700,
-         "markets": [quoted_market(question="q" * 900)]} for index in range(2)
+        {**binary_parent(), "id": str(index), "title": "x" * 2200,
+         "markets": [quoted_market(str(child), "q" * 900 + str(child))
+                     for child in (1, 2, 3)]} for index in range(2)
     ], now=MIXED_NOW)
     prepared = prepare_observation(page, None, MAX_EVENT_BYTES)
-    # When the model shortens all title-only parents.
     plan = prepared.render_plan
     assert plan is not None
-    replacements = tuple(parse_shortening_reply(item, reply(
-        item, "Short" if item.ordinal == 1 else None,
-    )) for item in plan.parents)
-    candidate = render_replacements(prepared, replacements)
-    # Then no child headings or new blocks are manufactured.
-    assert digest_text(candidate) == (
-        "Polymarket · TOP 10\n\n01 · Short (https://polymarket.com/event/signal-arrival)"
-        "\n\n02 · " + "x" * 2700 + " (https://polymarket.com/event/signal-arrival)"
-    )
+    complete = json.dumps({"title": "Short", "markets": [
+        {"id": 1, "label": "First"}, {"id": 2, "label": "Second"}, {"id": 3, "label": "Third"},
+    ]})
+    # When complete replies correspond to every selected candidate before size admission.
+    replacements = tuple(parse_shortening_reply(item, complete) for item in plan.parents)
+    # Then request and reply IDs include all selected children, including formerly hidden ones.
+    assert [json.loads(build_shortening_prompt(item, system_prompt="Policy"))
+            for item in plan.parents] == [{"title": "x" * 2200, "markets": [
+                {"id": child, "label": "q" * 900 + str(child)} for child in (1, 2, 3)
+            ]}] * 2
+    assert [tuple((child.ordinal, child.label) for child in item.children)
+            for item in replacements] == [((1, "First"), (2, "Second"), (3, "Third"))] * 2

@@ -17,7 +17,6 @@ from relay_engine.domain.diagnostics import (
 )
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.inbox import DedupPolicy, StorageError
-from relay_engine.domain.models import SourceBatch
 from relay_engine.domain.polling import SourceError, SourceErrorCode
 from relay_engine.domain.repository import BatchCommit
 
@@ -83,13 +82,13 @@ class AcquisitionDiagnostics:
     @contextmanager
     def acquiring(
         self, stage: Literal["fetch", "frame"], *, deadline: asyncio.Timeout | None = None,
-    ) -> Iterator[Observation[SourceBatch | None] | None]:
+    ) -> Iterator[Observation[int | None] | None]:
         if not self._observer.enabled:
             yield None
             return
         started = self._monotonic()
         self._emit(AcquisitionDetail(stage, "started"))
-        observation = Observation[SourceBatch | None](None)
+        observation = Observation[int | None](None)
         completed = False
         try:
             yield observation
@@ -105,7 +104,7 @@ class AcquisitionDiagnostics:
                 self._emit(AcquisitionDetail(stage, "cancelled", "shutdown",
                                             DiagnosticMeasurements(duration_ms=elapsed)))
             else:
-                count = len(observation.result.events)
+                count = observation.result
                 self._emit(AcquisitionDetail(
                     stage, "succeeded", "empty" if count == 0 else None,
                     DiagnosticMeasurements(duration_ms=elapsed, item_count=count),

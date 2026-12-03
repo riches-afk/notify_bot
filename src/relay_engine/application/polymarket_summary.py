@@ -17,7 +17,9 @@ from relay_engine.domain.polymarket_rendering import (
     ParentTitleReplacement,
     ParentTitleSlot,
     PreparedObservation,
+    PreparedPolymarketCandidates,
     render_replacements,
+    replacement_expands_base,
 )
 from relay_engine.domain.polymarket_shortening_errors import SummaryShorteningDetail
 
@@ -37,7 +39,8 @@ class _ParentOutcome:
 
 
 async def shorten_observation(
-    observation: PreparedObservation, service: LlmService, *, system_prompt: str, node: str,
+    observation: PreparedObservation | PreparedPolymarketCandidates, service: LlmService,
+    *, system_prompt: str, node: str,
     timeout_seconds: float, source_id: str, reporter: PollingReporter | None,
     cache: PolymarketShorteningCache | None = None,
     max_concurrency: int = 1,
@@ -45,10 +48,16 @@ async def shorten_observation(
     """Bound parent calls locally, reduce by rank, and drain all owned work before propagating."""
     if cache is not None:
         cache.require_service(service)
-    original = observation.original_batch
     plan = observation.render_plan
-    if not original.events or plan is None or not plan.parents:
-        return original
+    if plan is None or not plan.parents:
+        return observation.original_batch
+    match observation:
+        case PreparedObservation(original_batch=original) if not original.events:
+            return original
+        case PreparedObservation() | PreparedPolymarketCandidates():
+            pass
+        case unreachable_observation:
+            assert_never(unreachable_observation)
     parents = plan.parents
 
     from relay_engine.domain.polymarket_shortening import (
@@ -60,7 +69,6 @@ async def shorten_observation(
     replacements = [ParentTitleReplacement(parent.ordinal, parent.title, tuple(
         ChildTitleReplacement(child.ordinal, child.label) for child in parent.children
     )) for parent in parents]
-    result = original
     loop = asyncio.get_running_loop()
 
     async def run_parent(parent: ParentTitleSlot) -> _ParentOutcome:
@@ -129,43 +137,10 @@ async def shorten_observation(
             max(0.0, timeout_seconds - (loop.time() - admitted)),
         )
 
-    def apply(index: int, outcome: _ParentOutcome) -> None:
-        nonlocal result
-        duration_ms = outcome.duration_ms
-        match outcome.value:
-            case (ParentTitleReplacement() as replacement, key):
-                render_started = loop.time()
-                rendered: SourceBatch | SummaryShorteningDetail
-                try:
-                    rendered = render_replacements(observation, (
-                        *replacements[:index], replacement, *replacements[index + 1:],
-                    ))
-                except SourceError as error:
-                    if error.code != "limit":
-                        raise
-                    rendered = SummaryShorteningDetail(stage="render", failure_code="render_limit")
-                render_seconds = loop.time() - render_started
-                duration_ms += int(render_seconds * 1000)
-                if render_seconds >= outcome.remaining_seconds:
-                    rendered = SummaryShorteningDetail(stage="call", failure_code="call_timeout")
-                match rendered:
-                    case SourceBatch():
-                        if cache is not None:
-                            cache.put(key, replacement)
-                        replacements[index] = replacement
-                        result = rendered
-                        return
-                    case SummaryShorteningDetail():
-                        detail = rendered
-                    case unreachable:
-                        assert_never(unreachable)
-            case SummaryShorteningDetail():
-                detail = outcome.value
-            case unreachable:
-                assert_never(unreachable)
+    def report(index: int, outcome: _ParentOutcome, detail: SummaryShorteningDetail) -> None:
         parent = parents[index]
         detail = replace(
-            detail, duration_ms=duration_ms,
+            detail, duration_ms=outcome.duration_ms,
             parent_slot=parent.ordinal, parent_count=1, child_count=len(parent.children),
             input_bytes=(
                 outcome.input_bytes if outcome.input_bytes is not None else detail.input_bytes
@@ -186,6 +161,7 @@ async def shorten_observation(
     pending: set[int] = set()
     completed: asyncio.Queue[int] = asyncio.Queue()
     ready: dict[int, _ParentOutcome] = {}
+    outcomes: dict[int, tuple[ParentTitleReplacement, tuple[str, str, str], _ParentOutcome]] = {}
     failure: BaseException | None = None
 
     def finished(task: asyncio.Task[_ParentOutcome]) -> None:
@@ -199,19 +175,23 @@ async def shorten_observation(
         completed.put_nowait(index)
 
     next_rank = 0
-    limit = min(max_concurrency, len(parents))
     completed_normally = False
     try:
         while next_rank < len(parents):
             if failure is not None:
                 raise failure
-            while not completed.empty():
-                index = completed.get_nowait()
-                ready[index] = tasks[index].result()
             while next_rank in ready:
-                apply(next_rank, ready.pop(next_rank))
+                outcome = ready.pop(next_rank)
+                match outcome.value:
+                    case SummaryShorteningDetail():
+                        report(next_rank, outcome, outcome.value)
+                    case (ParentTitleReplacement() as replacement, key):
+                        replacements[next_rank] = replacement
+                        outcomes[next_rank] = replacement, key, outcome
+                    case unreachable_outcome:
+                        assert_never(unreachable_outcome)
                 next_rank += 1
-            while len(pending) < limit and len(tasks) < len(parents):
+            while len(pending) < max_concurrency and len(tasks) < len(parents):
                 task = asyncio.create_task(run_parent(parents[len(tasks)]))
                 pending.add(len(tasks))
                 tasks.append(task)
@@ -221,6 +201,38 @@ async def shorten_observation(
                 if failure is not None:
                     raise failure
                 ready[index] = tasks[index].result()
+        render_started = loop.time()
+        while True:
+            try:
+                result = render_replacements(observation, tuple(replacements))
+            except SourceError as error:
+                if error.code != "limit":
+                    raise
+                rejected = next((index for index in reversed(outcomes)
+                                 if replacement_expands_base(parents[index], replacements[index])),
+                                None)
+                if rejected is None:
+                    raise
+                detail = SummaryShorteningDetail(stage="render", failure_code="render_limit")
+            else:
+                render_seconds = loop.time() - render_started
+                rejected = next((index for index, (_, _, outcome) in outcomes.items()
+                                 if render_seconds >= outcome.remaining_seconds), None)
+                if rejected is None:
+                    break
+                detail = SummaryShorteningDetail(stage="call", failure_code="call_timeout")
+            _, _, outcome = outcomes.pop(rejected)
+            parent = parents[rejected]
+            replacements[rejected] = ParentTitleReplacement(parent.ordinal, parent.title, tuple(
+                ChildTitleReplacement(child.ordinal, child.label) for child in parent.children
+            ))
+            report(rejected, replace(
+                outcome,
+                duration_ms=outcome.duration_ms + int((loop.time() - render_started) * 1000),
+            ), detail)
+        if cache is not None:
+            for replacement, key, _ in outcomes.values():
+                cache.put(key, replacement)
         completed_normally = True
         return result
     finally:

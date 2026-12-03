@@ -4,11 +4,13 @@ from typing import Final, assert_never
 
 from relay_engine.domain.llm import LlmError, LlmReply
 from relay_engine.domain.models import MAX_EVENT_BYTES, SourceBatch, SourceEvent, TextContent
+from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.polymarket_rendering import (
     ChildTitleSlot,
     ParentTitleSlot,
     PolymarketRenderPlan,
     PreparedObservation,
+    PreparedPolymarketCandidates,
 )
 from tests.sources.polymarket_summary_fixture import assert_rich_content
 
@@ -98,7 +100,8 @@ def expected_batch(text: str) -> SourceBatch:
 
 
 def observation(parents: tuple[ParentTitleSlot, ...] = PARENTS) -> PreparedObservation:
-    plan = PolymarketRenderPlan(HEADER, parents, MAX_EVENT_BYTES)
+    plan = PolymarketRenderPlan(HEADER, parents, MAX_EVENT_BYTES,
+                                PolymarketSettings().total_text_budget)
     batch = expected_batch(plan.render_text())
     event = batch.events[0].model_copy(update={"content": plan.render_content()})
     return PreparedObservation(batch.model_copy(update={"events": (event,)}), plan)
@@ -111,6 +114,15 @@ def assert_expected_batch(batch: SourceBatch, text: str) -> None:
     assert batch == expected.model_copy(update={"events": (
         expected.events[0].model_copy(update={"content": content}),
     )})
+
+
+def prepared_candidates(prepared: PreparedObservation) -> PreparedPolymarketCandidates:
+    assert prepared.render_plan is not None
+    event, = prepared.original_batch.events
+    assert event.external_id is not None
+    return PreparedPolymarketCandidates(
+        prepared.render_plan, event.external_id, prepared.original_batch.checkpoint,
+    )
 
 
 class RecordingService:

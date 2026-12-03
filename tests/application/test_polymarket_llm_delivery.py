@@ -137,8 +137,8 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                 self.assertEqual(detail.failure_code, "render_limit")
                 self.reports.items.clear()
 
-    async def test_keeps_omitted_blocks_absent_when_shortening_frees_either_budget(self) -> None:
-        # Given detail blocks that cannot fit the original text or serialized event budget.
+    async def test_delivers_missing_details_when_shortening_frees_either_budget(self) -> None:
+        # Given selected detail blocks exceeding the original text or serialized event budget.
         for text_budget in (False, True):
             with self.subTest(text_budget=text_budget):
                 self.path = self.root / f"omission-{text_budget}.db"
@@ -147,22 +147,30 @@ class PolymarketLlmDeliveryTests(PolymarketLlmDeliveryFixture):
                 self.max_event_bytes = 262_144 if text_budget else 2200
                 parents: list[dict[str, JsonValue]] = [
                     {**binary_parent(), "id": str(index),
-                     "title": "x" * (2700 if text_budget else 300),
+                     "title": f"{index}: " + "x" * (2200 if text_budget else 300),
                      "markets": [quoted_market(question="h" * 900)]}
                     for index in range(2)
                 ]
-                self.service.texts = [json.dumps({"title": "P1", "markets": []})]
+                self.service.text = json.dumps({"title": "P1", "markets": [
+                    {"id": 1, "label": "Signal"},
+                ]})
                 self.server.enqueue(response(parents))
-                # When very short replacements are rendered against the frozen admission plan.
+                # When complete selected labels are shortened before either budget admits blocks.
                 async with self.scope(self.configure()) as session:
                     await self.poll()
                     request = await self.deliver(session)
-                # Then omitted detail blocks stay absent while reserved title links survive.
-                expected = ("Polymarket · TOP 10\n\n01 · P1 "
-                            "(https://polymarket.com/event/signal-arrival)\n\n02 · P1 "
-                            "(https://polymarket.com/event/signal-arrival)")
-                self.assertEqual(len(self.service.calls), before + 1)
-                self.assertEqual(json.loads(self.service.calls[-1][0])["markets"], [])
+                # Then both complete detail blocks are stored and delivered with original quotes.
+                expected = "Polymarket · TOP 10" + "".join(
+                    f"\n\n{rank:02d} · P1 (https://polymarket.com/event/signal-arrival)"
+                    "\nVol：120.5 · Mkts：1/1\n- Signal — 25.50%" for rank in (1, 2)
+                )
+                calls = self.service.calls[before:]
+                self.assertEqual(len(calls), 2)
+                self.assertEqual({json.loads(prompt)["title"] for prompt, _, _ in calls}, {
+                    f"{index}: " + "x" * (2200 if text_budget else 300) for index in range(2)
+                })
+                for prompt, _, _ in calls:
+                    self.assertEqual(json.loads(prompt)["markets"], [{"id": 1, "label": "h" * 900}])
                 signature = sha256(b'["0","1"]').hexdigest()
                 self.assert_durable(request, expected,
                                     identity=f"polymarket-top10:v1:1:{signature}")

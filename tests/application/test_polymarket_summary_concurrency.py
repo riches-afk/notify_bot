@@ -127,7 +127,7 @@ class PolymarketSummaryConcurrencyTests(IsolatedAsyncioTestCase):
                                   detail.failure_code), (2, 1, 0, code))
                 self.assertEqual(service.peak, 2)
 
-    async def test_rejects_earlier_oversized_patch_when_later_savings_complete_first(self) -> None:
+    async def test_accepts_earlier_json_growth_when_later_savings_complete_first(self) -> None:
         # Given an exact original event cap and a first title whose JSON escaping grows it.
         prepared = observation()
         plan = prepared.render_plan
@@ -154,11 +154,10 @@ class PolymarketSummaryConcurrencyTests(IsolatedAsyncioTestCase):
             service.parents[index].release.set()
             await asyncio.wait_for(service.parents[index].finished.wait(), 5)
         result = await asyncio.wait_for(running, 5)
-        # Then later savings cannot rescue the first patch, but their own patches survive.
+        # Then all resolved savings fund the first replacement regardless of completion order.
         assert_expected_batch(result, "\n\n".join((
-            HEADER, ORIGINAL_FIRST, SHORT_BLOCKS[1], SHORT_BLOCKS[2],
+            HEADER, ORIGINAL_FIRST.replace(plan.parents[0].title, '"' * len(plan.parents[0].title)),
+            SHORT_BLOCKS[1], SHORT_BLOCKS[2],
         )))
-        report, = reports.items
-        assert report.detail is not None
-        self.assertEqual((report.detail.parent_slot, report.detail.failure_code),
-                         (1, "render_limit"))
+        self.assertLessEqual(len(result.events[0].model_dump_json().encode("utf-8")), cap)
+        self.assertEqual(reports.items, [])

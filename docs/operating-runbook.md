@@ -194,9 +194,13 @@ PYTHONPATH=src python3 -m relay_engine db backup -c PATH --output DEST
 Polymarket Top N 的 `options.top_n` 默认 `10`，仅接受严格整数 `10..100`。
 N 控制 `/events` 单次请求数量及通知标题中的数字，实际返回可为 `0..N`，全部按原顺序排名，不 refill 或分页。
 保留 legacy plugin key `polymarket_top10` 和既有 source/route IDs；checkpoint v1 与 pending 正文不变，
-source options 不进入 routing snapshot。正常模式下，仅改 N 而返回的有序 IDs 相同不会补发或重置 baseline。
-摘要仍限 `6000` UTF-8 bytes 和调用方序列化事件上限；完整标题放不下会失败，不截断，也不由 LLM 补救。
-旧 binary 拒绝 `top_n`，回退前须移除它及其他不支持的字段，再用旧版执行只读 `config check`。
+source options 不进入 routing snapshot。正常模式下，仅改 N 或预算而返回的有序 IDs 相同不会补发或重置 baseline。
+`options.event_budget_bytes` 为严格正整数，默认 `500`；启动时共享总预算为该值乘配置的 `top_n`，不随返回数缩小。
+默认 Top 10/20/100 为 `5000`/`10000`/`50000` UTF-8 bytes，`500` 不是单个父事件硬上限。
+最终纯文本的标题头、排名、标题、链接、统计、报价、换行全部精确计入；先保留所有父事件标题/链接位，
+再按排名贪心放入完整详情块，每块可使用全部剩余空间。LLM 关闭时采用同一预算，引擎序列化事件硬上限仍独立生效。
+标题精简或原文回退完成后，最终必需标题基底仍超限则整轮失败，不截断、不推进 checkpoint。
+回退前移除旧 binary 不支持的 `event_budget_bytes`、`top_n` 及其他字段，再用旧版执行只读 `config check`。
 完整字段与观察语义见[配置指南](configuration-validation.md#polymarket-observation-and-dedup)。
 
 Runtime 按 `storage.retention_days` 自动清理符合条件的完整 event family；活动子任务、未关闭的
@@ -271,9 +275,10 @@ Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 
 ## Polymarket 标题精简
 
 先在操作 YAML 配置实际 `llm.nodes`，再为目标 `polymarket_top10` Source 显式设置
-`options.llm_summary.enabled: true` 和 `node`。默认关闭，完整字段、可见标题冻结与逐事件回退
+`options.llm_summary.enabled: true` 和 `node`。默认关闭，完整字段、共享预算与逐事件回退
 见[配置指南](configuration-validation.md#polymarket-llm-title-shortening)。启用意味着 provider
-会处理标题及必要上下文；它使用独立服务的直连 HTTPS，不受 Matrix E2EE 或 pipeline 代理保护。
+会处理每个父事件标题和全部已选 market labels（每个父事件最多 `3` 个），包括最终被预算省略的详情；
+它使用独立服务的直连 HTTPS，不受 Matrix E2EE 或 pipeline 代理保护。
 
 默认 native composition 的 `application.polling.open_polling()` 和
 `application.streaming.open_streaming()` 都接受 keyword-only `llm_service`、
@@ -296,11 +301,13 @@ Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 
 文件缺失、不可读、UTF-8 无效或内容为空会拒绝启动；只读 `config check` 不读取提示词。
 使用已安装包时须修改实际部署包内对应的 `prompts/polymarket_shortening.txt`。
 
-精简在采集阶段完成后执行。`sources[].options.llm_summary.max_concurrency` 是严格正整数，
+精简在详情选择后、预算分配前执行，不预先裁掉详情，也不为构造 prompt 生成超限 `SourceEvent`。
+`sources[].options.llm_summary.max_concurrency` 是严格正整数，
 默认 `1` 保留按父事件顺序处理，缓存未命中的调用耗时会累加；大于 `1` 时，限制单个来源一次观察内
 并发的父事件请求。该本地限制独立于 `llm.nodes.<node>.max_concurrency`，后者仍由同一服务的
 所有调用方共享；两者均不提供独立的 provider 速率配额，调高本地值不保证提速。
-命中会话缓存时复用标题，未命中时独立调用；处理工作量随实际返回的父事件数量增长。
+命中会话缓存时复用已验证标题替换，未命中时独立调用；缓存不保存详情省略选择，始终按本轮观察重新分配预算。
+处理工作量随实际返回的父事件数量增长。
 每个事件默认八秒预算从取得本地槽位开始，不含本地待接纳队列，
 但包含等待 node 并发许可；node 自身超时可更早生效。请求与回复均为
 `title` 和 `markets[{id,label}]`，ID 沿用当前父事件内原始子项序号，必须原样返回且顺序一致。
@@ -310,12 +317,13 @@ physical drain 期间仍占用该槽位。外部取消停止新接纳，取消�
 不能提前释放单来源执行占用。退出 opener 前先 drain 已接纳的 poll/completion work，再清空标题缓存并关闭自有服务，
 反复取消也不能跳过 physical drain。其他已入库投递仍可继续处理。
 
-预期失败只保留当前父事件原文，其他成功事件仍保留精简结果；无论完成先后，最终按原排名合成一份通知，
+预期失败只保留当前父事件原文，其他成功事件仍保留精简结果；所有替换或回退确定后才分配共享预算，
+无论完成先后，最终按原排名合成一份通知，
 正文与 checkpoint 原子提交。checkpoint v1、有序 parent IDs signature、
 revision 与 external ID 行为保持原样，LLM 配置和 prompt 不进入 routing snapshot。
-并发选项不改变这些存储格式，无需存储迁移。
+并发与预算选项不改变这些存储格式，无需存储迁移。
 正常模式的相同有序 IDs 仍在精简前抑制；已提交回退后，provider 恢复或修改 node、prompt、标题
-不会补发。`options.debug: true` 仍为每次有效观察生成新 revision 并采用该 Source 的 `external_id` 去重，
+或仅调整预算不会补发。`options.debug: true` 仍为每次有效观察生成新 revision 并采用该 Source 的 `external_id` 去重，
 可复用缓存标题并按本轮观察重建摘要，空列表零调用。正常模式 `content_window` 仍按正文弱去重，精简可改变内容 hash。
 
 投递重试和重启续跑复用已接纳的 durable 正文，不重新调用模型。

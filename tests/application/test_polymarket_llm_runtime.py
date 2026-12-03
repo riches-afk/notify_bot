@@ -1,9 +1,8 @@
 import asyncio
 from unittest.mock import patch
 
+from relay_engine.application.acquired_work import DeferredWork
 from relay_engine.domain.errors import ConfigurationError
-from relay_engine.domain.models import SourceBatch
-from relay_engine.domain.polymarket_rendering import PreparedObservation
 from relay_engine.infrastructure.plugin_schemas import PolymarketTop10Options
 from relay_engine.infrastructure.registry import Registry
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
@@ -56,11 +55,10 @@ class PolymarketLlmRuntimeTests(PolymarketLlmRuntimeFixture):
         """Given a borrowed service; When native sessions enter; Then bind without inference."""
         self.configure_summary(count=2)
         service = UnusedLlmService()
-        observation = PreparedObservation(SourceBatch(events=()), None)
         for streaming in (False, True):
             with (self.subTest(streaming=streaming),
-                  patch.object(PolymarketTop10Source, "fetch_observation",
-                               return_value=observation) as fetch,
+                  patch.object(PolymarketTop10Source, "fetch_candidates",
+                               return_value=None) as fetch,
                   patch.object(PolymarketTop10Source, "fetch",
                                side_effect=AssertionError("ordinary fetch used"))):
                 async with self.summary_scope(
@@ -72,7 +70,8 @@ class PolymarketLlmRuntimeTests(PolymarketLlmRuntimeFixture):
                     for runner in session._sources:
                         assert runner._acquire is not None
                         work = await runner._acquire(None)
-                        self.assertIs(work.original_batch, observation.original_batch)
+                        assert isinstance(work, DeferredWork)
+                        self.assertEqual(work.observed_event_count, 0)
 
     async def test_rejects_mutated_node_when_native_summary_borrows_service(self) -> None:
         # Given valid root nodes and a source option changed after full configuration parsing.

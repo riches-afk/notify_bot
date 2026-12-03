@@ -30,6 +30,7 @@ def test_normalizes_empty_policy_when_options_are_omitted_or_empty(options_line:
     # Then the effective options always include empty exclusions and disabled debug.
     assert parsed.config.sources[0].options == {
         "debug": False, "top_n": 10, "exclude_tag_ids": [],
+        "event_budget_bytes": 500,
         "llm_summary": {
             "enabled": False, "max_concurrency": 1, "node": None, "timeout_seconds": 8,
         },
@@ -49,6 +50,7 @@ def test_normalizes_ids_when_canonical_inputs_are_reordered_or_duplicated(
     # Then IDs have numeric order without duplicates.
     assert parsed.config.sources[0].options == {
         "debug": False, "top_n": 10, "exclude_tag_ids": ["1", "21", "100639"],
+        "event_budget_bytes": 500,
         "llm_summary": {
             "enabled": False, "max_concurrency": 1, "node": None, "timeout_seconds": 8,
         },
@@ -66,6 +68,7 @@ def test_orders_huge_ids_when_canonical_strings_exceed_integer_conversion_limits
     # Then arbitrary canonical lengths retain exact string values and numeric order.
     assert parsed.config.sources[0].options == {
         "debug": False, "top_n": 10, "exclude_tag_ids": ["1", "21", lower, upper],
+        "event_budget_bytes": 500,
         "llm_summary": {
             "enabled": False, "max_concurrency": 1, "node": None, "timeout_seconds": 8,
         },
@@ -153,6 +156,7 @@ sources:
     first, second = parsed.config.sources
     assert first.options == second.options == {
         "debug": False, "top_n": 10, "exclude_tag_ids": ["1", "21", "100639"],
+        "event_budget_bytes": 500,
         "llm_summary": {
             "enabled": False, "max_concurrency": 1, "node": None, "timeout_seconds": 8,
         },
@@ -162,6 +166,7 @@ sources:
     identifiers.append("999")
     assert second.options == {
         "debug": False, "top_n": 10, "exclude_tag_ids": ["1", "21", "100639"],
+        "event_budget_bytes": 500,
         "llm_summary": {
             "enabled": False, "max_concurrency": 1, "node": None, "timeout_seconds": 8,
         },
@@ -243,6 +248,7 @@ def test_checks_names_only_when_enabled_options_are_checked_without_runtime_io()
         # Then normalization succeeds without executing factories or opening runtime resources.
         assert checked.config.sources[1].options == {
             "debug": False, "top_n": 10, "exclude_tag_ids": ["1", "21"],
+            "event_budget_bytes": 500,
             "llm_summary": {
                 "enabled": False, "max_concurrency": 1, "node": None, "timeout_seconds": 8,
             },

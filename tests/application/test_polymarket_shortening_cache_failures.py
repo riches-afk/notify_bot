@@ -5,10 +5,12 @@ from unittest import IsolatedAsyncioTestCase
 from relay_engine.application.polymarket_shortening_cache import PolymarketShorteningCache
 from relay_engine.application.polymarket_summary import shorten_observation
 from relay_engine.domain.llm import LlmError
+from relay_engine.domain.models import MAX_EVENT_BYTES, JsonValue
+from relay_engine.domain.polymarket import prepare_observation
+from relay_engine.domain.polymarket_summary import prepare_page
 from tests.application.polymarket_per_event_fixture import (
     HEADER,
     ORIGINAL_FIRST,
-    ORIGINAL_SECOND,
     PARENTS,
     REPLIES,
     REQUESTS,
@@ -18,9 +20,91 @@ from tests.application.polymarket_per_event_fixture import (
     observation,
 )
 from tests.application.polymarket_summary_llm_fixture import Reports, Service, reply
+from tests.sources.polymarket_mixed_fixture import MIXED_NOW
+from tests.sources.polymarket_summary_fixture import binary_parent, digest_text, quoted_market
 
 
 class PolymarketShorteningCacheFailureTests(IsolatedAsyncioTestCase):
+    async def test_allocates_original_parent_when_sibling_succeeds_after_parent_failure(
+        self,
+    ) -> None:
+        # Given omitted original blocks and a sibling whose valid shortening frees shared space.
+        original_title, question = "Failed " + "x" * 2000, "q" * 900
+        document: list[JsonValue] = [
+            {**binary_parent(), "id": "failed", "title": original_title,
+             "markets": [quoted_market(question=question)]},
+            {**binary_parent(), "id": "success", "title": "Success " + "x" * 2200,
+             "markets": [quoted_market(question=question)]},
+        ]
+        prepared = prepare_observation(prepare_page(document, now=MIXED_NOW), None, MAX_EVENT_BYTES)
+        compact = reply(json.dumps({"title": "Short", "markets": [{"id": 1, "label": "Signal"}]}))
+        for failure in (LlmError("provider_error"), reply("{invalid")):
+            with self.subTest(failure=failure):
+                service, reports = RecordingService((failure, compact)), Reports()
+                # When one parent retains originals and the successful sibling is shortened.
+                result = await shorten_observation(
+                    prepared, service, system_prompt="policy", node="summary", timeout_seconds=1,
+                    source_id="feed", reporter=reports, cache=PolymarketShorteningCache(service),
+                )
+                # Then final allocation admits the failed parent's entire original block as well.
+                self.assertEqual(digest_text(result), (
+                    f"Polymarket \u00b7 TOP 10\n\n01 \u00b7 {original_title} "
+                    "(https://polymarket.com/event/signal-arrival)\n"
+                    "Vol\uff1a120.5 \u00b7 Mkts\uff1a1/1\n"
+                    f"- {question} \u2014 25.50%\n\n02 \u00b7 Short "
+                    "(https://polymarket.com/event/signal-arrival)\n"
+                    "Vol\uff1a120.5 \u00b7 Mkts\uff1a1/1\n"
+                    "- Signal \u2014 25.50%"
+                ))
+                self.assertEqual([item.detail.parent_slot for item in reports.items
+                                  if item.detail is not None], [1])
+
+    async def test_reallocates_cached_labels_when_current_fields_and_pool_change(self) -> None:
+        # Given two validated cached inputs whose original blocks competed for the old pool.
+        originals: list[dict[str, JsonValue]] = [
+            {**binary_parent(), "id": key, "title": label + "x" * 2000,
+             "markets": [quoted_market(question="q" * 600)]}
+            for key, label in (("a", "Alpha "), ("b", "Beta "))
+        ]
+        document: list[JsonValue] = [*originals]
+        warm = prepare_observation(prepare_page(document, now=MIXED_NOW), None, MAX_EVENT_BYTES)
+        alpha, beta = (reply(json.dumps({"title": label, "markets": [
+            {"id": 1, "label": "Signal"},
+        ]})) for label in ("Alpha", "Beta"))
+        service = RecordingService((alpha, beta, beta, alpha, beta, alpha))
+        cache, reports = PolymarketShorteningCache(service), Reports()
+        await shorten_observation(
+            warm, service, system_prompt="policy", node="summary", timeout_seconds=1,
+            source_id="feed", reporter=reports, cache=cache,
+        )
+        fresh: list[JsonValue] = [
+            {**parent, "slug": f"fresh-{parent['id']}", "volume24hr": 2000, "markets": [
+                quoted_market(question="q" * 600, prices=("1", "0")),
+                {**quoted_market("inactive"), "active": False},
+            ]} for parent in reversed(originals)
+        ]
+        prepared = prepare_observation(prepare_page(fresh, now=MIXED_NOW), None, MAX_EVENT_BYTES)
+        plan = prepared.render_plan
+        assert plan is not None
+        details = "\nVol\uff1a2K \u00b7 Mkts\uff1a1/2\n- Signal \u2014 100.00%"
+        tight = ("Polymarket \u00b7 TOP 10\n\n01 \u00b7 Beta "
+                 "(https://polymarket.com/event/fresh-b)" + details
+                 + "\n\n02 \u00b7 Alpha (https://polymarket.com/event/fresh-a)")
+        for expected in (tight, tight + details):
+            with self.subTest(budget=len(expected.encode("utf-8"))):
+                current = replace(prepared, render_plan=replace(
+                    plan, max_text_bytes=len(expected.encode("utf-8")),
+                ))
+                # When hits are allocated against current ranks, fields and exact-fit pools.
+                result = await shorten_observation(
+                    current, service, system_prompt="policy", node="summary", timeout_seconds=1,
+                    source_id="feed", reporter=reports, cache=cache,
+                )
+                # Then complete current blocks are re-admitted without another provider request.
+                self.assertEqual(digest_text(result), expected)
+                self.assertEqual(len(service.calls), 2)
+                self.assertEqual(reports.items, [])
+
     async def test_retries_then_reuses_success_when_previous_reply_or_call_failed(self) -> None:
         # Given expected call, completeness, parse, correspondence and label failures.
         cases = (
@@ -75,7 +159,7 @@ class PolymarketShorteningCacheFailureTests(IsolatedAsyncioTestCase):
         assert report.detail is not None
         self.assertEqual(report.detail.failure_code, "render_limit")
 
-    async def test_falls_back_only_current_hit_when_current_aggregate_budget_rejects_it(
+    async def test_accepts_growing_cached_title_when_all_current_replacements_fit(
         self,
     ) -> None:
         # Given cached valid results, including a title that grows JSON escaping.
@@ -93,21 +177,19 @@ class PolymarketShorteningCacheFailureTests(IsolatedAsyncioTestCase):
         assert plan is not None
         cap = len(prepared.original_batch.events[0].model_dump_json().encode("utf-8"))
         limited = replace(prepared, render_plan=replace(plan, max_event_bytes=cap))
-        # When each hit is rendered with this observation's budget and accumulated replacements.
+        # When all cached replacements are allocated together under the current budget.
         result = await shorten_observation(
             limited, service, system_prompt="policy", node="summary", timeout_seconds=1,
             source_id="feed", reporter=reports, cache=cache,
         )
-        # Then successful sibling hits survive while the oversized middle hit falls back.
+        # Then sibling savings fund the growing title without a stale intermediate rejection.
         assert_expected_batch(result, "\n\n".join((
             HEADER, ORIGINAL_FIRST.replace(PARENTS[0].title, first_title),
-            ORIGINAL_SECOND, SHORT_BLOCKS[2],
+            "02 · " + '"' * len(PARENTS[1].title), SHORT_BLOCKS[2],
         )))
         self.assertEqual(len(service.calls), 3)
-        report, = reports.items
-        assert report.detail is not None
-        self.assertEqual((report.detail.failure_code, report.detail.parent_slot),
-                         ("render_limit", 2))
+        self.assertLessEqual(len(result.events[0].model_dump_json().encode("utf-8")), cap)
+        self.assertEqual(reports.items, [])
 
     async def test_propagates_fault_and_retries_when_service_raises_unexpectedly(self) -> None:
         # Given an unexpected provider fault in a cache-enabled observation.

@@ -1,15 +1,16 @@
 import asyncio
 import time
 from collections.abc import Callable, Coroutine
+from typing import assert_never
 
-from relay_engine.application.acquired_work import Acquire, AcquiredWork
+from relay_engine.application.acquired_work import Acquire, AcquiredWork, DeferredWork
 from relay_engine.application.acquisition_diagnostics import AcquisitionDiagnostics
 from relay_engine.contracts.diagnostics import DiagnosticObserver
 from relay_engine.contracts.polling import PollingReport, PollingReporter, PollingRepository
 from relay_engine.contracts.source import PollingSource
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.inbox import DedupPolicy
-from relay_engine.domain.polling import PollBinding, SourceError
+from relay_engine.domain.polling import PollBinding, SourceError, SourceFinalizationError
 from relay_engine.domain.repository import BatchCommit
 
 
@@ -82,6 +83,7 @@ class SourceRunner:
             self._reporter.emit(PollingReport(source_id, "backlog_resumed", backlog=backlog))
         checkpoint = await _cancellable(self._repository.get_checkpoint(source_id))
         deadline = asyncio.timeout(self._binding.timeout_seconds)
+        work: AcquiredWork | DeferredWork
         try:
             with self._diagnostics.acquiring("fetch", deadline=deadline) as observation:
                 async with deadline:
@@ -90,7 +92,13 @@ class SourceRunner:
                     else:
                         work = await _cancellable(self._acquire(checkpoint))
                 if observation is not None:
-                    observation.result = work.original_batch
+                    match work:
+                        case AcquiredWork():
+                            observation.result = len(work.original_batch.events)
+                        case DeferredWork():
+                            observation.result = work.observed_event_count
+                        case unreachable:
+                            assert_never(unreachable)
         except TimeoutError:
             if not deadline.expired():
                 raise
@@ -99,9 +107,19 @@ class SourceRunner:
         except SourceError as error:
             self._reporter.emit(PollingReport(source_id, "poll_failed", reason=error.code))
             return
-        batch = work.original_batch
-        if work.complete is not None:
-            batch = await _cancellable(work.complete())
+        match work:
+            case AcquiredWork():
+                batch = work.original_batch
+                if work.complete is not None:
+                    batch = await _cancellable(work.complete())
+            case DeferredWork():
+                try:
+                    batch = await _cancellable(work.complete())
+                except SourceFinalizationError as error:
+                    self._reporter.emit(PollingReport(source_id, "poll_failed", reason=error.code))
+                    return
+            case unreachable:
+                assert_never(unreachable)
         commit = BatchCommit(
             source_id, batch, self._binding.config_hash, self._binding.dedup_policy,
         )

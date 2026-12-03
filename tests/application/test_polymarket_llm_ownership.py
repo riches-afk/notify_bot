@@ -9,7 +9,10 @@ from unittest.mock import patch
 
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.models import JsonValue, SourceBatch
-from relay_engine.domain.polymarket_rendering import PreparedObservation
+from relay_engine.domain.polymarket_rendering import (
+    PolymarketRenderPlan,
+    PreparedPolymarketCandidates,
+)
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.application.dispatcher_fixture import turn
 from tests.application.polymarket_llm_runtime_fixture import (
@@ -86,8 +89,10 @@ class PolymarketLlmOwnershipTests(PolymarketLlmRuntimeFixture):
         self.configure_summary()
         service = UnusedLlmService()
         entered, release, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
-        original = SourceBatch(events=(), has_checkpoint=True, checkpoint="after-summary")
-        observation = PreparedObservation(original, None)
+        observation = PreparedPolymarketCandidates(
+            PolymarketRenderPlan("Polymarket", (), 262144, 5000),
+            "owned", "after-summary",
+        )
 
         @asynccontextmanager
         async def opener(
@@ -100,11 +105,12 @@ class PolymarketLlmOwnershipTests(PolymarketLlmRuntimeFixture):
 
         async def fetch(
             source: PolymarketTop10Source, checkpoint: JsonValue,
-        ) -> PreparedObservation:
+        ) -> PreparedPolymarketCandidates:
             return observation
 
         async def complete(
-            acquired: PreparedObservation, received: LlmService, *, system_prompt: str, node: str,
+            acquired: PreparedPolymarketCandidates, received: LlmService,
+            *, system_prompt: str, node: str,
             timeout_seconds: float, source_id: str, reporter: PollingReporter | None,
             cache: PolymarketShorteningCache | None = None,
             max_concurrency: int = 1,
@@ -124,7 +130,7 @@ class PolymarketLlmOwnershipTests(PolymarketLlmRuntimeFixture):
             with (self.subTest(streaming=streaming),
                   patch.object(llm, "open_llm", opener),
                   patch.object(polymarket_summary, "shorten_observation", complete),
-                  patch.object(PolymarketTop10Source, "fetch_observation", fetch)):
+                  patch.object(PolymarketTop10Source, "fetch_candidates", fetch)):
                 context = self.summary_scope(streaming, config_path=self.path.with_suffix(".yaml"))
                 session = await context.__aenter__()
                 self.assertFalse(entered.is_set())

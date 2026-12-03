@@ -10,4 +10,10 @@ class AcquiredWork:
     complete: Callable[[], Coroutine[None, None, SourceBatch]] | None = None
 
 
-type Acquire = Callable[[JsonValue], Coroutine[None, None, AcquiredWork]]
+@dataclass(frozen=True, slots=True)
+class DeferredWork:
+    observed_event_count: int
+    complete: Callable[[], Coroutine[None, None, SourceBatch]]
+
+
+type Acquire = Callable[[JsonValue], Coroutine[None, None, AcquiredWork | DeferredWork]]

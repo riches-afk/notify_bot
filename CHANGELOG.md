@@ -6,6 +6,38 @@
 
 ## Unreleased
 
+### 2026-12-03
+
+#### Added
+
+- Added strict positive integer Polymarket `options.event_budget_bytes`, defaulting
+  to `500`. Each source derives its shared UTF-8 plaintext budget at startup from
+  this value times configured `top_n`; individual parents can borrow unused space.
+  This replaces the fixed 6000-byte cap, while serialized-event limits remain
+  independent. Default Top 10 digests now have 5000 bytes. No stored-data migration
+  is required; remove the new field before rollback to an older binary.
+
+#### Changed
+
+- Acquisition can defer event construction until completion, with observed counts
+  reported independently of a rendered batch. Deferred source-limit failures leave
+  durable events and checkpoints unchanged; completion remains outside the fetch
+  deadline and retains cancellation drain and unexpected-fault propagation.
+- Updated the Polymarket example and guides for shared budgets, post-shortening
+  allocation, provider visibility and configuration rollback requirements.
+
+#### Fixed
+
+- Polymarket now shortens every parent title and selected market label before
+  allocating shared display space. Original text exceeding the display budget can
+  be rescued by valid replacements, and cached titles are allocated against the
+  current observation. All successful sibling replacements contribute before
+  final limits and parent-local fallback are evaluated. Persisted messages,
+  checkpoint format, identities and unchanged-ID suppression remain unchanged.
+- Deferred completion recovers only renderer-owned size-limit errors. Unexpected
+  service and observer `SourceError` faults propagate with their original identity
+  instead of being converted to ordinary polling failures.
+
 ### 2026-12-02
 
 #### Added

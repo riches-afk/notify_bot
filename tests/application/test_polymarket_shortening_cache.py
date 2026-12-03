@@ -6,7 +6,11 @@ from relay_engine.application.polymarket_shortening_cache import PolymarketShort
 from relay_engine.application.polymarket_summary import shorten_observation
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.models import MAX_EVENT_BYTES, TextContent, TextPresentation, TextSpan
-from relay_engine.domain.polymarket import PolymarketCheckpoint, prepare_observation
+from relay_engine.domain.polymarket import (
+    PolymarketCheckpoint,
+    PolymarketSettings,
+    prepare_observation,
+)
 from relay_engine.domain.polymarket_shortening import build_shortening_prompt
 from relay_engine.domain.polymarket_summary import prepare_page
 from tests.application.polymarket_per_event_fixture import (
@@ -213,6 +217,7 @@ class PolymarketShorteningCacheTests(IsolatedAsyncioTestCase):
         prepared = prepare_observation(
             page, PolymarketCheckpoint.model_validate(warm.original_batch.checkpoint),
             MAX_EVENT_BYTES, top_n=100,
+            max_text_bytes=PolymarketSettings(top_n=100).total_text_budget,
         )
         current = prepared.original_batch.events[0].model_copy(update={
             "occurred_at": MIXED_NOW, "attributes": {"current": True},
@@ -254,10 +259,12 @@ class PolymarketShorteningCacheTests(IsolatedAsyncioTestCase):
             "events": (current.model_copy(update={"content": content}),),
         }))
         self.assertEqual(prepared.original_batch.model_dump_json(), original)
-        for batch in (warm.original_batch, prepared.original_batch, result):
+        for batch, top_n in (
+            (warm.original_batch, 10), (prepared.original_batch, 100), (result, 100),
+        ):
             only_event, = batch.events
             assert isinstance(only_event.content, TextContent)
-            self.assertLessEqual(len(only_event.content.text.encode("utf-8")), 6000)
+            self.assertLessEqual(len(only_event.content.text.encode("utf-8")), 500 * top_n)
             self.assertLessEqual(len(only_event.model_dump_json().encode("utf-8")), MAX_EVENT_BYTES)
         self.assertEqual((warm_page.parse_fallbacks, page.parse_fallbacks), ((), ()))
         self.assertEqual(reports.items, [])

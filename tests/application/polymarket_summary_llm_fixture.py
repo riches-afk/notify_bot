@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal
 
 from relay_engine.contracts.polling import PollingReport
 from relay_engine.domain.models import SourceBatch, SourceEvent
+from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.domain.polymarket_rendering import (
     ChildTitleSlot,
     ParentTitleSlot,
@@ -31,7 +32,8 @@ def observation(*, oversized: bool = False) -> PreparedObservation:
     )
     if oversized:
         parent = ParentTitleSlot(1, "\x01" * 5800, None)
-    plan = PolymarketRenderPlan("Polymarket · TOP 10", (parent,), 262144)
+    plan = PolymarketRenderPlan("Polymarket · TOP 10", (parent,), 262144,
+                                PolymarketSettings(event_budget_bytes=600).total_text_budget)
     batch = SourceBatch(events=(SourceEvent(
         external_id="occurrence-identity", occurred_at=datetime(2026, 11, 27, tzinfo=UTC),
         content=plan.render_content(), attributes={"source": [7, 2]},

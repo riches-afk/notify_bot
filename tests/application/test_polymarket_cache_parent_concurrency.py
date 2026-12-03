@@ -10,7 +10,6 @@ from relay_engine.domain.models import TextContent
 from tests.application.polymarket_concurrency_fixture import ConcurrentService, settle_concurrent
 from tests.application.polymarket_per_event_fixture import (
     HEADER,
-    ORIGINAL_FIRST,
     PARENTS,
     REPLIES,
     SHORT_BLOCKS,
@@ -98,11 +97,19 @@ class PolymarketCacheParentConcurrencyTests(IsolatedAsyncioTestCase):
         self.assertEqual((service.active, service.peak, reports.items), ([], 2, []))
 
     async def test_retries_only_rejected_miss_when_concurrent_siblings_are_reusable(self) -> None:
-        # Given a first reply whose escaping exceeds the original event's exact byte cap.
+        # Given a first reply whose escaping exceeds the final mandatory base's exact cap.
         prepared = observation()
         plan = prepared.render_plan
         assert plan is not None
-        cap = len(prepared.original_batch.events[0].model_dump_json().encode("utf-8"))
+        base = replace(plan, parents=tuple(
+            replace(parent, title=title, children=(), detail_lines=())
+            for parent, title in zip(plan.parents, (
+                PARENTS[0].title, "2032 host city", "2028 championship winner",
+            ), strict=True)
+        ))
+        cap = len(prepared.original_batch.events[0].model_copy(update={
+            "content": base.render_content(),
+        }).model_dump_json().encode("utf-8"))
         limited = replace(prepared, render_plan=replace(plan, max_event_bytes=cap))
         rejected = json.dumps({
             "title": '"' * len(PARENTS[0].title),
@@ -132,7 +139,8 @@ class PolymarketCacheParentConcurrencyTests(IsolatedAsyncioTestCase):
         )
         # Then rejection is never published, while both accepted siblings avoid another call.
         assert_expected_batch(result, "\n\n".join((
-            HEADER, ORIGINAL_FIRST, SHORT_BLOCKS[1], SHORT_BLOCKS[2],
+            HEADER, "01 · " + PARENTS[0].title, "02 · 2032 host city",
+            "03 · 2028 championship winner",
         )))
         assert_expected_batch(retried, "\n\n".join((HEADER, *SHORT_BLOCKS)))
         self.assertEqual([service.admissions.get_nowait()

@@ -128,22 +128,31 @@ def test_leaves_title_unlinked_when_slug_is_missing_or_invalid(slug: str | None)
 def test_counts_duplicate_presentation_bytes_when_admitting_optional_details() -> None:
     # Given identical safe linked cores with optional details fitting text but not serialized cap.
     now = datetime(2026, 12, 1, tzinfo=UTC)
+    original_title = "Original title " + "x" * 400
     base = prepare_observation(prepare_page([{
-        **binary_parent(), "markets": [],
+        **binary_parent(), "title": original_title, "markets": [],
     }], now=now), None, MAX_EVENT_BYTES)
     base_event, = base.original_batch.events
     cap = len(base_event.model_dump_json().encode())
-    page = prepare_page([binary_parent()], now=now)
-    # When admission accounts for both fallback text and saved neutral spans.
+    page = prepare_page([{**binary_parent(), "title": original_title}], now=now)
     prepared = prepare_observation(page, None, cap)
-    # Then the entire optional block stays omitted even after title shortening frees room.
+    original_content = prepared.original_batch.events[0].content
+    assert isinstance(original_content, TextContent)
+    assert original_content.text == (
+        f"Polymarket · TOP 10\n\n01 · {original_title} "
+        "(https://polymarket.com/event/signal-arrival)"
+    )
     assert prepared.render_plan is not None
-    assert prepared.render_plan.parents[0].children == ()
-    candidate = render_replacements(prepared, (ParentTitleReplacement(1, "Signal", ()),))
+    # When full selected labels are shortened under the same serialized cap.
+    candidate = render_replacements(prepared, (ParentTitleReplacement(
+        1, "Signal", (ChildTitleReplacement(1, "Short heading"),),
+    ),))
+    # Then shortening frees serialized space for the complete selected detail block.
     content = candidate.events[0].content
     assert isinstance(content, TextContent)
     assert content.text == (
         "Polymarket · TOP 10\n\n01 · Signal (https://polymarket.com/event/signal-arrival)"
+        "\nVol：120.5 · Mkts：1/1\n- Short heading — 25.50%"
     )
     assert len(candidate.events[0].model_dump_json().encode()) <= cap
 

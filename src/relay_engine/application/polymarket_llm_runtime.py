@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from relay_engine.application.acquired_work import Acquire, AcquiredWork
+from relay_engine.application.acquired_work import Acquire, DeferredWork
 from relay_engine.contracts.llm_debug import LlmDebugSink
 from relay_engine.contracts.polling import PollingReporter
 from relay_engine.domain.errors import ConfigurationError
@@ -95,10 +95,12 @@ def bind_polymarket_acquire(
     if node is None:
         raise ConfigurationError("sources.options.llm_summary.node", "explicit node is required")
 
-    async def acquire(checkpoint: JsonValue) -> AcquiredWork:
-        observation = await source.fetch_observation(checkpoint)
+    async def acquire(checkpoint: JsonValue) -> DeferredWork:
+        observation = await source.fetch_candidates(checkpoint)
 
         async def complete() -> SourceBatch:
+            if observation is None:
+                return SourceBatch(events=())
             from relay_engine.application.polymarket_summary import shorten_observation
 
             return await shorten_observation(
@@ -108,6 +110,6 @@ def bind_polymarket_acquire(
                 max_concurrency=summary.max_concurrency,
             )
 
-        return AcquiredWork(observation.original_batch, complete)
+        return DeferredWork(0 if observation is None else 1, complete)
 
     return acquire
