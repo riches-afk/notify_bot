@@ -47,6 +47,7 @@ class MatrixClientRegistryTests(IsolatedAsyncioTestCase):
         registry = client_registry(secrets=self.secrets, runner=self.runner, discover=False)
         expected = PHASE2_RULES_JSON.replace('"plugin":"apprise"', '"plugin":"matrix_e2ee"')
         expected = expected.replace("TELEGRAM_APPRISE_URL", "MATRIX_ROOM_ID")
+        expected = expected.replace('"notices"', '"18446744073709551615"')
 
         parsed = parse_configuration(matrix_text(), registry, NamesOnlyEnvironment())
 

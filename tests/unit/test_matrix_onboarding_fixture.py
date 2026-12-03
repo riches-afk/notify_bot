@@ -25,7 +25,7 @@ from tests.sources.tls_fixture import tls_certificate
 
 class MatrixOnboardingFixtureTests(IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.directory = TemporaryDirectory(prefix="matrix-onboarding-", dir="runtime")
+        self.directory = TemporaryDirectory(prefix="matrix-onboarding-")
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
 

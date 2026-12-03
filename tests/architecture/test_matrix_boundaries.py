@@ -12,7 +12,7 @@ class MatrixBoundaries(TestCase):
         modules = (
             "domain.models", "contracts.matrix_session", "sources.adapter", "processing.rules",
             "clients.matrix_e2ee", "application.runtime", "bootstrap", "cli", "cli_arguments",
-            "cli_operations", "cli_matrix", "cli_ctrl", "cli_ctrl_child",
+            "cli_operations", "cli_matrix", "cli_matrix_identity", "cli_ctrl", "cli_ctrl_child",
         )
         for module in modules:
             for dependency in ("nio", "nio.store", "vodozemac", "peewee"):

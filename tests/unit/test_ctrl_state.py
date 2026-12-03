@@ -1,7 +1,6 @@
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Literal, assert_never
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -22,28 +21,37 @@ def binding() -> WorkspaceBinding:
     return WorkspaceBinding(path='/workspace', identity=FileIdentity(1, 2))
 
 
+def test_rejects_record_when_controller_version_is_obsolete() -> None:
+    # Given an old controller record with otherwise valid settings.
+    raw = json.dumps({'version': 1, 'workspace': {
+        'path': '/workspace', 'identity': {'device': 1, 'inode': 2}}})
+    # When loading it; Then no legacy controller state is accepted.
+    with pytest.raises(ValidationError):
+        CtrlSettings.model_validate_json(raw)
+
+
 def intent_data() -> dict[str, JsonValue]:
     return {
-        'version': 1, 'workspace': {'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
+        'version': 2, 'workspace': {'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
         'launch_id': 'launch-1', 'operation_id': 'operation-1', 'mode': 'detached',
         'cwd': '/workspace', 'interpreter': '/usr/bin/python3',
         'interpreter_identity': {'device': 1, 'inode': 3},
         'config_path': '/workspace/runtime/config.yaml', 'config_digest': 'a' * 64,
         'database_path': '/workspace/runtime/relay.db',
         'database_parent': {'device': 1, 'inode': 4}, 'database_identity': None,
-        'credentials': {'mode': 'environment'}, 'boot_id': 'boot-1', 'created_at_ms': 100,
+        'boot_id': 'boot-1', 'created_at_ms': 100,
     }
 
 
 @pytest.mark.parametrize('model,data', [
-    (CtrlSettings, {'version': 1, 'workspace': {
+    (CtrlSettings, {'version': 2, 'workspace': {
         'path': '/workspace', 'identity': {'device': 1, 'inode': 2}}}),
-    (CtrlState, {'version': 1, 'workspace': {
+    (CtrlState, {'version': 2, 'workspace': {
         'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
         'launch_id': 'launch-1', 'operation_id': 'op-1', 'operation': 'start',
         'phase': 'starting', 'updated_at_ms': 100}),
     (CtrlIntent, intent_data()),
-    (CtrlChild, {'version': 1, 'workspace': {
+    (CtrlChild, {'version': 2, 'workspace': {
         'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
         'launch_id': 'launch-1', 'identity': {
             'boot_id': 'boot-1', 'pid': 123, 'start_ticks': 10,
@@ -51,7 +59,7 @@ def intent_data() -> dict[str, JsonValue]:
             'time_namespace': {'device': 1, 'inode': 6}},
         'effective_uid': 1000, 'reservation': {'device': 1, 'inode': 7},
         'status': 'registered', 'registered_at_ms': 100}),
-    (CtrlStopRequest, {'version': 1, 'workspace': {
+    (CtrlStopRequest, {'version': 2, 'workspace': {
         'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
         'launch_id': 'launch-1', 'operation_id': 'op-2', 'requested_at_ms': 100}),
 ])
@@ -59,7 +67,7 @@ def test_retains_typed_values_when_records_are_decoded(
     model: type[CtrlSettings | CtrlState | CtrlIntent | CtrlChild | CtrlStopRequest],
     data: dict[str, JsonValue],
 ) -> None:
-    # Given a version-1 wire record.
+    # Given a version-2 wire record.
     adapter = TypeAdapter(model)
     # When decoding and serializing through the real boundary.
     record = adapter.validate_json(json.dumps(data), strict=True)
@@ -68,8 +76,8 @@ def test_retains_typed_values_when_records_are_decoded(
     assert restored == record
     assert record.workspace.identity == FileIdentity(1, 2)
     with pytest.raises(ValidationError):
-        record.version = 1
-    for invalid in (True, 1.0, '1', 0, 2):
+        record.version = 2
+    for invalid in (True, 2.0, '2', 0, 1, 3):
         with pytest.raises(ValidationError):
             adapter.validate_json(json.dumps(data | {'version': invalid}), strict=True)
     with pytest.raises(ValidationError):
@@ -84,7 +92,7 @@ def test_retains_typed_values_when_records_are_decoded(
     ('config_path', '/workspace/\u202eforged'),
     ('config_path', '/workspace/' + 'x' * 4096), ('config_digest', 'g' * 64),
     ('boot_id', 'private value'), ('created_at_ms', True), ('created_at_ms', -1),
-    ('created_at_ms', 2**63), ('credentials', {'mode': 'environment', 'path': '/secret'}),
+    ('created_at_ms', 2**63), ('credentials', {'mode': 'environment'}),
     ('credentials', {'mode': 'file'}), ('database_parent', {'device': True, 'inode': 1}),
 ])
 def test_rejects_intent_when_binding_or_wire_values_are_unsafe(
@@ -100,7 +108,7 @@ def test_rejects_intent_when_binding_or_wire_values_are_unsafe(
 @pytest.mark.parametrize('value', [True, '30', 0, -1, float('inf'), float('nan')])
 def test_rejects_wait_when_default_is_not_positive_finite(value: JsonValue) -> None:
     # Given an invalid persisted observation budget.
-    raw = json.dumps({'version': 1, 'workspace': {
+    raw = json.dumps({'version': 2, 'workspace': {
         'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
         'start_wait_seconds': value})
     # When loading settings; Then do not coerce or accept an unbounded deadline.
@@ -110,9 +118,9 @@ def test_rejects_wait_when_default_is_not_positive_finite(value: JsonValue) -> N
 
 def test_preserves_defaults_when_settings_have_no_selections() -> None:
     # Given only the pinned workspace.
-    settings = CtrlSettings(version=1, workspace=binding())
-    # When reading defaults; Then no credential/config selection is fabricated.
-    assert (settings.selected_config, settings.selected_credentials) == (None, None)
+    settings = CtrlSettings(version=2, workspace=binding())
+    # When reading defaults; Then no configuration selection is fabricated.
+    assert settings.selected_config is None
     assert (settings.start_wait_seconds, settings.stop_wait_seconds) == (30.0, 60.0)
 
 
@@ -125,7 +133,7 @@ def test_rejects_child_when_readiness_evidence_is_inconsistent(
 ) -> None:
     # Given registration evidence and contradictory readiness fields.
     raw = json.dumps({
-        'version': 1, 'workspace': {'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
+        'version': 2, 'workspace': {'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
         'launch_id': 'launch-1', 'identity': {
             'boot_id': 'boot-1', 'pid': 123, 'start_ticks': 10,
             'pid_namespace': {'device': 1, 'inode': 5},
@@ -144,7 +152,7 @@ def test_rejects_state_when_interruption_phase_is_ambiguous(
 ) -> None:
     # Given a state that loses or mislabels the interrupted phase.
     raw = json.dumps({
-        'version': 1, 'workspace': {'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
+        'version': 2, 'workspace': {'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
         'launch_id': 'launch-1', 'operation_id': 'op-1', 'operation': 'start',
         'phase': phase, 'interrupted_from': interrupted_from, 'updated_at_ms': 100,
     })
@@ -169,20 +177,11 @@ def test_preserves_safe_error_when_contextlib_restores_traceback() -> None:
     assert str(error) == 'controller operation failed: record'
 
 
-@pytest.mark.parametrize('mode', ['environment', 'file'])
-def test_accepts_intent_when_credential_mode_is_explicit(
-    mode: Literal['environment', 'file'],
-) -> None:
-    # Given an explicit local credential policy without values.
-    credentials: dict[str, JsonValue] = {'mode': mode}
-    match mode:
-        case 'file':
-            credentials['path'] = '/workspace/runtime/credentials.json'
-        case 'environment':
-            credentials = {'mode': 'environment'}
-        case unreachable:
-            assert_never(unreachable)
-    # When parsing the intent; Then preserve the selection without reading credentials.
-    raw = json.dumps(intent_data() | {'credentials': credentials})
-    intent = CtrlIntent.model_validate_json(raw)
-    assert intent.credentials.mode == mode
+def test_rejects_settings_when_global_credentials_are_present() -> None:
+    # Given a current record carrying an obsolete global selection.
+    raw = json.dumps({'version': 2, 'workspace': {
+        'path': '/workspace', 'identity': {'device': 1, 'inode': 2}},
+        'selected_credentials': '/workspace/private.json'})
+    # When parsing settings; Then the removed field is rejected.
+    with pytest.raises(ValidationError):
+        CtrlSettings.model_validate_json(raw)

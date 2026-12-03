@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import time_ns
 
-from relay_engine.application.ctrl_preparation import credential_path, intended_database
+from relay_engine.application.ctrl_preparation import intended_database
 from relay_engine.application.ctrl_readiness import matching_runtime
 from relay_engine.application.runtime_hooks import ManagedRuntimeHooks
 from relay_engine.domain.ctrl_state import (
@@ -31,10 +31,6 @@ class ManagedChild:
     reservation: CtrlLock
 
     @property
-    def matrix_credentials(self) -> Path | None:
-        return credential_path(self.intent.credentials)
-
-    @property
     def hooks(self) -> ManagedRuntimeHooks:
         return ManagedRuntimeHooks(intended_database(self.intent), self.register,
                                    self.verify_configuration, self.on_running)
@@ -51,7 +47,7 @@ class ManagedChild:
         if self.files.read(CtrlChild, launch_id=self.intent.launch_id) is not None:
             raise CtrlError('binding')
         self.files.write(CtrlChild(
-            version=1, workspace=self.files.workspace, launch_id=self.intent.launch_id,
+            version=2, workspace=self.files.workspace, launch_id=self.intent.launch_id,
             identity=process_identity(os.getpid()), effective_uid=os.geteuid(),
             reservation=self.reservation.identity, status='registered',
             registered_at_ms=time_ns() // 1_000_000,

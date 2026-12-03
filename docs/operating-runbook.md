@@ -23,18 +23,24 @@
 
 保留稳定的 Source/Client/route/target IDs、兼容插件及目标引用含义。
 同一接收目标的凭证轮换不能变成把原 target 指向另一接收者。
-Source 凭证用 `${ENV:NAME}` 引用；`destination.url_env` 保存环境变量**名称**，
-其值对 Apprise 是 URL，对 Matrix 是 room ID。环境名称示例见 [.env.example](../.env.example)。
-**`.env` 不会自动加载**，实际值由进程环境或 secret manager 注入；Matrix 也可按
-[专用手册](matrix-e2ee-runbook.md)使用私有 onboarding 凭证文件。
+Source 凭证用 `${ENV:NAME}` 引用；Apprise 的 `destination.url_env` 保存环境变量**名称**，
+其值为 URL。环境名称示例见 [.env.example](../.env.example)。**`.env` 不会自动加载**，
+这些实际值由进程环境或 secret manager 注入。
+Matrix 直接读取各 client 的受管身份文件，不使用全局 Matrix 环境映射或凭证选择。
+根 `matrix.base_path` 默认 `runtime/matrix`，`matrix: {}` 有效，根须预先存在且为当前 UID 所有的 `0700` 目录。
+`run/start/login/resume` 按需创建 `credential/`、`crypto/` 子目录，目录 `0700`、文件 `0600`；
+已有身份丢失 crypto state 时拒绝重建。自动生成的 ID 为须引用的 uint64 十进制字符串，路径由 ID 派生，
+详情和首次 bootstrap 见 [Matrix 手册](matrix-e2ee-runbook.md#2-受管身份与只读检查)。
 不要把 token、授权值或完整 URL 写入 YAML 字面量、日志、终端记录或工单。
 
 ```bash
 PYTHONPATH=src python3 -m relay_engine config check -c PATH
 ```
 
-`config check` 离线校验 YAML、schemas、引用、所需环境名称和规范化路由快照；
-不解析凭证值、不调用工厂、不写 SQLite、不访问网络，但可能导入受信任的插件 Entry Points。
+`config check` 只读校验 YAML、schemas、引用、binder metadata、规范化路由快照，
+并读取已登记 Matrix client 的本地 Ready 文件与绑定；其他插件仍检查所需环境名称。
+不解析其他秘密值、不调用工厂、不加载 Matrix SDK、不打开 inbox/crypto DB、不创建目录或访问网络，
+但可能导入受信任的插件 Entry Points。缺失 Matrix 根目录会报错，不由检查创建。
 成功不证明凭证有效、代理可用或目标可达。完整配置边界见[配置校验指南](configuration-validation.md)。
 以下 placeholder **仅用于示例的只读检查**，不能用于 `run` 或其他 provider 操作：
 
@@ -50,12 +56,14 @@ Matrix 身份、设备信任与专用启动方式见 [Matrix 手册](matrix-e2ee
 
 ## 2. 运行、停机与崩溃恢复
 
-固定 workspace 的后台启停、凭证选择与恢复观察见
+固定 workspace 的后台启停、配置选择与恢复观察见
 [notify_bot_ctrl 操作指南](notify-bot-ctrl.md)。以下命令保留原有前台运行方式。
 
-Linux 所有权锁只协调 Runtime 与 `db migrate`，不能阻止显式 API openers、DLQ 写操作
-或任意 SQLite 写入者。先识别所有写入者，**绝不删除或替换 `owner.lock`**，
+Linux inbox 所有权锁只协调 Runtime 与 `db migrate`，不能阻止显式 API openers、DLQ 写操作
+或任意 SQLite 写入者。先识别所有写入者，**绝不删除或替换 inbox `owner.lock`**，
 即使运行观测已过期；锁的 inode 必须稳定保留到实际收尾完成。
+Matrix 终结删除仅在证明实例完全停止并持根独占 gate 后清理该 ID 的锁，
+不清理根 gate、退休记录或 inbox 锁，详见[删除边界](matrix-e2ee-runbook.md#7-列出与终结删除-id)。
 
 ```bash
 PYTHONPATH=src python3 -m relay_engine run -c PATH
@@ -95,7 +103,7 @@ PYTHONPATH=src python3 -m relay_engine queue list -c PATH --limit 50 --status re
 ```
 
 这些命令与 `dlq list/show` 只读打开**已有且兼容**的数据库，可读取已提交的 WAL 数据；
-不创建或迁移数据库、不创建 runtime sidecar 或日志文件，不解析 secrets、不发现插件或 SDK。
+不创建或迁移数据库、不创建 runtime sidecar 或日志文件，不读取 Matrix 凭证、不解析 secrets、不发现插件或 SDK。
 `queue list` 省略 `--status` 时查看全部活动工作；可选值为 `pending`、`sending`、`retry`。
 queue/DLQ list 的 `--limit` 默认 `50`，范围 `1..1000`，输出安全元数据而非消息正文。
 
@@ -278,8 +286,8 @@ Runtime 写入既有配置的 JSON sink，独立于 `engine.log_level`；独立 
 - 没有符合条件的 native Source 时不为此功能打开服务；supplied registry/factory 负责自己的组合。
   进入 context 不启动采集、推理或 provider 探测，调用方仍须显式运行 session。
 
-默认 Runtime 绑定当前配置路径与 effective environment，包括存在时的 Matrix credential overlay，
-不修改进程环境，也不改变注入 `SessionFactory` 的 keyword 契约。显式 opener 调用方须自行传入
+默认 Runtime 绑定当前配置路径与其他插件所需的 effective environment；Matrix 各自读取受管身份文件，
+不形成全局 credential overlay，也不修改进程环境。显式 opener 调用方须自行传入
 借用服务或 owned 路径及所需环境。修改配置、node 或凭证后，按停止、drain、重启流程重新打开。
 
 提示词独立存放于 `src/relay_engine/infrastructure/prompts/polymarket_shortening.txt`。

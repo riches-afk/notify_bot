@@ -35,7 +35,7 @@ class ManagedStop:
                 current = lifecycle.state
                 if current is not None and current.phase != 'exited':
                     self.files.write(CtrlState(
-                        version=1, workspace=current.workspace, launch_id=current.launch_id,
+                        version=2, workspace=current.workspace, launch_id=current.launch_id,
                         operation_id=uuid4().hex, operation='stop', phase=current.phase,
                         updated_at_ms=time_ns() // 1_000_000,
                         previous_launch_id=current.previous_launch_id,
@@ -71,7 +71,7 @@ class ManagedStop:
                 if request_stop and lifecycle.state is not None and not result.stopped:
                     if lifecycle.stop_request is None:
                         self.files.write(CtrlStopRequest(
-                            version=1, workspace=self.files.workspace,
+                            version=2, workspace=self.files.workspace,
                             launch_id=lifecycle.state.launch_id,
                             operation_id=lifecycle.state.operation_id,
                             requested_at_ms=time_ns() // 1_000_000,

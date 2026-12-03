@@ -18,7 +18,7 @@
   可显式启用默认关闭的 LLM 标题精简，会话内复用已验证的标题结果，预期失败只保留该事件原文。
 - 按关键词或 JSON 字段过滤，支持文本替换、前缀、JSON 模板转文本及紧凑化处理。
 - 按规则分发到多个目标，通过 Apprise 发送通知；示例包含 Telegram、飞书目标引用。
-- 独立 `matrix_e2ee` 文本投递，强制 E2EE 与逐设备信任；onboarding 新状态默认 SAS、显式选择全 room 一次性 TOFU，另保留独立人工双指纹模式；
+- 独立 `matrix_e2ee` 文本投递，按 client ID 管理身份文件，强制 E2EE 与逐设备信任；新身份默认 SAS、显式选择全 room 一次性 TOFU，并提供人工双指纹维护；
   不会降级为 Apprise 或明文，也不改变旧 Telegram、飞书的非 E2EE 行为。
 - 全局 SOCKS5 默认关闭，仅显式设置 `network.proxy.enabled: true` 才启用；
   启用后，支持的采集与投递传输使用代理与远端目标 DNS，失败不回退直连。
@@ -67,14 +67,16 @@ TELEGRAM_APPRISE_URL=placeholder FEISHU_APPRISE_URL=placeholder \
 PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yaml
 ```
 
-`config check` 校验 YAML、配置结构、引用和所需环境变量名称，不读取凭证值、
-不写 SQLite，也不发起网络请求；可能导入受信任的插件代码。
+`config check` 只读校验 YAML、配置结构、引用和 binder metadata；已登记 Matrix clients
+还须通过本地 Ready 文件与绑定校验，其他插件检查所需环境名称。
+检查不加载 Matrix SDK、不打开 inbox/crypto DB、不创建目录或发起网络请求；可能导入受信任的插件代码。
 检查成功不代表凭证有效或目标可达。
 默认值和示例值不等于允许值范围；可配置选择与必须保留的有效性、能力和安全边界见
 [配置校验指南](docs/configuration-validation.md)。
 
 [Polymarket → Matrix profile](configs/polymarket-matrix.example.yaml) 独立于上述示例。
-Polymarket Top N 保留 legacy plugin key `polymarket_top10` 及既有 source/route IDs 以保持兼容。
+该 profile 的 `clients/targets/routes` 初始为空，供登录后登记目标、人工添加路由。
+Polymarket Top N 保留 legacy plugin key `polymarket_top10`；已有部署应保留自身 source/route IDs。
 其中既有 `top10` 的 `options: &polymarket_options` 示例使用 `top_n: 10` 和
 `exclude_tag_ids: ['1', '21', '100639']`；tag IDs 只接受严格 ASCII 正十进制字符串，多个 ID 按 OR 排除；
 另一个既有 `polymarket_top10` source 可用 `options: *polymarket_options` 复用，无需新增来源。
@@ -114,9 +116,9 @@ physical drain 完成前保留本地槽位，外部取消须排空所有活跃�
 启用字段与缓存边界见[配置指南](docs/configuration-validation.md#polymarket-llm-title-shortening)，
 服务所有权与恢复见[运行手册](docs/operating-runbook.md#polymarket-标题精简)。
 
-现有 MXID 的交互式 onboarding、六个 Matrix 环境名称的只读检查及原有手工运维流程见
-[Matrix E2EE 运行手册](docs/matrix-e2ee-runbook.md)。`.env` 文件不会自动加载。
-可用私有 onboarding 凭证文件供 `run` 消费，也可继续通过进程环境或 secret manager 注入实际值。
+现有 MXID 的交互式登录、按 ID 管理的身份文件与恢复边界见
+[Matrix E2EE 运行手册](docs/matrix-e2ee-runbook.md)。Matrix 不要求全局连接环境变量、
+不做环境合并或 fallback；其他插件仍使用各自的秘密引用，`.env` 文件不会自动加载。
 
 ### 3. 准备实际运行
 
@@ -156,85 +158,51 @@ physical drain 完成前保留本地槽位，外部取消须排空所有活跃�
 
 ### Matrix 专用运维
 
-使用已有 MXID 和已加入的加密 room，不注册账号。先准备 `runtime/` 下的操作配置，
-再在交互终端执行，`PATH` 为该配置的替换标记：
+使用已有 MXID 和已加入的加密 room，不注册账号。根 `matrix.base_path` 默认 `runtime/matrix`，
+`matrix: {}` 有效；操作人员须先准备私有 `0700` 根目录与 `runtime/` 下的操作 YAML。
+首次复制 profile 的安全步骤见[bootstrap 说明](docs/matrix-e2ee-runbook.md#2-受管身份与只读检查)。
+在实例完全停止的交互终端执行，`PATH` 为该配置的替换标记：
 
 ```bash
-PYTHONPATH=src python3 scripts/matrix_onboard.py --help
-PYTHONPATH=src python3 scripts/matrix_onboard.py -c PATH --trust-mode sas
-PYTHONPATH=src python3 -m relay_engine run -c PATH --matrix-credentials runtime/matrix-onboard/credentials.json
+PYTHONPATH=src python3 -m relay_engine matrix login --help
+PYTHONPATH=src python3 -m relay_engine matrix login -c PATH --trust-mode sas
 ```
 
-脚本可加 `--credentials FILE`、`--target-id ID`；默认凭证路径如上，client 从 target 推导，
-没有 `--client-id`。已有状态必须显式加 `--resume`，不得删除状态后重新登录。
-新状态省略 `--trust-mode` 时选择 SAS，显式 `--trust-mode tofu` 才选择首次全 room TOFU。
-恢复时省略该参数遵循已保存版本：v1 为 SAS，v2 为 TOFU；显式模式不符在修改凭证或访问网络前拒绝，不能自动转换。
-唯一显式 v1 到 v2 转换为 `--resume --migrate-tofu`，与 `--trust-mode sas` 同用是 exit `2` 的用法错误；不提供 TOFU 到 SAS 转换，
-SAS 失败也不会转成 TOFU。版本本身编码模式，不增加 schema 3 或模式字段。
-流程先用 nio HTTPS discovery 展示并确认 homeserver origin，再隐藏输入密码；
-创建专用 engine device，保留 TLS、精确 `whoami`、原始 signed device keys 与加密 room 检查。
+login 自动生成随机 8 字节的 uint64 十进制字符串 client ID，范围 `"0".."18446744073709551615"`；
+YAML 和参数中须保留引号，ID 稳定且退休后不复用。文件自动放在根下的
+`credential/<id>.json` 和 `crypto/<id>/{crypto.db,owner.lock}`，后者可能还有 WAL/SHM。
+子目录由 `run/start/login/resume` 按需创建，目录 `0700`、文件 `0600`；已有 crypto 丢失时拒绝重建。
+不接受 client `credential_file` 或 `options.crypto_store_path`。可指定 `--target-id ID`；Ready 后
+只追加 client 与最小 target 到所选 YAML，须人工按返回 target ID 添加路由，再显式 `run -c PATH`。
+流程不自动添加路由、reload、采集或 test-send。
 
-**SAS 模式**串行向 room 内每个待核验的精确 `(user_id, device_id)` 发送带时间戳的
-to-device Request，等待同一 peer/transaction 的 Ready 包含 `m.sas.v1` 后进入 native emoji SAS。
-bot 可作 native initiator 或 responder，同时 Start 按 `(user_id, device_id)` 的字典序确定保留方；
-双方须比较全部七个 emoji，一致后双方明确确认。
-授信依赖 native commitment/MAC、精确 fresh peer binding 与明确人工比对，signed keys、发送成功或 Done 均不能替代。
-fresh 核对仍有效的既有双 key pins 与 SDK trust 可复用，包括 legacy/no-row store 中合法的人工本地 pins；
-v1 本身不证明这些 pins 来自 native SAS。pins 为 store-global，public SAS session 入口在 client authentication 前、
-每次 coverage 在 peer I/O 前，均拒绝同一 store 中任意 room 的已持久化 TOFU row，不能将 TOFU 授权重解释为 native proof。
-待核验流程还须交换 Done，最终 fresh signed room-device coverage 与 physical drain 完成后才发布 `ready`。
-仅 SAS 的 Ready 与 peer Done wait 当前各为 30 秒，native SAS timers 仍由 SDK 控制；取消后须等待 physical drain，
-不是硬 wall-clock 保证。合法 native trust 后的 Done 缺失、格式错误、迟到或中断不撤销已持久化 pins；
-`--resume` 保留同一身份并 fresh 重验，未授权设备使用新 flow nonce，不保存或重放旧 handshake transaction IDs。
-
-**TOFU 模式**的首次完整观察会自动信任当时所有 joined members 的当前设备，包括发送者账号的其他设备，
-只排除精确的发送端自身 `(user_id, device_id)`；不发送 Request/Start、不比对 emoji，也不等待接收端确认。
-每个 room 一次性冻结 joined-user roster 及精确 user/device、Ed25519、Curve25519 双 key baseline，
-与设备 pins、SDK trust 原子提交前一直保持 `provisioning`；提交后进入 `verifying`，
-第二次 fresh 完整覆盖重验和 physical drain 完成后才发布 `ready`。
-恢复与每次 group-key sharing/send 前都须匹配既有 baseline；成员或设备增减、双 key 变化均失败，
-即使新成员的设备已在别处 pin 过也不能加入。Runtime 不自动扩充或替换 baseline；
-默认 Runtime 对 v2 凭证所绑定的连接、规范化 crypto path 和 room 强制要求 baseline；
-缺失、格式损坏或观察不匹配使该 delivery 以 `send_permanent` 进入 DLQ，
-不分享 group keys、不写 room，Runtime 继续运行。
-这些是发送时的观察，不是即时监控，也不承诺零 TOCTOU。
-**TOFU 只是本地首次使用信任，不是 SAS、cross-signing 或远端相互身份认证；
-首次认错成员/设备或遭到中间人攻击，可能把错误 keys 固定为可信 baseline。**
-SAS 凭证使用 `schema_version: 1`，TOFU 使用 `schema_version: 2`，保留原连接字段；
-v1 ready 文件仍保留既有 SAS/manual `run` 策略。显式转换保留同一身份、token、pickle key、crypto store 与合法 pins，
-绝不重置 keys，TOFU baseline 只允许首次初始化一次。
-已有 v2 重复给转换参数按普通 TOFU 恢复处理，不重新执行 v1 转换或重建 baseline。
-v2 的 `verifying`/`ready` 缺失 baseline 时必须失败，不能借恢复重新建 baseline。
-
-两种模式都覆盖本人其他设备，只排除精确的发送端自身；均不发送 room data/group keys，
-不注册账号、自动 join/create、切换加密、test-send 或启动 Runtime，也不创建/打开 inbox。
-`ready` 不是登录成功、provider 健康、送达或持续在线证明。
-SAS 须使用使用者提供的 `matrix-nio 0.26.0` 本地 fixed build `f8de51f`，版本号本身不足以确认修复；
-TOFU 不执行 SAS，不依赖这些 SAS 修正，固定依赖版本不变，不提供安装、clone 或协议 workaround。
-Request/Ready/Done 是本地 wrapper，使用未改动的该 fixed build native crypto，不表示 upstream nio 原生支持 modern framework。
-SAS 没有 legacy direct-start fallback 或 QR；两种模式都不做 in-room verification、cross-signing 或 key backup。
-Matrix 对 same-user to-device 与 cross-user 优先 in-room 的建议是 SHOULD，不是 MUST；当前只实现 exact to-device/device-key SAS。
-Web trust/cross-signing 不会自动传给专用 Python device/store；live Element X `26.09.1`、account/provider、
-Python `3.12` 及其他平台未验收，现有解释器证据仅限 `3.14.7/Linux`。
-恢复阶段、私有文件与同一 crypto store 的保留要求见[完整操作说明](docs/matrix-e2ee-runbook.md#3-交互式-onboarding)。
-
-原有 environment-only `run -c PATH` 与下面的人工双指纹运维模式仍可独立使用，
-但不能扩充 TOFU room 的冻结 roster，也不能通过手工 retrust 使变更后的 baseline keys 合法。
-**人工 trust 不是 onboarding 的 fallback 或完成替代方式**。`--matrix-credentials` 仅用于 `run`；
-`config check` 仍只检查环境名称，不读取该文件，cold reads 也不依赖它。
+已有身份用 `matrix resume -c PATH --client-id "CLIENT_ID"` 恢复，保留同一身份与 crypto store。
+仅 YAML 发布失败时不再登录；不确定的 `login_pending` 仍须先在 homeserver 对账，不删文件重登。
+SAS 凭证为 schema 1、TOFU 为 schema 2，两者编码信任模式；恢复遵循保存模式，冲突时拒绝。
+SAS 要求双方比较全部七个 emoji、明确确认并通过 native commitment/MAC 与 fresh 双 key 绑定；
+显式 TOFU 冻结首次完整成员/设备/双 key baseline，此后变更阻止恢复与分享/发送，不能靠 retrust 放行。
+**TOFU 是本地首次信任，不是远端相互身份认证。** 两种模式均覆盖本人其他设备，仅排除精确发送端自身。
+最终完整 coverage 与 physical drain 后才 Ready；Ready 不证明 provider 健康或送达。
+完整协议、人工双指纹维护、SAS fixed build 要求与恢复边界见 [Matrix 手册](docs/matrix-e2ee-runbook.md#3-交互式-onboarding)。
+旧 Matrix 配置与旧控制器记录明确拒绝，不提供兼容读取或迁移工具。
 
 `PYTHONPATH=src python3 -m relay_engine matrix --help` 列出以下操作；
 精确 flags、授权前提和完整源码命令见 [Matrix 手册](docs/matrix-e2ee-runbook.md)。
 
 | 操作 | 用途 |
 | --- | --- |
-| `matrix provision` | 核对专用 token/device 后显式创建身份；不确定上传只能用 `--resume` 复用完整既有身份。 |
+| `matrix login` / `matrix resume --client-id ID` | 交互式建立或恢复受管身份，Ready 后登记所选 YAML。 |
+| `matrix lsid` | 只读结构化 YAML，列出包括 disabled 在内的已登记 Matrix clients，不读凭证或数据库。 |
+| `matrix deleteid -c runtime/relay.yaml "14653128907430852617"` | 示例 ID 为位置参数，须替换为实际 ID；已证明实例完全停止后预览文件与配置，仅小写 `y` 确认。 |
 | `matrix inspect` | 离线查看本地公共身份与 SDK shared marker，不代表 provider 健康。 |
 | `matrix devices` | 查询已认证的 room device candidates，不自动授信。 |
 | `matrix trust` | 独立核对两把完整公钥后，为一个设备提交 pin。 |
 | `matrix untrust` | 离线撤销一个本地 pin，不撤回已经分享的历史 keys。 |
 
-这些命令不发送 room data 或 group keys。运行前先完成设备准备；每次启动后的首轮来源轮询
+终结删除不自动 stop，不接受 `--yes` 或 force；`yes`、`Y`、非 TTY、EOF、Ctrl-C 都取消。
+清理该 ID 文件与配置引用时保留根 gate 和退休记录；旧 inbox 与历史不删除或改投。
+完整停机、根独占 gate、配置清理范围与中断重试规则见[删除说明](docs/matrix-e2ee-runbook.md#7-列出与终结删除-id)。
+这些 Matrix 运维命令不发送 room data 或 group keys。运行前先完成设备准备；每次启动后的首轮来源轮询
 等待完整的 `interval_seconds`，没有立即 fetch/test-send 或历史补采，已有 pending deliveries 则可能立即续跑。
 示例显式使用 `3600` 秒；省略该字段时仍采用通用 `SourceConfig` 默认值 `60` 秒。
 `external_id` 是默认且推荐的去重模式；也可显式选择带正整数 `window_seconds` 的 `content_window`，
@@ -293,7 +261,7 @@ CI 按 `pyproject.toml` 在同一次 pip 依赖解析中安装项目、`dev` 依
 
 - [文档总览与核心约束](docs/README.md)：当前架构、数据、安全和兼容性保证，以及专题导航。
 - [运行手册](docs/operating-runbook.md)：配置准备、监控、DLQ、备份恢复与启停。
-- [控制器操作指南](docs/notify-bot-ctrl.md)：`notify_bot_ctrl` 入口、配置与凭证选择、后台生命周期和安全恢复。
+- [控制器操作指南](docs/notify-bot-ctrl.md)：`notify_bot_ctrl` 入口、配置选择、受管 Matrix 身份、后台生命周期和安全恢复。
 - [配置校验指南](docs/configuration-validation.md)：用户选择、默认值与保留的有效性、能力和安全检查。
 - [日志指南](docs/logging.md)：输出位置、级别、DEBUG 隐私边界与排错步骤。
 - [全局 SOCKS5 代理](docs/network-proxy.md)：可选认证、统一传输、Apprise 限制与拒绝绕过的边界。

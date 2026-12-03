@@ -13,7 +13,6 @@ from relay_engine.domain.ctrl_values import CtrlBusy
 from relay_engine.infrastructure.ctrl_files import CtrlLock, open_ctrl_files
 from relay_engine.infrastructure.ctrl_process import CtrlProcesses
 from relay_engine.infrastructure.runtime_identity import process_identity
-from tests.application.ctrl_console_fixture import ROOT
 from tests.application.ctrl_hangup_fixture import (
     fd_snapshot,
     hangup_console,
@@ -27,8 +26,7 @@ from tests.application.ctrl_hangup_fixture import (
 class ControllingTerminalHangupTests(unittest.TestCase):
     def test_recovers_same_live_launch_when_controlling_terminal_physically_hangs_up(self) -> None:
         # Given the actual source REPL owns a controlling terminal and starts an empty Runtime.
-        workspace = Path(mkdtemp(prefix='ctrl-hangup-', dir=ROOT / 'runtime'))
-        print(f'Hangup evidence: {workspace.relative_to(ROOT)}', flush=True)
+        workspace = Path(mkdtemp(prefix='ctrl-hangup-', dir=os.environ['TMPDIR']))
         (workspace / 'runtime').mkdir(mode=0o700)
         (workspace / 'tmp').mkdir(mode=0o700)
         config = workspace / 'runtime/config.yaml'
@@ -46,7 +44,7 @@ class ControllingTerminalHangupTests(unittest.TestCase):
                              'REPL has no actual controlling terminal')
             self.assertEqual(controller.foreground_group, controller.group)
             self.assertEqual(os.tcgetpgrp(console.master.fileno()), controller.group)
-            terminal.command('start --environment-only --wait-seconds 15', b'"ready": true')
+            terminal.command('start --wait-seconds 15', b'"ready": true')
             with open_ctrl_files(workspace) as files:
                 state = files.read(CtrlState)
                 assert state is not None

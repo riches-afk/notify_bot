@@ -15,12 +15,9 @@ def command_usage(command: Command, argv: tuple[str, ...], parsers: CommandParse
         case 'legacy':
             print(command_guidance(command))
             safely_validate(parsers.legacy, argv)
-        case 'onboarding':
-            print(command_guidance(command))
-            safely_validate(parsers.onboarding, argv[2:])
         case 'help':
             print('help [COMMAND ...]: show catalog or existing command usage.')
-        case ('start' | 'preflight' | 'config_use' | 'credentials_use' | 'credentials_clear' |
+        case ('start' | 'preflight' | 'config_use' |
               'settings' | 'stop' | 'wait' | 'recover' | 'process_status' | 'reload' |
               'logs' | 'history' | 'history_clear' | 'exit'):
             local_arguments(command, argv)

@@ -31,9 +31,8 @@ def test_replaces_real_child_when_recorded_binding_is_reloaded(tmp_path: Path) -
         with files.lock() as lock:
             assert isinstance(lock, CtrlLock)
             files.write(CtrlSettings(
-                version=1, workspace=files.workspace,
+                version=2, workspace=files.workspace,
                 selected_config=str(tmp_path / 'runtime/unused.yaml'),
-                selected_credentials=str(tmp_path / 'runtime/missing.json'),
             ), lock)
         original = processes.spawn
 
@@ -71,20 +70,17 @@ def test_replaces_real_child_when_recorded_binding_is_reloaded(tmp_path: Path) -
     assert set(Path('/proc/self/fd').iterdir()) == before
 
 
-@pytest.mark.parametrize('fault', ['config', 'credentials', 'database', 'capability'])
+@pytest.mark.parametrize('fault', ['config', 'database', 'capability'])
 def test_preserves_healthy_old_child_when_preflight_fails(
-    tmp_path: Path, fault: Literal['config', 'credentials', 'database', 'capability'],
+    tmp_path: Path, fault: Literal['config', 'database', 'capability'],
 ) -> None:
     # Given a healthy old child and an invalid replacement input or unavailable capability.
     with open_ctrl_files(tmp_path, create=True) as files, ready_gate(files) as gate:
         candidate = tmp_path / 'runtime/candidate.yaml'
         candidate.write_text(gate.request.config_path.read_text())
-        credentials: Path | None = None
         match fault:
             case 'config':
                 candidate.write_text('invalid: [')
-            case 'credentials':
-                credentials = tmp_path / 'runtime/absent.json'
             case 'database':
                 candidate.write_text(
                     f'schema_version: 1\nstorage: {{sqlite_path: {tmp_path}/runtime/other.db}}\n',
@@ -101,9 +97,7 @@ def test_preserves_healthy_old_child_when_preflight_fails(
               patch.object(processes, 'preflight', side_effect=(
                   ProcessError('capability') if fault == 'capability' else None)),
               pytest.raises((CtrlError, ConfigurationError, ProcessError))):
-            asyncio.run(ManagedReload(files, processes).reload(ReloadRequest(
-                candidate, matrix_credentials=credentials,
-            )))
+            asyncio.run(ManagedReload(files, processes).reload(ReloadRequest(candidate)))
         # Then the exact old process stays ready with no durable stop request or new intent.
         assert gate.child.wait(0) is None
         assert files.read(CtrlStopRequest, launch_id=gate.result.state.launch_id) is None

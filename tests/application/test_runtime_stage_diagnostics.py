@@ -101,7 +101,7 @@ class RuntimeStageDiagnosticsTests(RuntimeFixture):
 
     async def test_opens_no_logger_when_configuration_or_network_preflight_fails(self) -> None:
         """Given early rejection; When run is attempted; Then leave sanitized stderr to CLI."""
-        for boundary in ("check_configuration", "preflight_network"):
+        for boundary in ("check_configuration_text", "preflight_network"):
             with self.subTest(boundary=boundary):
                 from relay_engine.application.runtime import Runtime
 

@@ -1,13 +1,14 @@
 import asyncio
 import io
 import os
+import select
 import termios
 import unittest
 
 from relay_engine.contracts.matrix_onboarding_login import MatrixOnboardingPrompts
+from relay_engine.domain.matrix_errors import MatrixOnboardingTerminalError
 from relay_engine.infrastructure.matrix_onboarding_terminal import (
     MatrixOnboardingTerminal,
-    MatrixOnboardingTerminalError,
 )
 from tests.infrastructure.matrix_onboarding_terminal_fixture import terminal_pair, turn
 
@@ -63,7 +64,10 @@ class MatrixOnboardingTerminalTests(unittest.IsolatedAsyncioTestCase):
             terminal = MatrixOnboardingTerminal(tty.input, tty.output)
             task = asyncio.create_task(terminal.read_password())
             transcript = await tty.receive()
-            tty.send(b"cancel-secret-canary")
+            # EOF commits the partial canonical input without completing a password line.
+            tty.send(b"cancel-secret-canary\x04")
+            self.assertEqual(select.select([tty.input], [], [], 3)[0], [tty.input])
+            self.assertFalse(task.done())
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task

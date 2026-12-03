@@ -2,7 +2,7 @@
 
 `notify_bot_ctrl` 在固定 workspace 中提供交互控制台和一次性命令，复用既有 `relayctl`
 操作，一个 workspace 管理一个后台 Runtime 绑定。SQLite 仍是已接收工作的事实来源，
-消息、重试、snapshot、checkpoint 和 Matrix 身份与信任格式保持不变。
+消息、重试、snapshot 和 checkpoint 仍由既有 durable flow 管理；Matrix 使用按 client ID 派生的受管身份文件。
 通用配置、DLQ、存储与备份恢复见[运行手册](operating-runbook.md)。
 
 ## 1. 入口与固定工作目录
@@ -24,14 +24,15 @@ workspace 默认取调用时工作目录，也可用外层 `--workspace` 显式�
 所有子命令和 Runtime 使用该 cwd；相对配置、凭证、日志及 `storage.sqlite_path` 按 workspace
 解析，不按 YAML 所在目录解析。`--workspace` 不负责查找 Python 包。
 
-## 2. 配置与凭证选择
+## 2. 配置选择与受管身份
 
 先在 `runtime/` 下准备获准的操作 YAML、私有目录和真实凭证，不用示例 provider 地址或
-placeholder 启动。以下是已备好配置和 ready 凭证文件后的 REPL 用法，路径须符合实际文件：
+placeholder 启动。Matrix 根 `matrix.base_path` 默认 `runtime/matrix`，须已存在且为当前 UID 所有的
+`0700` 目录；`matrix: {}` 有效。安全首次准备步骤见 [Matrix 手册](matrix-e2ee-runbook.md#2-受管身份与只读检查)。
+以下是已备好配置并完成身份登记、人工添加路由后的 REPL 用法：
 
 ```text
 config use runtime/relay.yaml
-credentials use runtime/matrix-onboard/credentials.json
 settings show
 config preflight
 start
@@ -39,23 +40,24 @@ process status
 quit
 ```
 
-`config use`、`credentials use` 校验本地文件引用后保存路径，不证明 YAML 可运行或凭证 ready。
-`credentials clear` 只清除选择，不删除凭证、token、pins、baseline 或 crypto state。
-单条命令显式参数优先于会话选择和持久默认；外层 `-c`、`--matrix-credentials` 只覆盖本会话，
-交互中的 `use/clear` 同时更新当前会话。`settings show` 只显示持久路径与等待默认值。
-不自动加载 `.env`，不把文件凭证写入控制台全局环境；秘密不写入 argv、YAML 字面量或历史。
+`config use` 校验本地文件引用后保存配置路径，不证明 YAML 可运行或身份 Ready。
+单条命令显式 `-c` 优先于会话选择和持久默认；外层 `-c` 只覆盖本会话，
+交互中的 `config use` 同时更新当前选择。`settings show` 显示配置路径与等待默认值，没有凭证选择。
+Matrix 身份操作中的“当前选中配置”就是 `config use` 或会话 `-c` 选定的 YAML，
+不是从正在运行的 launch 推断的配置；login/resume/deleteid 只允许在实例已完全停止的 idle 状态执行。
 
-`config check` 保留原有 YAML、schema、引用和环境名称检查，不消费选中的 run 凭证文件，
-不解析秘密、不访问网络或 SQLite，可能导入受信任插件。
-`config preflight` 按启动策略检查本地配置、ready 文件绑定、相关秘密和本地启动约束，
-文件凭证仅形成局部环境映射并保留 v2 required-room 策略；不构造 live clients、不创建或迁移 inbox。
+Matrix client ID 是自动生成、稳定且退休后不复用的 uint64 十进制字符串，YAML 和参数均须引用。
+凭证与 crypto 路径自动派生为 `credential/<id>.json` 和 `crypto/<id>/`。
+`start/run` 按 client 读取各自 Ready 文件，保留 SAS schema 1 或 TOFU schema 2 的信任语义；
+不做全局环境合并或 fallback。子目录按需创建为 `0700`、文件 `0600`，已有身份丢失 crypto 不会被重建。
+不自动加载 `.env`；其他插件继续使用自身环境引用，秘密不写入 argv、YAML 字面量或历史。
+
+`config check` 只读检查 YAML、schema、引用、binder metadata 与本地 Matrix Ready 文件及绑定；
+其他插件检查所需环境名称。它不加载 Matrix SDK、不访问网络或 inbox/crypto DB、不创建目录，可能导入受信任插件。
+`config preflight` 进一步检查启动所需的相关秘密与本地约束，不构造 live clients、不创建或迁移 inbox。
 两者成功均不证明认证、provider 可达或投递成功，实际 `start/run` 仍执行 Runtime 启动检查。
-
-`start/reload/run/config preflight` 的 `--environment-only` 显式跳过选中文件，
-与该条命令的 `--matrix-credentials` 互斥；此时所需真实值必须来自当前进程环境。
-新控制台须重新提供 environment-only launch 的环境，reload 会在停旧任务前检查。
-Cold 查询不消费 run 凭证或发现 SDK/plugins；`db migrate/backup`、`dlq requeue` 和手工 Matrix
-操作保留原有存储、环境与授权合同，选中的 run 文件不能替代它们。
+冷 `status`、queue/DLQ 和结构化 `matrix lsid` 不读 Matrix 凭证、不发现 SDK/plugins；
+存储写操作和人工 Matrix 维护仍须满足各自的授权、历史绑定和停机要求。
 
 ## 3. 启动、观察与停止
 
@@ -87,8 +89,8 @@ detached session 仍受主机 logout 策略影响，`systemd-logind KillUserProc
 
 ## 4. reload 与中断恢复
 
-`reload` 默认沿用 active launch 的配置引用和凭证策略，不采用后来更改的选择或外层默认；
-更换候选须在该条命令显式传 `-c`、`--matrix-credentials` 或 `--environment-only`。
+`reload` 默认沿用 active launch 的配置引用，不采用后来更改的选择或外层默认；
+更换候选须在该条命令显式传 `-c`，Matrix 身份始终从候选配置的受管路径读取。
 它要求同一 DB 路径、父目录和文件身份；换库应先 stop，再选择配置并 start。
 
 reload 先 preflight 并固定完整配置文件 digest，失败时保留旧进程；之后再次核验、保存停止请求，
@@ -104,21 +106,46 @@ requeue 或 replay。`wait` 只观察，不发信号，也不继续中断 reload
 身份、namespace、reservation 不符或记录损坏时保留状态排错，不删锁或 force-clear。
 前台副作用中断后核对原命令的持久结果；onboarding 显式 resume，备份重试选新目标，不重放命令。
 
-## 5. Matrix login / resume
+## 5. Matrix login / resume / lsid / deleteid
 
 先停止并 drain 所有状态使用者，保留当前凭证、crypto store、pins 和 TOFU baseline。
-`matrix login` 与 `matrix resume` 都复用既有前台 onboarding；两者必须在该命令中显式给出
-输出 `--credentials` 或 `--matrix-credentials`，选中的 run 文件不充当隐式输出。例如恢复：
+`matrix login` 与 `matrix resume` 转发到主 CLI 的交互式流程，不使用独立脚本。
+login 自动生成 client ID 和路径，隐藏输入现有账号密码；Ready 后才向当前选中的 YAML
+追加 client 与最小 target。可加 `--trust-mode sas|tofu` 和 `--target-id ID`，省略模式默认 SAS。
+在控制台中先选定配置，然后按需执行以下命令，`CLIENT_ID` 须替换为生成的字符串 ID：
 
-```bash
-PYTHONPATH=src python3 -m relay_engine.cli_ctrl matrix resume -c runtime/relay.yaml --matrix-credentials runtime/matrix-onboard/credentials.json
+```text
+config use runtime/relay.yaml
+matrix login
+matrix lsid
+matrix resume --client-id "CLIENT_ID"
 ```
 
-resume 自动加入 `--resume`；client 从 target 推导，无 `--client-id`。成功后只保存输出文件引用
-为后续 run/start 默认。密码仅输入 onboarding 的隐藏输入，不输入 `notify> `、argv 或历史；
-Ctrl-C 后等待 physical drain 和终端恢复。onboarding 不打开 inbox、不启动 Runtime 或 test-send。
-新状态默认 SAS，TOFU 须显式选择，恢复遵循保存模式；同一身份、SAS/TOFU 的信任、单向转换及
-crypto 恢复边界见 [Matrix 手册](matrix-e2ee-runbook.md#3-交互式-onboarding)，不删除状态重新登录。
+一次性入口同样可用：
+
+```bash
+PYTHONPATH=src python3 -m relay_engine.cli_ctrl matrix resume -c runtime/relay.yaml --client-id "CLIENT_ID"
+```
+
+resume 保留同一 token/device、pickle key 和 crypto state；若仅 YAML 发布失败则完成发布，不再次登录。
+`login_pending` 的不确定认证仍须先在 homeserver 对账，不能删除文件后重登。
+成功后人工按返回的 target ID 添加路由，再显式 `config check`、`start`；不会自动建立路由、reload 或 run。
+密码仅输入隐藏提示，不输入 `notify> `、argv 或历史；Ctrl-C 后等待 physical drain 和终端恢复。
+两种模式不打开 inbox、不发送 room data/group keys 或 test-send。
+SAS/TOFU 的信任与恢复边界见 [Matrix 手册](matrix-e2ee-runbook.md#3-交互式-onboarding)。
+
+`matrix lsid` 只读所选 YAML 结构，包含 disabled Matrix clients，不读凭证或数据库。
+终结删除使用位置参数，下面的示例 ID 须替换为实际 ID：
+
+```text
+matrix deleteid "14653128907430852617"
+```
+
+删除要求已证明实例完全停止，不会自动 stop；所有同根 owners 使用共享 gate，删除持根独占 gate。
+先查看精确文件与配置修改预览，仅人工输入小写 `y` 确认，`yes`、`Y`、非 TTY、EOF、Ctrl-C 均取消，
+没有 `--yes` 或 force。移除 client、关联 targets、路由引用、空路由及 worker rate-limit maps 对应项，
+清理该 ID 的文件与锁，保留根共享 gate 和 retired-ID metadata；旧 inbox 与历史不删除、不改投。
+中断后须显式重试并重新输入 `y`，详见[完整删除边界](matrix-e2ee-runbook.md#7-列出与终结删除-id)。
 
 ## 6. 历史、日志与私有状态
 
@@ -136,7 +163,10 @@ crypto 恢复边界见 [Matrix 手册](matrix-e2ee-runbook.md#3-交互式-onboar
 控制器状态位于 `runtime/notify_bot_ctrl/`，只保存选择引用与生命周期绑定，不复制 YAML 或秘密。
 `runtime/` 与控制器目录须为 effective-UID-owned `0700`，状态、锁和输出文件为 `0600`，拒绝
 symlink/hardlink、错误 ownership/provenance 和未知格式；不手改损坏记录或删除状态绕过冲突。
-锁须保留稳定 inode，绝不删除或替换；engine `owner.lock` 仍协调跨 workspace 的 Runtime/migration，
+不读取或迁移旧 version-1 控制器记录，旧格式和旧 Matrix 配置明确拒绝。
+旧部署须通过原版本或原管理方式核验并停止；新版本不承诺管理旧记录中的进程，不能删记录绕过它们。
+普通运行和恢复中锁须保留稳定 inode；终结删除只可在根独占 gate 下清理该退休 ID 的锁，
+根 gate、控制器锁与 engine `owner.lock` 不属于清理范围。engine `owner.lock` 仍协调跨 workspace 的 Runtime/migration，
 不替代 crypto locks，也不能阻止任意 SQLite writer。外部 Runtime 仅由原 owner 管理，不自动 adopt/signal。
 managed lifecycle 当前要求可工作的 Linux pidfd，能力检查失败不创建子进程，查询仍可用；
 SIGTERM 只发给精确身份核验后的 pidfd，没有数字 PID、进程名或进程组信号 fallback。

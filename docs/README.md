@@ -8,8 +8,8 @@ and delivers notifications to individual targets. Start with the relevant guide:
 - [Operating runbook](operating-runbook.md): startup, inspection, backlog, DLQ,
   retention, shutdown, backup and restore.
 - [Controller guide](notify-bot-ctrl.md): interactive and one-shot operation in a fixed
-  workspace, managed lifecycle, credential selection and recovery.
-- [Matrix E2EE runbook](matrix-e2ee-runbook.md): identity, device trust, onboarding,
+  workspace, managed lifecycle, configuration selection and recovery.
+- [Matrix E2EE runbook](matrix-e2ee-runbook.md): managed identities, device trust, login/resume,
   encrypted delivery and crypto-state recovery boundaries.
 - [Network proxy](network-proxy.md): explicit SOCKS5 configuration, supported
   transports, remote DNS and rejection of unsupported bindings.
@@ -102,6 +102,11 @@ crypto directories owned by the effective runtime user. Current Linux ownership
 coordinates cooperating runtime and migration processes, not arbitrary writers.
 Reject unsafe symlink or hardlink aliases, retain stable ownership locks through
 physical drain, and don't replace live database paths or lock files.
+Terminal `matrix deleteid` is the narrow exception for a retired ID's files and
+locks: prove the entire instance has stopped, acquire the shared root gate
+exclusively, preview exact changes and confirm with lowercase `y`. Keep the root
+gate, retired-ID metadata, controller locks and inbox ownership lock stable.
+Deletion doesn't remove or reroute historical inbox work.
 
 Cold inspection opens existing state read-only. It doesn't create or migrate a
 database, create runtime sidecars, resolve secrets or discover plugins/SDKs.
@@ -117,8 +122,19 @@ restoring the inbox; never resume the same device from an old crypto-state backu
 
 ## Credentials, Privacy And Trust
 
-Supply credentials through supported secret references or private credential
-files. Keep secrets out of public configuration literals and historical snapshots;
+Supply credentials through each plugin's supported secret references. Matrix reads
+its own managed `matrix.base_path/credential/<id>.json` files and derives the crypto
+path as `crypto/<id>/`; it doesn't merge credentials into a global environment or
+fall back to Matrix environment variables. The base path defaults to `runtime/matrix`
+and must preexist. Login registers a generated client and minimal target in the
+selected YAML only after Ready, without adding routes or starting/reloading Runtime.
+IDs are quoted uint64 decimal strings, remain stable and are never reused after retirement.
+Former Matrix configs and controller version-1 records are rejected, without a
+compatibility reader or migration tool. Credential schemas 1 (SAS) and 2 (TOFU)
+remain current trust modes. Read-only `config check` validates local Ready files
+and binder metadata without SDK, network, database opens or directory creation;
+cold status/queue/DLQ and structural `matrix lsid` don't read credentials.
+Keep secrets out of public configuration literals and historical snapshots;
 validation and hashing aren't arbitrary-secret scanners. Normal engine logs and
 inspection output exclude credentials, authorization values, complete URLs, payloads
 and raw expected SDK errors. Explicit `llm.debug: true` permits full LLM call

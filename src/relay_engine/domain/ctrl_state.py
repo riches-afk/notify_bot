@@ -3,7 +3,6 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, model_validator
 
 from relay_engine.domain.ctrl_values import (
-    CredentialSelection,
     CtrlPhase,
     CtrlValue,
     Identifier,
@@ -26,7 +25,6 @@ class CtrlRecord(CtrlValue):
 
 class CtrlSettings(CtrlRecord):
     selected_config: LocalPath | None = None
-    selected_credentials: LocalPath | None = None
     start_wait_seconds: WaitSeconds = 30.0
     stop_wait_seconds: WaitSeconds = 60.0
 
@@ -61,7 +59,6 @@ class CtrlIntent(CtrlRecord):
     database_path: LocalPath
     database_parent: RecordedFileIdentity
     database_identity: RecordedFileIdentity | None
-    credentials: CredentialSelection
     boot_id: Identifier
     created_at_ms: Measurement
 

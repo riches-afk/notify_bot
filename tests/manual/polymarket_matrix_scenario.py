@@ -152,7 +152,7 @@ class Scenario:
             self.checks.extend(("explicit_trust_requeue", "old_dlq_noop"))
 
     async def execute(self) -> None:
-        provisioned = await self.driver.matrix("provision", "--target-id", "room")
+        provisioned = await self.driver.matrix("provision", "--target-id", "room", "--resume")
         assert await self.driver.matrix("inspect") == provisioned, "operator_identity"
         await self.driver.matrix("devices", "--target-id", "room")
         await self.driver.trust("RECEIVER", self.providers.receiver.identity_keys)

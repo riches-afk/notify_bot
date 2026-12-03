@@ -34,7 +34,7 @@ class SasExchangeFixture(IsolatedAsyncioTestCase):
         self.addCleanup(self.stack.close)
         self.stack.enter_context(matrix_logging_scope())
         self.root = Path(self.stack.enter_context(TemporaryDirectory(
-            prefix="matrix-sas-", dir="runtime",
+            prefix="matrix-sas-",
         ))).absolute()
         self.tls = self.stack.enter_context(tls_certificate(prefix=str(self.root / "tls-")))
 

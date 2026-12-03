@@ -206,3 +206,24 @@ def open_ctrl_files(workspace: Path, *, create: bool = False) -> Iterator[CtrlFi
         except (OSError, ValueError, ValidationError):
             raise CtrlError('ownership') from None
         yield files
+
+
+@contextmanager
+def open_existing_ctrl_files(workspace: Path) -> Iterator[CtrlFiles | None]:
+    """Discover existing storage without creating entries or treating unsafe paths as absent."""
+    with ExitStack() as stack:
+        try:
+            path = TypeAdapter(LocalPath).validate_python(str(workspace.absolute()), strict=True)
+            selected = stack.enter_context(workspace_directory(Path(path)))
+            try:
+                runtime = stack.enter_context(private_directory(selected, 'runtime'))
+                directory = stack.enter_context(private_directory(runtime, 'notify_bot_ctrl'))
+            except FileNotFoundError:
+                files = None
+            else:
+                files = stack.enter_context(open_ctrl_files(Path(path)))
+                require_identity(selected, files.workspace.identity)
+                require_identity(directory, files.directory_identity)
+        except (OSError, ValueError, ValidationError):
+            raise CtrlError('ownership') from None
+        yield files

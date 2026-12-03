@@ -1,11 +1,14 @@
 import asyncio
 import os
 import pty
+import re
 import signal
 import sys
 import termios
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
+
+from relay_engine.domain.matrix_storage import MatrixClientId, parse_matrix_client_id
 
 
 class OnboardProcess:
@@ -22,6 +25,12 @@ class OnboardProcess:
     @property
     def output(self) -> str:
         return self.recording.decode("utf-8", errors="replace")
+
+    @property
+    def client_id(self) -> MatrixClientId:
+        match = re.search(r"Managed Matrix client ID: '([0-9]+)'\r?\n", self.output)
+        assert match is not None, "CLI did not announce its generated client ID"
+        return parse_matrix_client_id(match[1])
 
     def _drain(self) -> None:
         while True:
@@ -45,7 +54,9 @@ class OnboardProcess:
                     self.position = index + len(marker)
                     return
                 if self.exited.done():
-                    raise AssertionError("Script exited before the expected interaction")
+                    raise AssertionError(
+                        f"CLI exited with {self.process.returncode} before {marker!r}",
+                    )
                 readable: asyncio.Future[None] = loop.create_future()
 
                 def available(ready: asyncio.Future[None] = readable) -> None:
@@ -73,21 +84,20 @@ class OnboardProcess:
             result = await asyncio.shield(self.exited)
         self._drain()
         assert termios.tcgetattr(self.slave) == self.original, "Terminal state was not restored"
-        assert not self.forced, "Script required forced termination"
+        assert not self.forced, "CLI required forced termination"
         return result
 
 
 @asynccontextmanager
 async def onboard_process(
     arguments: Sequence[str], environment: Mapping[str, str],
-    *, script: bool = True,
 ) -> AsyncIterator[OnboardProcess]:
     master, slave = pty.openpty()
     os.set_blocking(master, False)
     try:
-        command = ("scripts/matrix_onboard.py",) if script else ("-m", "relay_engine")
         process = await asyncio.create_subprocess_exec(
-            sys.executable, *command, *arguments, stdin=slave, stdout=slave, stderr=slave,
+            sys.executable, "-P", "-m", "relay_engine", *arguments,
+            stdin=slave, stdout=slave, stderr=slave, cwd=environment.get("PWD"),
             env=environment, start_new_session=True,
         )
         child = OnboardProcess(process, master, slave)

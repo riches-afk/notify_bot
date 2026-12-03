@@ -13,14 +13,15 @@ from relay_engine.infrastructure.matrix_room_tofu import read_room_tofu
 from relay_engine.infrastructure.matrix_state import open_matrix_state
 from tests.manual.matrix_onboard_fixture import OnboardScenario
 from tests.manual.matrix_onboard_process import onboard_process
+from tests.manual.matrix_onboard_sas_flows import complete_native
 from tests.manual.matrix_state import MatrixIdentity, RequestKind
 
 
 async def complete_tofu(
-    fixture: OnboardScenario, *, resume: bool = False, migrate_tofu: bool = False,
+    fixture: OnboardScenario, *, resume: bool = False,
 ) -> MatrixReady:
     async with onboard_process(
-        fixture.arguments(resume=resume, migrate_tofu=migrate_tofu, trust_mode="tofu"),
+        fixture.arguments(resume=resume, trust_mode=None if resume else "tofu"),
         fixture.environment(),
     ) as child:
         if not resume:
@@ -30,6 +31,10 @@ async def complete_tofu(
         fixture.assert_passive()
     ready = read_matrix_credentials(fixture.credentials)
     assert ready.schema_version == 2
+    assert ready.client_id == child.client_id == fixture.client_id
+    assert ready.crypto_store_path == str(fixture.crypto)
+    assert tuple(client.id for client in fixture.config.clients) == (ready.client_id,)
+    assert tuple(target.id for target in fixture.config.targets) == (ready.target_id,)
     with open_matrix_state(ready.connection(), fixture.crypto) as state:
         store = state.attach_store()
         baseline = read_room_tofu(store, ready.room_id)
@@ -73,6 +78,9 @@ async def interrupted_resume(
                     await entered.wait()
                 retained = read_matrix_onboarding_state(fixture.credentials)
                 assert isinstance(retained, MatrixVerifying if after_commit else MatrixProvisioning)
+                assert retained.client_id == child.client_id == fixture.client_id
+                assert retained.crypto_store_path == str(fixture.crypto)
+                assert not fixture.config.clients and not fixture.config.targets
                 child.interrupt(signal.SIGTERM)
                 child.interrupt(signal.SIGINT)
                 assert await child.finish() == 1
@@ -94,51 +102,30 @@ async def interrupted_resume(
         if after_commit:
             assert read_room_tofu(reopened.attach_store(), ready.room_id) == baseline
     assert (fixture.crypto / "crypto.db").stat().st_ino == inode
-    assert await complete_tofu(fixture, resume=True, migrate_tofu=True) == ready
+    assert await complete_tofu(fixture, resume=True) == ready
     assert fixture.server.login_count == 1
     return ready
 
 
-async def legacy_conversion(fixture: OnboardScenario) -> MatrixReady:
-    fault_entered, fault_release = asyncio.Event(), asyncio.Event()
-    original = fixture.server._dispatch
-
-    async def dispatch(request: web.Request, identity: MatrixIdentity,
-                       kind: RequestKind) -> web.Response:
-        if kind == "sync":
-            fault_entered.set()
-            await fault_release.wait()
-        return await original(request, identity, kind)
-
-    with patch.object(fixture.server, "_dispatch", dispatch):
-        async with onboard_process(
-            fixture.arguments(trust_mode="tofu"), fixture.environment(),
-        ) as child:
-            try:
-                await fixture.login(child)
-                async with asyncio.timeout(5):
-                    await fault_entered.wait()
-                child.interrupt(signal.SIGTERM)
-                assert await child.finish() == 1
-                fixture.assert_private_output(child)
-            finally:
-                fault_release.set()
-    retained = read_matrix_onboarding_state(fixture.credentials)
-    assert isinstance(retained, MatrixProvisioning)
-    legacy = MatrixReady.model_validate({
-        **retained.model_dump(), "schema_version": 1, "phase": "ready",
-    })
-    fixture.credentials.write_text(legacy.model_dump_json())
-    before = fixture.credentials.read_bytes()
+async def reject_mode_conversion(fixture: OnboardScenario) -> MatrixReady:
+    ready = await complete_native(fixture, fixture.peers)
+    before = fixture.credentials.read_bytes(), fixture.credentials.stat().st_ino
+    inode = (fixture.crypto / "crypto.db").stat().st_ino
+    with open_matrix_state(ready.connection(), fixture.crypto) as state:
+        identity = state.identity
+        assert read_room_tofu(state.attach_store(), ready.room_id) is None
     count = fixture.server.request_count
     async with onboard_process(
         fixture.arguments(resume=True, trust_mode="tofu"), fixture.environment(),
     ) as child:
         assert await child.finish() == 1
         fixture.assert_private_output(child)
-    assert fixture.credentials.read_bytes() == before
+    assert (fixture.credentials.read_bytes(), fixture.credentials.stat().st_ino) == before
     assert fixture.server.request_count == count
-    ready = await complete_tofu(fixture, resume=True, migrate_tofu=True)
-    assert ready.connection() == legacy.connection()
+    assert await complete_native(fixture, (), resume=True) == ready
+    with open_matrix_state(ready.connection(), fixture.crypto) as state:
+        assert state.identity == identity
+        assert read_room_tofu(state.attach_store(), ready.room_id) is None
+    assert (fixture.crypto / "crypto.db").stat().st_ino == inode
     assert fixture.server.login_count == 1
     return ready

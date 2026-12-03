@@ -4,11 +4,10 @@ from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 from time import monotonic, time_ns
-from typing import Literal, assert_never
+from typing import Literal
 
 from relay_engine.application.ctrl_lifecycle import LifecycleResult, LockedLifecycle
 from relay_engine.application.ctrl_preparation import (
-    credential_path,
     intended_database,
     prepare_start,
 )
@@ -28,7 +27,6 @@ from relay_engine.infrastructure.database_binding import verify_database_binding
 @dataclass(frozen=True, slots=True)
 class ReloadRequest:
     config_path: Path | None = None
-    matrix_credentials: Path | None | Literal['inherit'] = 'inherit'
     wait_seconds: float = 60
 
     def __post_init__(self) -> None:
@@ -62,20 +60,9 @@ class ManagedReload:
         old = self.files.read(CtrlIntent, launch_id=previous.state.launch_id)
         if old is None:
             raise CtrlError('record')
-        match request.matrix_credentials:
-            case 'inherit':
-                credentials = credential_path(old.credentials)
-            case None:
-                credentials = None
-            case Path() as path:
-                credentials = path
-            case unreachable:
-                assert_never(unreachable)
         self.processes.preflight()
         config = Path(old.config_path) if request.config_path is None else request.config_path
-        candidate = prepare_start(
-            self.files, config, matrix_credentials=credentials,
-        )
+        candidate = prepare_start(self.files, config)
         if (candidate.database_path != old.database_path
                 or candidate.database_parent != old.database_parent
                 or candidate.database_identity != previous.child.readiness.database):
@@ -107,7 +94,7 @@ class ManagedReload:
             if old_state is None:
                 raise CtrlError('binding')
             transaction = CtrlState(
-                version=1, workspace=self.files.workspace, launch_id=old_state.launch_id,
+                version=2, workspace=self.files.workspace, launch_id=old_state.launch_id,
                 operation_id=candidate.operation_id, operation='reload', phase=previous.phase,
                 previous_launch_id=old_state.launch_id, updated_at_ms=time_ns() // 1_000_000,
             )

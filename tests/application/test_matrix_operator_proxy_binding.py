@@ -24,7 +24,7 @@ class MatrixOperatorProxyBindingTests(MatrixRegistryWiringFixture):
         super().setUp()
         self.config = proxy_configuration(self.parsed, authenticated=True).config
         self.write_config()
-        self.selection = MatrixOperationSelection(self.config_path, "notices", "alerts")
+        self.selection = MatrixOperationSelection(self.config_path, self.client_id, "alerts")
         self.proof = MatrixTrustProof("@peer:example.invalid", "PEER", "ed25519", "curve25519")
 
     def test_skips_proxy_secrets_when_offline_actions_bind_matrix_identity(self) -> None:
@@ -52,7 +52,7 @@ class MatrixOperatorProxyBindingTests(MatrixRegistryWiringFixture):
         self.assertIsNone(untrust.call_args.args[0].proxy)
         self.assertNotIn("PROXY_USER", self.secrets.lookups)
         self.assertNotIn("PROXY_PASSWORD", self.secrets.lookups)
-        self.assertFalse(self.store.exists())
+        self.assertEqual((self.store / "crypto.db").read_bytes(), b"")
 
     async def test_projects_proxy_when_each_network_operator_prepares_resources(self) -> None:
         """Given proxy authentication; When network actions bind; Then all receive that policy."""
@@ -77,7 +77,7 @@ class MatrixOperatorProxyBindingTests(MatrixRegistryWiringFixture):
                 "proxy.invalid", 1080, ("private-user", "private-password"),
             ))
             self.assertEqual(operation.call_args.args[1], "!room:example.invalid")
-        self.assertFalse(self.store.exists())
+        self.assertEqual((self.store / "crypto.db").read_bytes(), b"")
         self.assertFalse(self.database.exists())
 
     async def test_rejects_network_binding_when_proxy_credentials_are_missing(self) -> None:
@@ -120,11 +120,11 @@ class MatrixOperatorProxyBindingTests(MatrixRegistryWiringFixture):
                     self.assertIsNone(operation.call_args.args[0].proxy)
                     self.assertEqual(operation.call_args.args[1], "!room:example.invalid")
                 self.assertTrue(set(self.secrets.lookups) <= self.secrets.values.keys())
-                self.assertFalse(self.store.exists())
+                self.assertEqual((self.store / "crypto.db").read_bytes(), b"")
 
     async def test_requires_room_when_network_binding_has_no_target(self) -> None:
         """Given no target; When provisioning; Then reject before proxy credential reads."""
-        selection = MatrixOperationSelection(self.config_path, "notices")
+        selection = MatrixOperationSelection(self.config_path, self.client_id)
         with (patch.dict("os.environ", self.secrets.values, clear=True),
               self.assertRaises(ConfigurationError) as raised):
             await provision_matrix(selection)

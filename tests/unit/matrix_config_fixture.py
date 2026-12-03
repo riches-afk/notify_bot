@@ -20,7 +20,6 @@ MATRIX_ENVIRONMENT: Final = {
 }
 MATRIX_DEFAULTS: Final[dict[str, JsonValue]] = {
     **dict(MATRIX_REFERENCES),
-    "crypto_store_path": "./data/matrix",
     "timeout_seconds": 30,
     "max_concurrency": 1,
 }
@@ -29,7 +28,6 @@ OVERRIDDEN_REFERENCES: Final = tuple(
 )
 MATRIX_OVERRIDES: Final[dict[str, JsonValue]] = {
     **dict(OVERRIDDEN_REFERENCES),
-    "crypto_store_path": "./private/crypto",
     "timeout_seconds": 44,
     "max_concurrency": 1,
 }
@@ -53,7 +51,9 @@ EXAMPLE_RULES_JSON: Final = (
 
 
 def matrix_text(options: dict[str, JsonValue] | None = None) -> str:
-    return MINIMAL.replace("plugin: apprise", "plugin: matrix_e2ee").replace(
+    return MINIMAL.replace("schema_version: 1", "schema_version: 1\nmatrix: {}").replace(
+        "notices", "'18446744073709551615'",
+    ).replace("plugin: apprise", "plugin: matrix_e2ee").replace(
         "TELEGRAM_APPRISE_URL", "MATRIX_ROOM_ID",
     ).replace("options: {}", "options: " + json.dumps(options or {}))
 

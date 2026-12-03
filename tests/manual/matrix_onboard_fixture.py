@@ -10,13 +10,18 @@ from typing import Literal, assert_never
 from unittest.mock import patch
 
 from relay_engine.domain.matrix_onboarding import MatrixVerifying
+from relay_engine.domain.matrix_storage import (
+    MatrixClientId,
+    MatrixStorageLayout,
+    parse_matrix_client_id,
+)
 from relay_engine.infrastructure.config_schema import (
-    ClientConfig,
+    MatrixConfig,
     RelayConfig,
     StorageConfig,
-    TargetConfig,
 )
 from relay_engine.infrastructure.matrix_onboarding_files import read_matrix_onboarding_state
+from relay_engine.infrastructure.matrix_yaml import MatrixYamlDocument
 from tests.manual.matrix_onboard_peer import NativeSasPeer
 from tests.manual.matrix_onboard_process import OnboardProcess
 from tests.manual.matrix_onboarding_nio import matrix_peer
@@ -30,31 +35,56 @@ class OnboardScenario:
     root: Path
     server: MatrixOnboardingServer
     certificate: Path
-    config: RelayConfig
     config_path: Path
-    credentials: Path
     peers: tuple[NativeSasPeer, ...]
 
     @property
+    def layout(self) -> MatrixStorageLayout:
+        return MatrixStorageLayout(self.root / "matrix")
+
+    @property
+    def config(self) -> RelayConfig:
+        return MatrixYamlDocument.parse(self.config_path.read_text(encoding="utf-8")).config
+
+    @property
+    def credential_files(self) -> tuple[Path, ...]:
+        """Observe incomplete state without registering or manufacturing an identity."""
+        return tuple(self.layout.base_path.joinpath("credential").glob("*.json"))
+
+    @property
+    def client_id(self) -> MatrixClientId:
+        files = self.credential_files
+        assert len(files) == 1, "Expected exactly one CLI-created credential checkpoint"
+        return parse_matrix_client_id(files[0].stem)
+
+    @property
+    def credentials(self) -> Path:
+        return self.layout.credential_path(self.client_id)
+
+    @property
     def crypto(self) -> Path:
-        return self.root / "crypto"
+        return self.layout.crypto_store_path(self.client_id)
 
     def environment(self) -> dict[str, str]:
-        return {**os.environ, "PYTHONPATH": "src", "PYTHONDONTWRITEBYTECODE": "1",
-                "SSL_CERT_FILE": str(self.certificate)}
+        return {
+            "PATH": os.defpath, "PWD": str(self.root), "TMPDIR": str(self.root),
+            "PYTHONPATH": str(Path(__file__).resolve().parents[2] / "src"),
+            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1", "PYTHONUNBUFFERED": "1",
+            "SSL_CERT_FILE": str(self.certificate),
+        }
 
     def arguments(
-        self, *, resume: bool = False, migrate_tofu: bool = False,
+        self, *, resume: bool = False,
         trust_mode: Literal["sas", "tofu"] | None = "tofu",
     ) -> tuple[str, ...]:
-        return ("-c", str(self.config_path), "--credentials", str(self.credentials),
-                *(("--resume",) if resume else ()),
-                *(("--migrate-tofu",) if migrate_tofu else ()),
+        return ("matrix", "resume" if resume else "login", "-c", str(self.config_path),
+                *(("--client-id", self.client_id) if resume else ("--target-id", "room")),
                 *(("--trust-mode", trust_mode) if trust_mode is not None else ()))
 
     async def login(self, child: OnboardProcess) -> None:
         account = self.server.account("sender")
         await child.expect(b"user ID: ")
+        assert f"--client-id '{child.client_id}'" in child.output
         child.send(account.user_id + "\n")
         await child.expect(b"[y/N]: ")
         child.send("yes\n")
@@ -68,6 +98,8 @@ class OnboardScenario:
         retained = read_matrix_onboarding_state(self.credentials)
         assert isinstance(retained, MatrixVerifying)
         assert retained.schema_version == 1
+        assert retained.client_id == child.client_id == self.client_id
+        assert retained.crypto_store_path == str(self.crypto)
         task = asyncio.create_task(peer.verify(retained.user_id, retained.device_id))
         try:
             await child.expect(b"[y/yes, n/no, cancel]: ")
@@ -86,12 +118,13 @@ class OnboardScenario:
 
     def assert_passive(self) -> None:
         assert not (self.root / "inbox.db").exists()
+        assert not self.config.routes
         assert self.server.timeline_count == 0
         assert all(peer.peer.room_key_count == 0 for peer in self.peers)
         assert not any(record.kind in {"claim", "room_send", "plaintext_room", "unknown"}
                        for record in self.server.records)
         schema_version = (read_matrix_onboarding_state(self.credentials).schema_version
-                          if self.credentials.exists() else 2)
+                          if self.credential_files else 2)
         match schema_version:
             case 2:
                 assert not self.server.to_device
@@ -110,7 +143,7 @@ class OnboardScenario:
                     "/_matrix/", "/.well-known/"]
         for device in self.server.device_keys.values():
             canaries.extend(device.keys.values())
-        if self.credentials.exists():
+        if self.credential_files:
             state = read_matrix_onboarding_state(self.credentials)
             canaries.append(state.pickle_key)
             if state.access_token is not None:
@@ -121,8 +154,11 @@ class OnboardScenario:
 @asynccontextmanager
 async def onboard_scenario(*, peers: int = 1) -> AsyncIterator[OnboardScenario]:
     async with AsyncExitStack() as stack:
-        directory = stack.enter_context(TemporaryDirectory(dir="runtime", prefix="matrix-onboard-"))
+        directory = stack.enter_context(TemporaryDirectory(
+            prefix="matrix-onboard-",
+        ))
         root = Path(directory)
+        (root / "matrix").mkdir(mode=0o700)
         with patch("tests.sources.tls_fixture.TemporaryDirectory",
                    partial(TemporaryDirectory, dir=root)):
             certificate = stack.enter_context(tls_certificate())
@@ -138,13 +174,11 @@ async def onboard_scenario(*, peers: int = 1) -> AsyncIterator[OnboardScenario]:
             remotes.append(NativeSasPeer(peer, identity))
         config = RelayConfig(
             schema_version=1, storage=StorageConfig(sqlite_path=str(root / "inbox.db")),
-            clients=(ClientConfig(id="matrix", plugin="matrix_e2ee", options={
-                "crypto_store_path": str(root / "crypto"), "timeout_seconds": 5,
-            }),),
-            targets=(TargetConfig(id="room", client_id="matrix",
-                                  destination={"url_env": "MATRIX_ONBOARD_TEST_ROOM"}),),
+            matrix=MatrixConfig(base_path=str(root / "matrix")),
         )
-        config_path = root / "config.json"
+        config_path = root / "config.yaml"
         config_path.write_text(config.model_dump_json(), encoding="utf-8")
-        yield OnboardScenario(root, server, certificate.certificate_path, config, config_path,
-                              root / "credentials.json", tuple(remotes))
+        config_path.chmod(0o600)
+        yield OnboardScenario(
+            root, server, certificate.certificate_path, config_path, tuple(remotes),
+        )

@@ -8,10 +8,8 @@ import pytest
 from relay_engine.application.ctrl_forwarding import (
     SessionSelection,
     forward_arguments,
-    onboarding_arguments,
 )
 from relay_engine.application.ctrl_syntax import CommandUsageError
-from relay_engine.application.matrix_onboarding_cli import parse_arguments
 from relay_engine.cli_arguments import build_parser
 from relay_engine.domain.ctrl_commands import COMMANDS, Command, CommandOption
 from relay_engine.domain.ctrl_history_policy import admitted_history
@@ -24,6 +22,7 @@ from relay_engine.domain.ctrl_history_policy import admitted_history
     'help', 'help dlq', 'help matrix trust', 'matrix inspect --help',
     'history', 'history clear', 'logs --lines 100 --follow', 'exit', 'quit --stop',
     'exit --stop --wait-seconds 1',
+    'matrix login', 'matrix login --trust-mode sas', 'matrix lsid',
 ])
 def test_admits_whole_line_when_all_values_are_catalog_numeric_or_enum(line: str) -> None:
     # Given a recognized command with no free operands.
@@ -39,8 +38,9 @@ def test_admits_whole_line_when_all_values_are_catalog_numeric_or_enum(line: str
     'start --wait-seconds 0', 'matrix trust --ed25519 CANARY', 'status;start',
     'status\nstart', 'status\x1b', 'status --unknown', 'queue list --status retry CANARY',
     'db backup', 'matrix inspect', 'matrix provision', 'matrix provision --resume',
-    'matrix devices', 'matrix trust', 'matrix untrust', 'matrix login', 'matrix resume',
-    'matrix login --trust-mode sas',
+    'matrix devices', 'matrix trust', 'matrix untrust', 'matrix resume',
+    'matrix deleteid 14653128907430852617', 'credentials clear',
+    'run --matrix-credentials private.json', 'start --environment-only',
     'exit --wait-seconds 1', 'exit --stop --wait-seconds nan', 'logs --lines 1001',
     'help dlq req', 'help matrix unknown', 'help dlq requeue CANARY', 'help status --unknown',
 ])
@@ -79,9 +79,7 @@ def _parse_forwarded(command: Command, argv: tuple[str, ...], config: Path) -> N
     match command.kind:
         case 'legacy':
             build_parser().parse_args(forwarded)
-        case 'onboarding':
-            parse_arguments(list(onboarding_arguments(forwarded)))
-        case ('start' | 'preflight' | 'config_use' | 'credentials_use' | 'credentials_clear' |
+        case ('start' | 'preflight' | 'config_use' |
               'settings' | 'help' | 'stop' | 'wait' | 'recover' | 'process_status' | 'reload' |
               'logs' | 'history' | 'history_clear' | 'exit'):
             raise AssertionError('expected an existing forwarded command')
@@ -91,7 +89,7 @@ def _parse_forwarded(command: Command, argv: tuple[str, ...], config: Path) -> N
 
 @pytest.mark.parametrize(('command', 'omitted'), [
     pytest.param(command, option, id=' '.join((*command.path, option.names[0])))
-    for command in COMMANDS if command.kind in ('legacy', 'onboarding')
+    for command in COMMANDS if command.kind == 'legacy'
     for option in command.options
 ])
 def test_required_metadata_matches_public_parser_when_one_option_is_omitted(

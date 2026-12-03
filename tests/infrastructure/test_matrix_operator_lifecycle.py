@@ -9,7 +9,7 @@ from relay_engine.infrastructure.matrix_operator_resources import (
     MatrixOperatorSettings,
     operator_client,
 )
-from relay_engine.infrastructure.matrix_state import create_matrix_state, open_matrix_state
+from relay_engine.infrastructure.matrix_state import open_matrix_state
 from tests.application.matrix_operator_fixture import MatrixOperatorFixture
 
 
@@ -21,8 +21,6 @@ class FalsyOperatorFault(RuntimeError):
 class MatrixOperatorLifecycleTests(MatrixOperatorFixture):
     async def test_retains_lock_when_cleanup_is_repeatedly_cancelled(self) -> None:
         """Given held physical close; When cleanup is repeatedly cancelled; Then retain the lock."""
-        with create_matrix_state(self.connection, self.path):
-            pass
         entered, release = asyncio.Event(), asyncio.Event()
         settings = MatrixOperatorSettings(MatrixOptions(crypto_store_path=str(self.path)),
                                           self.connection)
@@ -59,8 +57,6 @@ class MatrixOperatorLifecycleTests(MatrixOperatorFixture):
 
     async def test_preserves_falsy_fatal_when_sdk_body_and_cleanup_both_fail(self) -> None:
         """Given falsy fatal and cleanup fault; When unwinding; Then preserve first identity."""
-        with create_matrix_state(self.connection, self.path):
-            pass
         primary = FalsyOperatorFault("private-programmer-fault-canary")
         settings = MatrixOperatorSettings(MatrixOptions(crypto_store_path=str(self.path)),
                                           self.connection)

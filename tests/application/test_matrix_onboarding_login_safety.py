@@ -11,6 +11,7 @@ from relay_engine.domain.matrix_onboarding import (
     MatrixLoginPending,
     MatrixOnboardingError,
 )
+from relay_engine.domain.matrix_storage import parse_matrix_client_id
 from relay_engine.infrastructure.matrix_onboarding_files import open_matrix_onboarding
 from relay_engine.infrastructure.matrix_state import open_matrix_state
 from tests.application.blocking_fixture import turn
@@ -66,7 +67,8 @@ class MatrixOnboardingLoginSafetyTests(MatrixOnboardingLoginFixture):
         changed_options = original.options.model_copy(update={
             "crypto_store_path": str(self.root / "different-crypto"),
         })
-        for binding in (replace(original, client_id="other"), replace(original, target_id="other"),
+        for binding in (replace(original, client_id=parse_matrix_client_id("42")),
+                        replace(original, target_id="other"),
                         replace(original, options=changed_options)):
             self.binding = binding
             with self.assertRaises(MatrixOnboardingError):

@@ -26,14 +26,11 @@ class SafeParser(argparse.ArgumentParser):
 class OuterArguments(argparse.Namespace):
     workspace: Path
     config: Path | None
-    matrix_credentials: Path | None
     command: list[str]
 
 
 class LocalArguments(argparse.Namespace):
     config: Path | None = None
-    matrix_credentials: Path | None = None
-    environment_only: bool = False
     wait_seconds: float | None = None
     lines: int = 100
     follow: bool = False
@@ -56,7 +53,6 @@ def outer_arguments(argv: Sequence[str] | None) -> OuterArguments:
     )
     parser.add_argument('--workspace', type=_path, default=Path.cwd(), metavar='DIR')
     parser.add_argument('-c', '--config', type=_path, metavar='PATH')
-    parser.add_argument('--matrix-credentials', type=_path, metavar='FILE')
     parser.add_argument('command', nargs=argparse.REMAINDER, metavar='COMMAND')
     return parser.parse_args(argv, namespace=OuterArguments())
 
@@ -86,29 +82,27 @@ def local_arguments(command: Command, argv: tuple[str, ...]) -> LocalArguments:
                         description=command.summary, allow_abbrev=False,
                         epilog=command_guidance(command),
                         formatter_class=argparse.RawDescriptionHelpFormatter)
-    selection = (parser.add_mutually_exclusive_group()
-                 if any(option.names[0] in ('--matrix-credentials', '--environment-only')
-                        for option in command.options) else parser)
     for option in command.options:
-        target = (selection if option.names[0] in ('--matrix-credentials', '--environment-only')
-                  else parser)
         match option.value:
             case 'path':
-                target.add_argument(*option.names, type=_path, metavar='PATH')
+                parser.add_argument(*option.names, type=_path, metavar='PATH',
+                                    required=option.required)
             case 'seconds':
-                target.add_argument(*option.names, type=_seconds, metavar='N')
+                parser.add_argument(*option.names, type=_seconds, metavar='N',
+                                    required=option.required)
             case 'integer':
-                target.add_argument(*option.names, type=_limit, metavar='N')
+                parser.add_argument(*option.names, type=_limit, metavar='N',
+                                    required=option.required)
             case 'text':
-                target.add_argument(*option.names)
+                parser.add_argument(*option.names, required=option.required)
             case 'choice':
-                target.add_argument(*option.names, choices=option.choices)
+                parser.add_argument(*option.names, choices=option.choices, required=option.required)
             case None:
-                target.add_argument(*option.names, action='store_true')
+                parser.add_argument(*option.names, action='store_true', required=option.required)
             case unreachable:
                 assert_never(unreachable)
     for operand in command.operands:
-        parser.add_argument(operand, type=_path)
+        parser.add_argument(operand, type=_path if operand == 'path' else str)
     parsed = parser.parse_args(argv[len(command.path):], namespace=LocalArguments())
     if command.kind == 'exit' and parsed.wait_seconds is not None and not parsed.stop:
         raise CommandUsageError()
@@ -156,7 +150,7 @@ def insert_options(argv: tuple[str, ...], options: tuple[str, ...]) -> tuple[str
 
 
 def syntax_failure() -> int:
-    print('usage: notify_bot_ctrl [--workspace DIR] [-c PATH] [--matrix-credentials FILE] COMMAND',
+    print('usage: notify_bot_ctrl [--workspace DIR] [-c PATH] COMMAND',
           file=sys.stderr)
     print(str(CommandUsageError()), file=sys.stderr)
     return 2

@@ -2,22 +2,7 @@ import asyncio
 from collections.abc import Sequence
 from typing import assert_never
 
-from relay_engine.application.config_check import check_configuration
-from relay_engine.application.dlq import list_dead_letters, requeue_dead_letter, show_dead_letter
-from relay_engine.application.dlq_formatting import (
-    format_dead_letter,
-    format_dead_letters,
-    format_requeue_result,
-)
-from relay_engine.application.operations import read_operation_settings
 from relay_engine.cli_arguments import Arguments, build_parser
-from relay_engine.cli_operations import invoke_operations
-from relay_engine.domain.delivery_errors import delivery_error_summary
-from relay_engine.domain.errors import ConfigurationError, SendError, ValueConstraintError
-from relay_engine.domain.inbox import StorageError
-from relay_engine.domain.polling import SchedulerError, SourceError
-from relay_engine.domain.routing_errors import RoutingError
-from relay_engine.domain.runtime_status import RuntimeStateError
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -25,25 +10,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = Arguments()
     parser.parse_args(argv, namespace=arguments)
 
+    from relay_engine.domain.delivery_errors import delivery_error_summary
+    from relay_engine.domain.errors import ConfigurationError, SendError, ValueConstraintError
+    from relay_engine.domain.inbox import StorageError
+    from relay_engine.domain.matrix_lifecycle import MatrixStorageError
+    from relay_engine.domain.polling import SchedulerError, SourceError
+    from relay_engine.domain.routing_errors import RoutingError
+    from relay_engine.domain.runtime_status import RuntimeStateError
+
     match arguments.command:
         case "run":
+            from relay_engine.application.operations import read_operation_settings
+
             try:
                 read_operation_settings(arguments.config)
                 from relay_engine.bootstrap import run
 
-                if arguments.matrix_credentials is None:
-                    run(arguments.config)
-                else:
-                    run(arguments.config, matrix_credentials=arguments.matrix_credentials)
+                run(arguments.config)
             except ConfigurationError:
                 parser.exit(1, "invalid runtime configuration\n")
             except ValueConstraintError:
                 parser.exit(1, "invalid runtime settings\n")
-            except (StorageError, RuntimeStateError, SendError, SourceError,
+            except (StorageError, MatrixStorageError, RuntimeStateError, SendError, SourceError,
                     SchedulerError, RoutingError):
                 parser.exit(1, "runtime operation failed\n")
             return 0
         case "config":
+            from relay_engine.application.config_check import check_configuration
+
             try:
                 checked = check_configuration(arguments.config)
             except ConfigurationError as error:
@@ -62,6 +56,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             except ValueConstraintError:
                 parser.exit(1, "invalid DLQ operation settings\n")
         case ("status" | "health" | "queue" | "db") as command:
+            from relay_engine.cli_operations import invoke_operations
+
             try:
                 return asyncio.run(invoke_operations(command, arguments))
             except ConfigurationError:
@@ -81,6 +77,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 async def _invoke_dlq(arguments: Arguments) -> int:
+    from relay_engine.application.dlq import (
+        list_dead_letters,
+        requeue_dead_letter,
+        show_dead_letter,
+    )
+    from relay_engine.application.dlq_formatting import (
+        format_dead_letter,
+        format_dead_letters,
+        format_requeue_result,
+    )
+
     match arguments.dlq_command:
         case "list":
             letters = await list_dead_letters(arguments.config, limit=arguments.limit)

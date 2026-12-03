@@ -1,11 +1,12 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from relay_engine.application.config_check import capture_configuration
 from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.runtime import Runtime
 from relay_engine.application.streaming import open_streaming
@@ -16,6 +17,7 @@ from relay_engine.contracts.streaming import StreamReporter
 from relay_engine.infrastructure.config import ParsedConfiguration
 from relay_engine.infrastructure.json_log_format import LogLevel
 from relay_engine.infrastructure.json_logging import JsonLogWriter, open_json_logger
+from relay_engine.infrastructure.registry import Registry
 from relay_engine.infrastructure.sqlite_connection import SqliteSettings
 from tests.application.dispatcher_fixture import dispatch_snapshot
 from tests.application.polling_fixture import PollingFixture
@@ -40,7 +42,17 @@ class RuntimeFixture(PollingFixture):
         self.received: ParsedConfiguration | None = None
         self.received_settings: SqliteSettings | None = None
         self.check = self.enterContext(patch(
-            "relay_engine.application.runtime.check_configuration", return_value=self.parsed,
+            "relay_engine.application.runtime.capture_configuration",
+            side_effect=capture_configuration,
+        ))
+
+        def normalize(
+            text: str, registry: Registry, environment: Mapping[str, str] | None = None,
+        ) -> ParsedConfiguration:
+            return self.parsed
+
+        self.enterContext(patch(
+            "relay_engine.application.config_check.parse_configuration", side_effect=normalize,
         ))
         self.enterContext(patch(
             "relay_engine.application.runtime_services.open_json_logger",

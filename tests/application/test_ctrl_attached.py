@@ -14,13 +14,8 @@ class CtrlAttachedTests(ControllerCase, IsolatedAsyncioTestCase):
     async def test_drains_real_foreground_run_when_ctrl_c_is_requested(self) -> None:
         # Given a provider-free real Runtime with a selected workspace configuration.
         self.select_config()
-        credentials = self.workspace / 'runtime/not-ready.json'
-        credentials.write_text('{}', encoding='utf-8')
-        credentials.chmod(0o600)
-        selected = self.invoke('credentials', 'use', str(credentials))
-        self.assertEqual(selected.returncode, 0, selected.stderr)
         async with controller_pty(
-            self.workspace, ('run', '--environment-only'), self.environment,
+            self.workspace, ('run',), self.environment,
         ) as child:
             await child.expect(b'"phase":"running"')
 
@@ -32,24 +27,6 @@ class CtrlAttachedTests(ControllerCase, IsolatedAsyncioTestCase):
         with open_ctrl_files(self.workspace) as files:
             self.assertIsNone(files.read(CtrlState))
         self.assertTrue((self.workspace / 'runtime/inbox.db').is_file())
-
-    async def test_consumes_selected_credentials_when_attached_run_has_no_override(self) -> None:
-        # Given a selected private file which is intentionally not ready credentials.
-        self.select_config()
-        credentials = self.workspace / 'runtime/not-ready.json'
-        credentials.write_text('{}', encoding='utf-8')
-        credentials.chmod(0o600)
-        selected = self.invoke('credentials', 'use', str(credentials))
-        self.assertEqual(selected.returncode, 0, selected.stderr)
-
-        # When the actual legacy Runtime receives the selected run credentials.
-        async with controller_pty(self.workspace, ('run',), self.environment) as child:
-            result = await child.finish()
-
-        # Then readiness validation fails before creating engine storage.
-        self.assertEqual(result, 1, child.output)
-        self.assertIn('invalid runtime configuration', child.output)
-        self.assertFalse((self.workspace / 'runtime/inbox.db').exists())
 
     async def test_excludes_start_when_foreground_child_is_in_interpreter_finalizer(self) -> None:
         # Given the real legacy Runtime with a test-only interpreter finalizer gate.

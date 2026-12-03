@@ -7,7 +7,8 @@ from unittest import TestCase
 from tests.architecture.import_rules import check_imports, import_is_allowed, scan_tree
 
 CLI_MODULES: Final = (
-    "cli", "cli_arguments", "cli_operations", "cli_matrix", "cli_ctrl", "cli_ctrl_child",
+    "cli", "cli_arguments", "cli_operations", "cli_matrix", "cli_matrix_identity",
+    "cli_ctrl", "cli_ctrl_child",
 )
 
 
@@ -37,7 +38,7 @@ class PhaseSevenCliBoundaries(TestCase):
         for module in CLI_MODULES:
             for dependency in (
                 "socket", "ssl", "http.client", "urllib.request", "sqlite3", "aiosqlite",
-                "httpx", "websockets", "apprise", "apscheduler", "pydantic",
+                "httpx", "websockets", "apprise", "apscheduler", "pydantic", "yaml",
             ):
                 for statement in (f"import {dependency} as api", f"from {dependency} import api"):
                     with self.subTest(module=module, statement=statement):
@@ -165,6 +166,24 @@ class PhaseSevenCliBoundaries(TestCase):
         self.assertEqual(set(violations), {
             f"relay_engine.{module}:1: forbidden import sqlite3" for module in CLI_MODULES
         })
+
+    def test_rejects_identity_infrastructure_when_scanning_cli_helper(self) -> None:
+        """Given an identity helper; When scanning an infrastructure import; Then reject it."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "relay_engine"
+            package.mkdir()
+            (package / "cli_matrix_identity.py").write_text(
+                "from relay_engine.infrastructure.matrix_identity_console "
+                "import MatrixIdentityConsole", encoding="utf-8",
+            )
+
+            violations = scan_tree(root)
+
+        self.assertEqual(violations, (
+            "relay_engine.cli_matrix_identity:1: forbidden import "
+            "relay_engine.infrastructure.matrix_identity_console.MatrixIdentityConsole",
+        ))
 
     def test_rejects_source_client_edge_when_injected_into_a_repository_snapshot(self) -> None:
         """Given a copied source tree; When injecting Source-to-Client; Then the full scan fails."""

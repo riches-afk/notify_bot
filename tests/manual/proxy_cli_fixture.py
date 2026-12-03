@@ -16,9 +16,12 @@ from urllib.parse import quote, urlsplit
 from websockets.asyncio.server import ServerConnection, serve
 
 from relay_engine.domain.inbox import RoutingSnapshot
+from relay_engine.domain.matrix_onboarding import MatrixReady
+from relay_engine.domain.matrix_storage import MatrixStorageLayout
 from relay_engine.infrastructure.config_schema import (
     ClientConfig,
     EngineConfig,
+    MatrixConfig,
     NetworkConfig,
     ProxyConfig,
     RelayConfig,
@@ -29,6 +32,7 @@ from relay_engine.infrastructure.config_schema import (
 )
 from relay_engine.infrastructure.routing_snapshot import routing_snapshot_payload
 from tests.manual.cli_process import ChildLimits, PythonChild, python_child, relay_command
+from tests.manual.matrix_managed_fixture import MATRIX_CLIENT_ID, managed_matrix_identity
 from tests.manual.matrix_server import MatrixServer, matrix_server
 from tests.manual.phase7_control_io import CommandResult, scan_private_output
 from tests.manual.socks5_proxy import SocksProxy, socks5_proxy
@@ -61,6 +65,8 @@ class ProxyCliFixture:
     config: Path
     database: Path
     snapshot: RoutingSnapshot
+    layout: MatrixStorageLayout
+    ready: MatrixReady = field(repr=False)
     proxy: SocksProxy
     server: MatrixServer
     feed: ProxyFeed
@@ -93,7 +99,8 @@ class ProxyCliFixture:
         self, command: str, *arguments: str, environment: Mapping[str, str] | None = None,
     ) -> CommandResult:
         return await self.invoke((
-            "matrix", command, "-c", str(self.config), "--client-id", "matrix", *arguments,
+            "matrix", command, "-c", str(self.config), "--client-id", self.ready.client_id,
+            *arguments,
         ), environment)
 
     @asynccontextmanager
@@ -134,17 +141,19 @@ async def proxy_cli_fixture() -> AsyncIterator[ProxyCliFixture]:
         ):
             source_port = source.sockets[0].getsockname()[1]
             source_url = f"wss://{DOMAIN}:{source_port}/"
-            identity = server.provision("sender", "SENDER")
+            layout = MatrixStorageLayout(root / "matrix")
+            ready = managed_matrix_identity(layout, server, PICKLE)
             ca = root / "ca.pem"
             matrix_ca = server.client_ssl_context.get_ca_certs(binary_form=True)[0]
             ca.write_text(tls.certificate_path.read_text(encoding="ascii")
                           + ssl.DER_cert_to_PEM_cert(matrix_ca), encoding="ascii")
             database = root / "inbox.db"
-            clients = [ClientConfig(id="matrix", plugin="matrix_e2ee", options={
-                "crypto_store_path": str(root / "crypto"), "timeout_seconds": 3,
+            clients = [ClientConfig(id=MATRIX_CLIENT_ID, plugin="matrix_e2ee", options={
+                "timeout_seconds": 3,
             })]
             config = RelayConfig(
                 schema_version=1, storage=StorageConfig(sqlite_path=str(database)),
+                matrix=MatrixConfig(base_path=str(layout.base_path)),
                 engine=EngineConfig(shutdown_grace_seconds=3),
                 network=NetworkConfig(proxy=ProxyConfig(
                     enabled=True, url=proxy.url, username_env=USER_ENV, password_env=PASSWORD_ENV,
@@ -153,7 +162,7 @@ async def proxy_cli_fixture() -> AsyncIterator[ProxyCliFixture]:
                     "url": source_url, "content_path": "body", "content_kind": "text",
                     "external_id_path": "id",
                 }),), clients=tuple(clients),
-                targets=(TargetConfig(id="room", client_id="matrix",
+                targets=(TargetConfig(id="room", client_id=MATRIX_CLIENT_ID,
                                       destination={"url_env": "MATRIX_ROOM"}),),
                 routes=(RouteConfig(id="forward", source_ids=("stream",), target_ids=("room",)),),
             )
@@ -164,10 +173,6 @@ async def proxy_cli_fixture() -> AsyncIterator[ProxyCliFixture]:
             environment = {
                 "PATH": os.defpath, "PYTHONPATH": os.pathsep.join((str(ROOT), str(ROOT / "src"))),
                 "PYTHONNOUSERSITE": "1", "PYTHONUNBUFFERED": "1", "SSL_CERT_FILE": str(ca),
-                "MATRIX_HOMESERVER": server.url, "MATRIX_USER_ID": identity.user_id,
-                "MATRIX_DEVICE_ID": identity.device_id,
-                "MATRIX_ACCESS_TOKEN": identity.access_token,
-                "MATRIX_PICKLE_KEY": PICKLE, "MATRIX_ROOM": server.room_id,
                 USER_ENV: AUTH[0], PASSWORD_ENV: AUTH[1],
                 "NO_PROXY": "*", "no_proxy": "*",
                 **{name: "http://127.0.0.1:1" for name in (
@@ -176,8 +181,8 @@ async def proxy_cli_fixture() -> AsyncIterator[ProxyCliFixture]:
                 )},
             }
             private = (
-                *AUTH, PICKLE, BODY, identity.access_token, server.url, source_url, proxy.url,
-                "Bearer " + identity.access_token, "Traceback",
+                *AUTH, PICKLE, BODY, ready.access_token, server.url, source_url, proxy.url,
+                "Bearer " + ready.access_token, "Traceback",
             )
             canaries = tuple(dict.fromkeys(value for item in private
                                            for value in (item, quote(item, safe=""))))
@@ -185,5 +190,5 @@ async def proxy_cli_fixture() -> AsyncIterator[ProxyCliFixture]:
             assert matrix_port is not None
             yield ProxyCliFixture(
                 root, path, database, RoutingSnapshot(sha256(rules.encode()).hexdigest(), rules),
-                proxy, server, feed, source_port, matrix_port, environment, canaries,
+                layout, ready, proxy, server, feed, source_port, matrix_port, environment, canaries,
             )

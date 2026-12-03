@@ -19,7 +19,8 @@ async def complete_native(
     tasks: list[asyncio.Task[None]] = []
     before = len(fixture.server.verification_records)
     async with onboard_process(
-        fixture.arguments(resume=resume, trust_mode="sas"), fixture.environment(),
+        fixture.arguments(resume=resume, trust_mode=None if resume else "sas"),
+        fixture.environment(),
     ) as child:
         try:
             if not resume:
@@ -31,10 +32,16 @@ async def complete_native(
                 child.send("yes\n")
             assert await child.finish() == 0
             await asyncio.gather(*tasks)
+            assert all(peer.completed.is_set() and peer.local_mac_received.is_set()
+                       for peer in peers)
             fixture.assert_private_output(child)
             fixture.assert_passive()
             retained = read_matrix_credentials(fixture.credentials)
             assert retained.schema_version == 1
+            assert retained.client_id == child.client_id == fixture.client_id
+            assert retained.crypto_store_path == str(fixture.crypto)
+            assert tuple(client.id for client in fixture.config.clients) == (retained.client_id,)
+            assert tuple(target.id for target in fixture.config.targets) == (retained.target_id,)
             assert [record.recipient
                     for record in list(fixture.server.verification_records)[before:]
                     if record.sender == (retained.user_id, retained.device_id)
@@ -61,6 +68,7 @@ async def interrupted_sas_resume(fixture: OnboardScenario) -> MatrixReady:
             tasks.append(await fixture.comparison(child, second))
             retained = read_matrix_onboarding_state(fixture.credentials)
             assert isinstance(retained, MatrixVerifying)
+            assert not fixture.config.clients and not fixture.config.targets
             child.interrupt(signal.SIGTERM)
             child.interrupt(signal.SIGINT)
             assert await child.finish() == 1
@@ -70,6 +78,7 @@ async def interrupted_sas_resume(fixture: OnboardScenario) -> MatrixReady:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+    inode = (fixture.crypto / "crypto.db").stat().st_ino
     with open_matrix_state(retained.connection(), fixture.crypto) as state:
         identity = state.identity
         store = state.attach_store()
@@ -88,6 +97,10 @@ async def interrupted_sas_resume(fixture: OnboardScenario) -> MatrixReady:
     assert fixture.server.login_count == 1
     with open_matrix_state(ready.connection(), fixture.crypto) as reopened:
         assert reopened.identity == identity
+        assert reopened.attach_store().read_pin(
+            first.identity.user_id, first.identity.device_id,
+        ) == first_pin
+    assert (fixture.crypto / "crypto.db").stat().st_ino == inode
     assert await complete_native(fixture, (), resume=True) == ready
     assert fixture.server.login_count == 1
     return ready

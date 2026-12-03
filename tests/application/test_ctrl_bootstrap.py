@@ -11,10 +11,15 @@ from relay_engine.application.runtime import Runtime
 from relay_engine.application.runtime_hooks import ManagedRuntimeHooks
 from relay_engine.domain.ctrl_values import CtrlBusy, CtrlError
 from relay_engine.domain.database_binding import DatabaseBinding
+from relay_engine.domain.matrix_lifecycle import MatrixStorageError
+from relay_engine.domain.matrix_storage import MatrixStorageLayout
 from relay_engine.domain.runtime_status import FileIdentity, RuntimeSnapshot
 from relay_engine.infrastructure.ctrl_files import open_ctrl_files
 from relay_engine.infrastructure.ctrl_process import CtrlProcesses
 from relay_engine.infrastructure.database_binding import inspect_database_binding
+from relay_engine.infrastructure.matrix_storage import open_matrix_root
+from relay_engine.infrastructure.registry import Registry
+from relay_engine.infrastructure.runtime_files import OwnerFiles
 from tests.application.ctrl_gated_fixture import gated_start
 from tests.application.ctrl_start_fixture import minimal_config
 
@@ -39,7 +44,7 @@ def test_aborts_before_configuration_when_registration_fails(tmp_path: Path) -> 
     )
     try:
         # When registration fails, the original failure must escape without Runtime work.
-        with (patch('relay_engine.application.runtime.check_configuration',
+        with (patch('relay_engine.application.runtime.capture_configuration',
                     side_effect=AssertionError('configuration read')),
               pytest.raises(CtrlError) as raised):
             bootstrap.run(tmp_path / 'missing.yaml', managed=hooks)
@@ -102,6 +107,42 @@ def test_rejects_database_before_owner_when_managed_binding_differs(tmp_path: Pa
     # Then neither the redirected database nor its sidecar has been created.
     assert raised.value.category == 'binding'
     assert set(tmp_path.iterdir()) == {path}
+
+
+def test_preserves_binding_error_when_owned_managed_recheck_fails(tmp_path: Path) -> None:
+    # Given
+    matrix = tmp_path / 'matrix'
+    matrix.mkdir(mode=0o700)
+    database = tmp_path / 'inbox.db'
+    path = tmp_path / 'relay.yaml'
+    path.write_text(f'schema_version: 1\nstorage: {{sqlite_path: {database}}}\n'
+                    f'matrix: {{base_path: {matrix}}}\n', encoding='utf-8')
+    failure = CtrlError('binding')
+    checks = 0
+
+    def verify() -> None:
+        nonlocal checks
+        checks += 1
+        if checks == 2:
+            with (pytest.raises(MatrixStorageError),
+                  open_matrix_root(MatrixStorageLayout(matrix), exclusive=True)):
+                raise AssertionError('managed recheck preceded root ownership')
+            contender = OwnerFiles(database)
+            try:
+                with pytest.raises(BlockingIOError):
+                    contender.acquire()
+            finally:
+                contender.close()
+            raise failure
+
+    hooks = ManagedRuntimeHooks(inspect_database_binding(database), lambda: False,
+                                verify, unexpected_running)
+    # When / Then
+    with (patch.object(Registry, 'discover', side_effect=AssertionError('early preflight')),
+          pytest.raises(CtrlError) as raised):
+        asyncio.run(Runtime(path, managed=hooks).run())
+    assert raised.value is failure
+    assert not database.exists()
 
 
 def test_retains_reservation_and_handlers_when_interpreter_finalizer_is_blocked(

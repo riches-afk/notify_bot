@@ -73,10 +73,8 @@ def test_creates_zero_replacement_intents_when_whole_budget_expires(
         clock = [monotonic()]
         prepare, wait = ctrl_preparation.prepare_start, VerifiedProcess.wait
 
-        def prepared(
-            store: CtrlFiles, path: Path, *, matrix_credentials: Path | None = None,
-        ) -> CtrlIntent:
-            intent = prepare(store, path, matrix_credentials=matrix_credentials)
+        def prepared(store: CtrlFiles, path: Path) -> CtrlIntent:
+            intent = prepare(store, path)
             if boundary == 'preflight':
                 clock[0] += 60
             return intent

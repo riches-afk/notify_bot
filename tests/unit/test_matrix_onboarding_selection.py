@@ -1,13 +1,20 @@
 import subprocess
 import sys
 from dataclasses import FrozenInstanceError
+from pathlib import Path
+from unittest.mock import patch
 
 from pydantic import ValidationError
 
 from relay_engine.application.matrix_onboarding_selection import select_matrix_onboarding_target
 from relay_engine.domain.errors import ConfigurationError
 from relay_engine.domain.models import JsonValue
-from relay_engine.infrastructure.config_schema import NetworkConfig, ProxyConfig, TargetConfig
+from relay_engine.infrastructure.config_schema import (
+    MatrixConfig,
+    NetworkConfig,
+    ProxyConfig,
+    TargetConfig,
+)
 from relay_engine.infrastructure.matrix_onboarding_config import (
     bind_matrix_onboarding_target,
     matrix_onboarding_target_ids,
@@ -27,7 +34,7 @@ class MatrixOnboardingSelectionTests(MatrixOnboardingSelectionFixture):
         selected = select_matrix_onboarding_target(self.path)
 
         self.assertEqual((selected.client_id, selected.target_id, selected.room_env),
-                         ("matrix", "room", "ROOM_ENV"))
+                          ("18446744073709551615", "room", "ROOM_ENV"))
         self.assertEqual(selected.options.access_token_env, "SELECTED_MATRIX_TOKEN")
 
     def test_derives_client_when_explicit_target_belongs_to_second_matrix_client(self) -> None:
@@ -38,15 +45,16 @@ class MatrixOnboardingSelectionTests(MatrixOnboardingSelectionFixture):
         selected = select_matrix_onboarding_target(self.path, "second_room")
 
         self.assertEqual((selected.client_id, selected.target_id, selected.room_env),
-                         ("second", "second_room", "SECOND_ROOM"))
+                          ("0", "second_room", "SECOND_ROOM"))
         self.assertEqual(selected.options.access_token_env, "SECOND_TOKEN")
+        self.assertEqual(selected.options.crypto_store_path, str(self.root / "managed/crypto/0"))
 
     def test_prompts_for_target_when_multiple_matrix_targets_are_available(self) -> None:
         """Given two candidates; When the callback chooses one; Then bind that exact target."""
         self.add_second_target()
         self.config = self.config.model_copy(update={"targets": (
             *self.config.targets[:2],
-            self.config.targets[2].model_copy(update={"client_id": "matrix"}),
+            self.config.targets[2].model_copy(update={"client_id": "18446744073709551615"}),
         )})
         self.write_config()
         choices: list[tuple[str, ...]] = []
@@ -58,7 +66,8 @@ class MatrixOnboardingSelectionTests(MatrixOnboardingSelectionFixture):
         selected = select_matrix_onboarding_target(self.path, choose_target=choose)
 
         self.assertEqual(choices, [("room", "second_room")])
-        self.assertEqual((selected.client_id, selected.target_id), ("matrix", "second_room"))
+        self.assertEqual((selected.client_id, selected.target_id),
+                         ("18446744073709551615", "second_room"))
 
     def test_skips_callback_when_target_is_explicit_or_unique(self) -> None:
         """Given an unambiguous selection; When a callback is supplied; Then never prompt."""
@@ -111,10 +120,10 @@ class MatrixOnboardingSelectionTests(MatrixOnboardingSelectionFixture):
     def test_rejects_explicit_target_when_unknown_nonmatrix_disabled_or_dangling(self) -> None:
         """Given an ineligible target binding; When explicitly selected; Then never substitute."""
         original = self.config
-        for target_id, client_id in (("unknown", "matrix"), ("other_room", "other"),
-                                     ("room", "disabled"), ("room", "missing")):
+        for target_id, client_id in (("unknown", "18446744073709551615"), ("other_room", "other"),
+                                     ("room", "1"), ("room", "missing")):
             clients = (*original.clients, original.clients[1].model_copy(update={
-                "id": "disabled", "enabled": False,
+                "id": "1", "enabled": False,
             }))
             target = original.targets[1].model_copy(update={"client_id": client_id})
             self.config = original.model_copy(update={"clients": clients,
@@ -167,16 +176,16 @@ class MatrixOnboardingSelectionTests(MatrixOnboardingSelectionFixture):
         original = self.config
         cases: tuple[dict[str, JsonValue], ...] = (
             {"access_token": "private-value"}, {"access_token_env": "private-value"},
+            {"crypto_store_path": str(self.root / "manual")},
             {"crypto_store_path": "https://private-value.invalid"}, {"timeout_seconds": "30"},
             {"timeout_seconds": 0}, {"max_concurrency": True}, {"max_concurrency": 2},
         )
         for options in cases:
             client = original.clients[1].model_copy(update={"options": options})
             self.config = original.model_copy(update={"clients": (original.clients[0], client)})
-            self.write_config()
             with self.subTest(options=options):
                 with self.assertRaises(ConfigurationError) as raised:
-                    select_matrix_onboarding_target(self.path)
+                    bind_matrix_onboarding_target(self.config, "room")
                 self.assertEqual(raised.exception.path, "matrix")
                 self.assertNotIn("private-value", str(raised.exception))
 
@@ -191,7 +200,7 @@ class MatrixOnboardingSelectionTests(MatrixOnboardingSelectionFixture):
 
         selected = select_matrix_onboarding_target(self.path, "room")
 
-        self.assertEqual(selected.client_id, "matrix")
+        self.assertEqual(selected.client_id, "18446744073709551615")
         self.assertEqual(selected.config.clients[2].options, {"access_token": "private-value"})
 
     def test_preserves_config_and_proxy_when_binding_selected_target(self) -> None:
@@ -205,7 +214,37 @@ class MatrixOnboardingSelectionTests(MatrixOnboardingSelectionFixture):
 
         self.assertEqual(selected.config, self.config)
         self.assertEqual(selected.proxy, proxy)
-        self.assertEqual(selected.options.crypto_store_path, str(self.root / "crypto"))
+        self.assertEqual(selected.options.crypto_store_path,
+                         str(self.root / "managed/crypto/18446744073709551615"))
+
+    def test_derives_path_when_fresh_draft_exists_only_in_memory(self) -> None:
+        # Given
+        self.config = self.config.model_copy(update={
+            "matrix": MatrixConfig(base_path="./managed/../managed"),
+        })
+
+        # When
+        with (patch("os.getcwd", return_value=str(self.root)),
+              patch.object(Path, "stat", side_effect=AssertionError("filesystem inspection")),
+              patch.object(Path, "open", side_effect=AssertionError("credential read"))):
+            selected = bind_matrix_onboarding_target(self.config, "room")
+
+        # Then
+        self.assertEqual(selected.options.crypto_store_path,
+                         str(self.root / "managed/crypto/18446744073709551615"))
+        self.assertIs(selected.config, self.config)
+
+    def test_rejects_client_id_when_draft_contains_noncanonical_matrix_identity(self) -> None:
+        # Given
+        for client_id in ("01", "matrix", "18446744073709551616"):
+            config = self.config.model_copy(update={
+                "clients": (self.config.clients[1].model_copy(update={"id": client_id}),),
+                "targets": (self.config.targets[1].model_copy(update={"client_id": client_id}),),
+            })
+
+            # When / Then
+            with self.subTest(client_id=client_id), self.assertRaises(ConfigurationError):
+                bind_matrix_onboarding_target(config, "room")
 
     def test_refuses_mismatched_binding_when_target_points_to_another_client(self) -> None:
         """Given a target pointing to a non-Matrix client; When binding; Then reject it."""
@@ -240,11 +279,12 @@ class MatrixOnboardingSelectionTests(MatrixOnboardingSelectionFixture):
 
         result = subprocess.run(
             [sys.executable, "-c", COLD_SELECTION, str(self.path)],
-            env={"PYTHONPATH": "src", "PYTHONDONTWRITEBYTECODE": "1",
+            env={"PYTHONPATH": str(Path(__file__).resolve().parents[2] / "src"),
+                 "PYTHONDONTWRITEBYTECODE": "1",
                  "PYDANTIC_DISABLE_PLUGINS": "__all__"},
             capture_output=True, text=True, check=False, timeout=15,
         )
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "matrix room ROOM_ENV")
+        self.assertEqual(result.stdout.strip(), "18446744073709551615 room ROOM_ENV")
         self.assertEqual(tuple(self.root.iterdir()), (self.path,))

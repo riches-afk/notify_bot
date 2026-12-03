@@ -26,13 +26,59 @@ With the example's required environment names set, run from the repository root:
 PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yaml
 ```
 
-The check validates YAML, schemas, plugin metadata, references, route capabilities
-and required environment names. It doesn't resolve secret values, call adapter
-factories, open SQLite or make network requests. Trusted Entry Points may execute
+The check validates YAML, schemas, plugin and binder metadata, references, route capabilities
+and required environment names for other plugins. For registered Matrix clients it
+reads and validates local Ready credential files and their bindings. It doesn't
+resolve other secret values, call adapter factories, load a Matrix SDK, open inbox
+or crypto SQLite databases, make network requests or create directories. Trusted Entry Points may execute
 import-time code; plugins aren't sandboxed. Success doesn't prove executable runtime
 bindings, valid credentials, provider health or delivery. `.env` isn't loaded
-automatically. The check doesn't read `run --matrix-credentials` files; it still
-checks environment names. Credential preparation is in the [Matrix runbook](matrix-e2ee-runbook.md).
+automatically. Credential preparation is in the [Matrix runbook](matrix-e2ee-runbook.md).
+
+## Managed Matrix Identities
+
+Root `matrix.base_path` defaults to `runtime/matrix`; `matrix: {}` is valid.
+Relative paths use the working directory. The root must already exist, be owned
+by the effective runtime UID and be private (`0700`); a missing root is an error,
+including during `config check`. Checking never creates it or its children.
+`run`, controller `start`, `matrix login` and `matrix resume` create managed
+credential/crypto child directories when needed, with directories `0700` and
+files `0600`. Missing crypto state for an existing identity is an error, never a
+request to recreate its keys.
+
+Each Matrix client ID is an automatically generated random 8-byte uint64 rendered
+as a decimal **string**, from `"0"` through `"18446744073709551615"`. Quote it in YAML
+and command arguments. IDs remain stable and retired IDs are never reused. Paths
+are derived from the ID under `matrix.base_path`:
+
+- `credential/<id>.json` holds that identity's private credentials and readiness state.
+- `crypto/<id>/` contains `crypto.db`, stable `owner.lock` and optional
+  `crypto.db-wal` / `crypto.db-shm`.
+
+Matrix clients don't accept `credential_file` or `options.crypto_store_path`.
+Connection reference names need no corresponding environment values: homeserver, user, device,
+token, pickle key and room bindings come from that client's file. There's no
+five-variable Matrix requirement, global environment merge or environment fallback.
+Other plugins keep their existing secret-reference and configuration semantics.
+Each Ready identity binds one room. Additional targets may reuse its bound target's
+`url_env` reference, but unbound room references are rejected even when an ambient
+environment value names the same room. Registered crypto metadata requires both
+`crypto.db` and `owner.lock`; only WAL/SHM files are optional.
+
+Use `matrix login -c CONFIG [--trust-mode sas|tofu] [--target-id ID]` to register
+a new identity interactively. After Ready it appends the client and a minimal
+target to the selected YAML; it doesn't add routes or reload/start the engine.
+The controller supplies its selected configuration when `-c` is omitted there.
+`matrix resume --client-id ID` retains the same identity and can finish YAML
+publication without another login. Credential `schema_version: 1` denotes SAS and
+`schema_version: 2` denotes TOFU; both are current trust modes. Former Matrix
+configuration and controller version-1 records are rejected; there's no old-record
+reader or migration tool. See the [Matrix runbook](matrix-e2ee-runbook.md) for safe
+bootstrap, uncertain-login restrictions and terminal ID deletion.
+
+Cold `status`, queue and DLQ reads don't load Matrix credentials. `matrix lsid`
+lists registered Matrix clients, including disabled clients, from structural YAML
+only, without credentials, SDK discovery, network access or database access.
 
 ## Validity And Safety Relationships
 
@@ -295,6 +341,6 @@ incompatible persisted formats need explicit migration. Older binaries reject
 older binary's offline `config check` against that configuration.
 
 Keep operational configuration/state under `runtime/`. Relative SQLite and Matrix
-crypto paths use the working directory, not the YAML directory. Follow the
+base paths use the working directory, not the YAML directory. Follow the
 [operating runbook](operating-runbook.md) for private storage, ownership, drain and
 recovery; preserve current Matrix crypto state when restoring the inbox.

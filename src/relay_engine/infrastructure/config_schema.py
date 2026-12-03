@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from relay_engine.domain.errors import ValueConstraintError
+from relay_engine.domain.matrix_storage import parse_matrix_client_id
 from relay_engine.infrastructure.llm_schema import LlmConfig
 from relay_engine.infrastructure.proxy_endpoint import parse_proxy_endpoint
 
@@ -121,6 +122,14 @@ class ClientConfig(StrictModel):
     enabled: bool = True
     options: dict[str, JsonValue] = Field(default_factory=dict)
 
+    @model_validator(mode="after")
+    def require_managed_matrix_identity(self) -> "ClientConfig":
+        if self.plugin == "matrix_e2ee":
+            parse_matrix_client_id(self.id)
+            if "crypto_store_path" in self.options:
+                raise ValueConstraintError("managed Matrix options forbid crypto_store_path")
+        return self
+
 
 class TargetConfig(StrictModel):
     id: str = Field(min_length=1, pattern=r"^[A-Za-z0-9_-]+$")
@@ -214,6 +223,20 @@ class NetworkConfig(StrictModel):
     proxy: ProxyConfig | None = None
 
 
+class MatrixConfig(StrictModel):
+    base_path: str = Field(default="runtime/matrix", strict=True)
+
+    @field_validator("base_path")
+    @classmethod
+    def require_local_path(cls, value: str) -> str:
+        if (
+            not value.strip() or "\x00" in value or "://" in value
+            or value.startswith(("//", "\\\\"))
+        ):
+            raise ValueConstraintError("Matrix base_path must be a nonempty local path")
+        return value
+
+
 class RelayConfig(StrictModel):
     schema_version: Literal[1]
     engine: EngineConfig = Field(default_factory=EngineConfig)
@@ -226,10 +249,19 @@ class RelayConfig(StrictModel):
     routes: tuple[RouteConfig, ...] = ()
     network: NetworkConfig = Field(default_factory=NetworkConfig)
     llm: LlmConfig | None = None
+    matrix: MatrixConfig | None = None
+
+    @model_validator(mode="after")
+    def require_matrix_root(self) -> "RelayConfig":
+        if self.matrix is None and any(client.plugin == "matrix_e2ee" for client in self.clients):
+            raise ValueConstraintError("matrix root configuration is required for Matrix clients")
+        return self
 
     @model_serializer(mode="wrap")
     def serialize_llm(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
         serialized: dict[str, object] = handler(self)
         if self.llm is None:
             serialized.pop("llm", None)
+        if self.matrix is None:
+            serialized.pop("matrix", None)
         return serialized

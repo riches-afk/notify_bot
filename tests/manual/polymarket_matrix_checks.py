@@ -56,7 +56,9 @@ def check_intake(fixture: PipelineFixture, digests: tuple[Digest, ...]) -> Intak
     assert len(deliveries) == len(digests), "delivery_count"
     delivery_ids = []
     for identifier, event_id, route, target, client, content, destination in deliveries:
-        assert (route, target, client) == ("digest", "room", "matrix"), "delivery_binding"
+        assert (route, target, client) == (
+            "digest", "room", fixture.ready.client_id,
+        ), "delivery_binding"
         body = TextContent.model_validate_json(STRING.validate_python(content))
         assert body == expected[STRING.validate_python(event_id)].content, "delivery_body"
         assert JSON_RECORD.validate_json(STRING.validate_python(destination)) == {

@@ -15,6 +15,30 @@
   node limit. Rank-ordered rendering, independent fallback and physical drain are
   preserved. No storage migration is needed; remove the field before running an
   older binary that does not support it.
+- Added main-CLI Matrix `login`, `resume`, `lsid` and positional-ID `deleteid`,
+  with controller forwarding, generated identity registration after Ready,
+  retained-session recovery and confirmed cleanup of identity files and YAML references.
+- Matrix onboarding target bindings derive their private crypto location from
+  the managed root and canonical client ID, including in-memory registration
+  drafts that do not yet have credentials.
+- Added structured Matrix deletion previews with explicit configuration and root
+  scope, strict interactive lowercase `y` confirmation, escaped file/config keys
+  and cancellation that retains ownership through physical cleanup.
+- Added typed Matrix identity registration interactions that announce the retained
+  client ID while reusing canonical terminal input and hidden password handling.
+- Added exact Matrix identity file manifests and exclusive terminal cleanup,
+  rejecting unsafe aliases and changed files while preserving root coordination
+  state and pending-deletion recovery.
+- Added private Matrix root ownership leases and a durable identity lifecycle
+  ledger. Startup initializes only child storage and coordination files under an
+  existing root; generated IDs are reserved before use and never reused after retirement.
+- Added source-preserving Matrix registration and removal edits with explicit
+  reference cleanup, safe alias rejection and conflict-checked atomic YAML
+  publication. Unrelated configuration text and routing history remain intact.
+- Added the managed Matrix root configuration and canonical uint64 client ID
+  contract, with credential and per-ID crypto paths derived from the root.
+  Matrix clients require the root node and reject manual crypto path overrides;
+  existing named-ID configurations require conversion before use.
 - Added strict integer `polymarket_top10.options.top_n` from 10 through 100, defaulting
   to 10, for the existing events query and complete ranked digest. Tag exclusions
   compose with the configured count. Original text and serialized-event limits,
@@ -36,6 +60,16 @@
 
 #### Changed
 
+- Updated Matrix configuration, bootstrap examples, controller operations and
+  recovery guidance for managed identity paths, stopped-instance deletion and
+  explicit post-login route configuration.
+- Matrix configuration checks and execution resolve private per-client identity
+  files, reject retired identities and isolate Matrix secrets from other services.
+  Runtime retains Matrix-root and inbox ownership from preflight through physical
+  drain; identity deletion requires a proven stopped instance and never stops it.
+- Controller records and history use strict version 2, with configuration-only
+  selection. Former Matrix configurations and controller records are rejected
+  without compatibility readers, automatic migration or durable-history rewrites.
 - Updated Polymarket title-shortening documentation for session cache reuse,
   current-observation rendering, failure boundaries and cold-session recovery.
 - Polymarket digests use linked, emphasized event titles, compact K/M/B volume,
@@ -46,6 +80,23 @@
 
 #### Fixed
 
+- Password cancellation regression synchronizes on received canonical input rather
+  than PTY master-write acceptance, retaining secret non-echo, terminal restoration
+  and fresh-following-input assertions without timing sleeps or retries.
+- Controller stop observation reconciles a child that exits or releases its
+  reservation while the verified process handle is opening. Physical exit and
+  reservation release are both required; unverified identity remains unknown.
+- Matrix root context annotations remain deferred on CPython 3.12 and 3.13, so
+  type-only configuration imports do not fail module loading.
+- Matrix identity CLI dependencies obey the shared CLI boundary: application
+  services construct terminal adapters, configuration capture stays in
+  infrastructure, and expected error values belong to domain policies.
+- Test fixtures use isolated temporary parents instead of the operator `runtime/`
+  directory; relative log-file coverage retains a separate working directory and
+  configuration directory.
+- Matrix YAML cleanup can replay known-ID reference removal after the client
+  entry is gone, and captures canonical configuration paths for durable retry
+  bindings. Source metadata is checked at the parser boundary.
 - Presentation URL validation uses the domain's permitted Pydantic dependency,
   retaining HTTPS, authority and port checks without normalizing stored links.
 - Native Polymarket optional-detail parse fallback reports accept parent ordinals through
@@ -53,6 +104,21 @@
   checkpoint formats remain unchanged; no data migration is required.
 - Polymarket LLM title shortening accepts parent positions through 100, so larger
   rankings no longer fail at position 11. Existing per-parent and byte budgets are unchanged.
+
+#### Removed
+
+- Removed the standalone Matrix onboarding script, controller credential-selection
+  commands and global Matrix credential/environment overrides. Login and resume
+  are available only through the main CLI and controller forwarding.
+
+#### Security
+
+- Managed Matrix identities authorize only their saved room references. Ambient
+  room values cannot redirect delivery, required-room sessions refuse other rooms,
+  and Ready checks require the existing crypto ownership lock without recreating it.
+- Terminal Matrix deletion rejects identity namespaces that overlap the selected
+  configuration, inbox, WAL/SHM files or inbox ownership directory, before creating
+  ownership files or presenting a deletion plan.
 
 ### 2026-12-01
 

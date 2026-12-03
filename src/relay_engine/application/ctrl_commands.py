@@ -7,7 +7,6 @@ from typing import assert_never
 from relay_engine.application.ctrl_forwarding import (
     SessionSelection,
     forward_arguments,
-    onboarding_arguments,
     require_idle,
     selected_defaults,
 )
@@ -16,7 +15,6 @@ from relay_engine.application.ctrl_settings import display_settings, read_settin
 from relay_engine.application.ctrl_syntax import (
     CommandUsageError,
     local_arguments,
-    option_value,
     safely_validate,
 )
 from relay_engine.contracts.ctrl_process import ProcessController
@@ -31,7 +29,6 @@ from relay_engine.infrastructure.ctrl_foreground import operation_reservation, r
 @dataclass(frozen=True, slots=True)
 class CommandParsers:
     legacy: Callable[[Sequence[str]], None]
-    onboarding: Callable[[Sequence[str]], None]
 
 
 class ControllerCommands:
@@ -75,8 +72,7 @@ class ControllerCommands:
                 from relay_engine.application.ctrl_console_actions import ConsoleActions
 
                 return ConsoleActions(self).execute(command, argv).status
-            case ('legacy' | 'onboarding' | 'start' | 'preflight' | 'config_use' |
-                  'credentials_use' | 'credentials_clear' | 'settings'):
+            case 'legacy' | 'start' | 'preflight' | 'config_use' | 'settings':
                 return self._selected(command, argv)
             case unreachable:
                 assert_never(unreachable)
@@ -85,23 +81,16 @@ class ControllerCommands:
         settings = read_settings(self.files)
         defaults = selected_defaults(settings, self.selection)
         match command.kind:
-            case 'legacy' | 'onboarding':
+            case 'legacy':
                 return self._forward(command, argv, defaults)
             case 'help':
                 return command_help(argv[1:], self.parsers)
-            case ('start' | 'preflight' | 'config_use' | 'credentials_use' |
-                  'credentials_clear' | 'settings') as kind:
+            case ('start' | 'preflight' | 'config_use' | 'settings') as kind:
                 arguments = local_arguments(command, argv)
                 match kind:
-                    case 'config_use' | 'credentials_use':
-                        saved = save_selection(self.files, arguments.path,
-                                               credentials=kind == 'credentials_use')
-                        self.selection = (replace(self.selection, credentials=saved)
-                                          if kind == 'credentials_use'
-                                          else replace(self.selection, config=saved))
-                    case 'credentials_clear':
-                        saved = save_selection(self.files, None, credentials=True)
-                        self.selection = replace(self.selection, credentials=saved)
+                    case 'config_use':
+                        saved = save_selection(self.files, arguments.path)
+                        self.selection = replace(self.selection, config=saved)
                     case 'settings':
                         print(display_settings(settings))
                         return 0
@@ -110,14 +99,11 @@ class ControllerCommands:
                                   else defaults.config)
                         if config is None:
                             raise CommandUsageError()
-                        credentials = (None if arguments.environment_only else
-                                       arguments.matrix_credentials if arguments.matrix_credentials
-                                       is not None else defaults.credentials)
                         match kind:
                             case 'preflight':
                                 from relay_engine.application.ctrl_preparation import prepare_start
 
-                                prepare_start(self.files, config, matrix_credentials=credentials)
+                                prepare_start(self.files, config)
                                 print('local preflight passed; provider startup is unverified')
                                 return 0
                             case 'start':
@@ -131,7 +117,7 @@ class ControllerCommands:
                                 )
 
                                 request = StartRequest(
-                                    config, credentials,
+                                    config,
                                     arguments.wait_seconds or settings.start_wait_seconds,
                                 )
                                 with operation_reservation(self.files):
@@ -154,25 +140,18 @@ class ControllerCommands:
 
     def _forward(self, command: Command, argv: tuple[str, ...], defaults: SessionSelection) -> int:
         forwarded = forward_arguments(command, argv, defaults)
-        onboarding = command.kind == 'onboarding'
-        if onboarding:
-            forwarded = onboarding_arguments(forwarded)
-        safely_validate(self.parsers.onboarding if onboarding else self.parsers.legacy, forwarded)
+        local_arguments(command, forwarded)
+        safely_validate(self.parsers.legacy, forwarded)
         if (command.confirm and self.confirmation is not None
                 and not self.confirmation(command, forwarded)):
             print('operation cancelled')
             return 1
         workspace = Path(self.files.workspace.path)
-        invocation = ForegroundCommand(forwarded, 'onboarding' if onboarding else 'legacy')
+        invocation = ForegroundCommand(forwarded)
         if command.requires_idle:
             with operation_reservation(self.files) as descriptor:
                 require_idle(self.files)
                 result = run_foreground(workspace, invocation, descriptor)
         else:
             result = run_foreground(workspace, invocation)
-        if onboarding and result == 0:
-            output = option_value(forwarded, ('--credentials',))
-            assert output is not None
-            saved = save_selection(self.files, Path(output), credentials=True)
-            self.selection = replace(self.selection, credentials=saved)
         return result

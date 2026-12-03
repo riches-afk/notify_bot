@@ -12,7 +12,6 @@ from unittest.mock import patch
 from pydantic import BaseModel, ConfigDict
 
 from relay_engine.domain.ctrl_state import CtrlIntent
-from relay_engine.domain.ctrl_values import EnvironmentCredentials
 from relay_engine.infrastructure.ctrl_files import CtrlFiles, CtrlLock, open_ctrl_files
 from relay_engine.infrastructure.ctrl_process import CtrlProcesses, OwnedChild
 from relay_engine.infrastructure.ctrl_security import private_descriptor
@@ -25,13 +24,13 @@ def prepare(files: CtrlFiles) -> None:
         assert isinstance(owner, CtrlLock)
         files.create_launch('launch-1', owner)
         files.write(CtrlIntent(
-            version=1, workspace=files.workspace, launch_id='launch-1', operation_id='op-1',
+            version=2, workspace=files.workspace, launch_id='launch-1', operation_id='op-1',
             mode='detached', cwd=files.workspace.path, interpreter=sys.executable,
             interpreter_identity=file_identity(os.stat(sys.executable)),
             config_path=files.workspace.path + '/runtime/config.yaml', config_digest='a' * 64,
             database_path=files.workspace.path + '/runtime/inbox.db',
             database_parent=files.workspace.identity, database_identity=None,
-            credentials=EnvironmentCredentials(), boot_id=process_identity(os.getpid()).boot_id,
+            boot_id=process_identity(os.getpid()).boot_id,
             created_at_ms=1,
         ), owner)
 

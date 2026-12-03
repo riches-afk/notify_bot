@@ -88,8 +88,8 @@ class ConsoleActions:
                     case unreachable_action:
                         assert_never(unreachable_action)
                 return ConsoleOutcome(0)
-            case ('legacy' | 'start' | 'preflight' | 'config_use' | 'credentials_use' |
-                  'credentials_clear' | 'settings' | 'onboarding' | 'help' | 'stop' | 'wait' |
+            case ('legacy' | 'start' | 'preflight' | 'config_use' |
+                  'settings' | 'help' | 'stop' | 'wait' |
                   'recover' | 'process_status' | 'reload'):
                 return ConsoleOutcome(self.commands.execute(command, argv))
             case unreachable:

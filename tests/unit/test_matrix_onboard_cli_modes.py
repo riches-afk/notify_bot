@@ -23,13 +23,13 @@ class MatrixOnboardColdModeTests(TestCase):
             with self.subTest(flags=flags):
                 code = (
                     "import json,sys; "
-                    "from relay_engine.application.matrix_onboarding_cli import parse_arguments; "
-                    "args=parse_arguments(sys.argv[1:]); "
+                    "from relay_engine.cli_arguments import Arguments, build_parser; "
+                    "args=build_parser().parse_args(sys.argv[1:], namespace=Arguments()); "
                     "assert 'nio' not in sys.modules; print(json.dumps(args.trust_mode))"
                 )
 
                 result = subprocess.run(
-                    (sys.executable, "-S", "-c", code, "-c", "unused", *flags),
+                    (sys.executable, "-S", "-c", code, "matrix", "login", "-c", "unused", *flags),
                     env={**os.environ, "PYTHONPATH": "src", "PYTHONDONTWRITEBYTECODE": "1"},
                     text=True, capture_output=True, timeout=10,
                 )
@@ -43,7 +43,8 @@ class MatrixOnboardColdModeTests(TestCase):
                       ("--trust-mode", "unknown")):
             with self.subTest(flags=flags):
                 result = subprocess.run(
-                    (sys.executable, "-S", "scripts/matrix_onboard.py", "-c", "unused", *flags),
+                    (sys.executable, "-S", "-m", "relay_engine", "matrix", "login",
+                     "-c", "unused", *flags),
                     env={**os.environ, "PYTHONPATH": "src", "PYTHONDONTWRITEBYTECODE": "1"},
                     text=True, capture_output=True, timeout=10,
                 )

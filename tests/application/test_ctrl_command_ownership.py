@@ -8,7 +8,7 @@ from unittest import IsolatedAsyncioTestCase
 from relay_engine.application.ctrl_commands import CommandParsers, ControllerCommands
 from relay_engine.application.ctrl_forwarding import SessionSelection
 from relay_engine.application.ctrl_stop import ManagedStop
-from relay_engine.cli_ctrl import _legacy, _onboarding
+from relay_engine.cli_ctrl import _legacy
 from relay_engine.domain.ctrl_commands import find_command
 from relay_engine.domain.ctrl_state import CtrlChild, CtrlState
 from relay_engine.infrastructure.ctrl_files import open_ctrl_files
@@ -30,7 +30,7 @@ class CtrlCommandOwnershipTests(ControllerCase):
     def test_reaps_owned_children_when_one_session_starts_reloads_and_stops(self) -> None:
         # Given one long-lived command dispatcher and the real process adapter.
         with open_ctrl_files(self.workspace, create=True) as files:
-            commands = ControllerCommands(files, CommandParsers(_legacy, _onboarding),
+            commands = ControllerCommands(files, CommandParsers(_legacy),
                                           SessionSelection(self.config))
             baseline = len(os.listdir('/proc/self/fd'))
             try:

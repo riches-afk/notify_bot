@@ -65,7 +65,8 @@ class CliDriver:
 
     async def matrix(self, command: str, *arguments: str) -> dict[str, JsonValue]:
         return await self.invoke((
-            "matrix", command, "-c", str(self.fixture.config), "--client-id", "matrix", *arguments,
+            "matrix", command, "-c", str(self.fixture.config),
+            "--client-id", self.fixture.ready.client_id, *arguments,
         ))
 
     async def trust(self, device_id: str, keys: dict[str, str]) -> None:
