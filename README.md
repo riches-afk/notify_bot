@@ -101,7 +101,9 @@ N 控制每轮 `/events` 单次请求数量及通知标题中的数字；返回�
 统计行采用 `Vol：6.56M · Mkts：3/5` 形式。
 成交量以 K/M/B 缩写、最多保留两位小数，百分比固定两位小数并加粗；标题与事件块间留空行，顶部不附说明。
 仅当二元 outcomes 恰为 `Yes`/`No` 时固定选择 Yes 报价，只隐藏其标签；其他被选 outcome 保留标签。
-榜单排序、market 选择和正常模式的有序 IDs 不变抑制保持原样，详情在标题精简及回退完成后统一分配预算。
+`unknown` family 仅在所有原始子 market 均确认具有 `Yes`/`No` 结构时，按实际 Yes 报价降序优先选择合格 market；
+完整规则见[配置校验指南](docs/configuration-validation.md#polymarket-observation-and-dedup)。
+榜单排序和正常模式的有序 parent IDs 不变抑制保持原样，详情在标题精简及回退完成后统一分配预算。
 Matrix 使用加密 HTML 展示，其他文本适配器使用带公开事件 URL 的纯文本 fallback；
 传输边界见 [Matrix 手册](docs/matrix-e2ee-runbook.md#5-启动与信任失败)。
 
