@@ -23,6 +23,8 @@
   reported independently of a rendered batch. Deferred source-limit failures leave
   durable events and checkpoints unchanged; completion remains outside the fetch
   deadline and retains cancellation drain and unexpected-fault propagation.
+- Updated the Polymarket example and guides for shared budgets, post-shortening
+  allocation, provider visibility and configuration rollback requirements.
 
 #### Fixed
 

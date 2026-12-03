@@ -111,15 +111,18 @@ Runtime 使用既有配置的 JSON sink，不受 `engine.log_level` 阈值过滤
 
 详情只含配置的安全 `source_id`、固定 `fallback: true`、枚举 `stage` / `failure_code`、
 静态字段类别、有界 parent/child 显示位置、数量和实测耗时，未观察值保持 `null`。
-`parent_slot` 指原榜单位置，`parent_count` 为 `1`，`child_count` 为当前事件的可见子项数。
+`parent_slot` 指原榜单位置，`parent_count` 为 `1`，`child_count` 为当前事件在预算分配前的已选子项数（最多 `3`）。
 JSON 语法位置可含行列，不含片段。独立服务的 `LlmError` 仅提供安全 `code` 和可选
 `status_code`；不能据此推断 SDK attempts、退避时间或远端执行次数。
 这条安全回退报告即使在 DEBUG 下也不记录标题、prompt、模型输出、上游或 provider response IDs、
 model metadata、完整 URL、凭证、原始异常、校验输入或 traceback。
 显式开启 `llm.debug` 时，完整调用信息由上述调用诊断记录输出。
+provider 会收到全部已选 market labels，即使其详情随后被共享预算省略；开启完整调用诊断也会记录这些 labels。
 
-这条报告与 `parent_parse_fallback` 独立，不增加 source-fetch failure 计数或更新 last-success。
-原文成功提交后仍走既有 `poll_ok`；日志本身不证明入库、投递或模型语义正确。
+该逐事件回退本身与 `parent_parse_fallback` 独立，不增加 source-fetch failure 计数或更新 last-success。
+所有成功替换与原文回退确定后才分配共享预算；缓存只复用标题替换，当前观察仍须重新分配。
+最终必需标题基底超限会使整轮失败且不推进 checkpoint，不能当作成功回退。
+回退后的摘要成功提交后仍走既有 `poll_ok`；日志本身不证明入库、投递或模型语义正确。
 启动配置与凭证预检错误不属于此回退，外部取消、storage、observer 和编程异常仍传播。
 超时后须等待 physical drain，实测耗时可能超过默认八秒；正常模式下回退已提交后，
 相同有序 IDs 不再调用模型，因此没有新报告不证明 provider 已恢复。

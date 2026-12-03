@@ -177,16 +177,25 @@ notification heading; the default keeps the existing compact heading unchanged.
 The response may contain `0..N` parents, all ranked in their returned order,
 without refill or pagination. Responses containing more than N parents are rejected.
 
-The digest still has a `6000` UTF-8 byte limit and must fit the actual caller/engine
-serialized-event cap. Complete parent titles that don't fit cause failure rather
-than truncation; enabling LLM shortening doesn't rescue original-render failures.
+`options.event_budget_bytes` defaults to `500` and accepts only strict positive
+integers; booleans, floats, strings, null, zero and negatives are invalid. At startup,
+the shared digest budget is `event_budget_bytes * configured top_n`, never reduced
+by a smaller response count. Default Top 10/20/100 budgets are
+`5000`/`10000`/`50000` UTF-8 bytes. The nominal `500` isn't a per-parent hard cap.
+Count the exact final plaintext, including heading, ranks, titles, links,
+statistics, quotes and newlines. Reserve every parent's mandatory title/link slot,
+then greedily admit whole detail blocks in rank order; each can borrow all remaining
+shared space. LLM-off rendering uses the same allocator. The actual caller/engine
+serialized-event hard cap still applies independently. If the final mandatory
+title base exceeds a cap after title replacements or fallbacks resolve, the
+observation fails without truncation or checkpoint advance.
 
 With strict boolean `options.debug: false` (the default), the Source compares only
 ordered parent event IDs. The first valid observation and later membership/order
 changes emit a complete digest and advance the checkpoint revision. Metadata,
 prices, child details, exclusion policy or text changes alone don't emit or advance
-the baseline. Changing only N also stays suppressed when the returned ordered IDs
-are identical. Repeated empty lists remain suppressed across restart. Optional
+the baseline. Changing only N or the budget also stays suppressed when the returned
+ordered IDs are identical. Repeated empty lists remain suppressed across restart. Optional
 market details may fall back to rank/title; every parent stays in the digest.
 See [logging](logging.md) for optional-detail diagnostics.
 
@@ -227,8 +236,9 @@ Optional-detail fallback doesn't turn rejected observations into successful resu
 ## Polymarket LLM Title Shortening
 
 `polymarket_top10.options.llm_summary` is optional and defaults to off. Omission or
-`enabled: false` retains original rendering without opening an LLM service for this
-feature. The [profile](../configs/polymarket-matrix.example.yaml) shows these defaults:
+`enabled: false` uses original titles with the same shared budget, without opening
+an LLM service for this feature. The
+[profile](../configs/polymarket-matrix.example.yaml) shows these defaults:
 
 | Field | Default and meaning |
 | --- | --- |
@@ -245,10 +255,13 @@ is only an optional environment-name example; the node must reference it through
 names and credential preflight failures are startup errors, not runtime fallback.
 Cold inspection doesn't acquire an LLM-secret dependency.
 
-After validation, classification and unchanged-ID suppression, original rendering
-admits whole detail blocks under the existing budgets and freezes all visible title
-slots. Each selected parent, including title-only parents, reuses cached titles on
-a hit or makes one independent logical `complete()` call on a miss.
+After validation, classification and unchanged-ID suppression, each selected
+parent's title and all selected market labels (up to three per parent) are prepared
+before budget allocation. No detail blocks are pruned before LLM processing, and
+prompt construction doesn't require an oversized `SourceEvent`. Each parent
+reuses cached replacements on a hit or makes one independent logical `complete()`
+call on a miss. All successful replacements and per-parent original-text fallbacks
+resolve before the final shared allocation.
 `sources[].options.llm_summary.max_concurrency: 1` keeps sequential processing with
 separate deadlines, so call time accumulates across cache misses. Values above `1`
 allow bounded concurrent parent work for that observation; results retain the
@@ -256,8 +269,9 @@ original rank order regardless of completion order. Work depends on the actual
 returned parent count. Disabled, suppressed and empty observations make no calls.
 The model can replace titles only: parent order/ranks, selected children, outcome
 labels, quotes, counts, links, volume and presentation come from the current
-observation, with its render budgets checked even on cache hits. Shorter titles
-never admit detail blocks omitted from the original digest. There's no global LLM Processor.
+observation. Allocation then reserves all parent title/link slots and considers
+whole detail blocks in rank order; shorter titles can leave room for more details.
+There's no global LLM Processor.
 
 This local limit is independent of `llm.nodes.<node>.max_concurrency`, which still
 caps actual node requests across all callers sharing that service. Neither limit
@@ -270,22 +284,28 @@ parent; they are request-local identifiers, not upstream market IDs. A complete
 `stop` reply must contain one strict JSON result with exactly the supplied IDs,
 count and order. Changed text must satisfy safety and sibling-distinction checks.
 Individual titles or labels may grow only when that parent's combined title/label
-code-point count and UTF-8 bytes both do not grow; budgets cannot move between parents.
-Input/reply text limits are `32768`/`65536` UTF-8 bytes per call; the final aggregate
-must still fit `6000` UTF-8 bytes and the actual caller/engine serialized-event limit.
-An expected `LlmError`, owned timeout or result/budget failure retains only that
-parent's original text, preserving successful siblings. No invalid parent result
-is partially applied or repaired. Invalid original rendering remains a Source
-failure, never rescued by the LLM. External cancellation and unexpected faults propagate.
+code-point count and UTF-8 bytes both do not grow. This per-parent reply validation
+is separate from the digest's shared space allocation. Input/reply text limits are
+`32768`/`65536` UTF-8 bytes per call. An expected `LlmError`, owned timeout or invalid
+result retains only that parent's original text, preserving successful siblings.
+No invalid parent result is partially applied or repaired. Final checks use all
+resolved replacements together, so later savings can fund an earlier title. If
+the mandatory title base still exceeds a limit, a replacement that grows its
+parent title's UTF-8 or JSON size falls back locally before another final check.
+The resolved digest must fit both limits; an oversized final mandatory title base
+is a Source failure without checkpoint advance. External cancellation and
+unexpected faults propagate.
 
 Eligible native polling and streaming composition share a service-bound, 128-entry
 LRU across sources and polls within each `open_polymarket_llm()` context. Keys match
 the exact `(node, system_prompt, user_prompt)` strings; the service's immutable
 lifetime scopes model/provider configuration. Only successful title replacements
-that pass reply validation and aggregate rendering within the deadline are cached.
-Failed, invalid, incomplete, timed-out, cancelled or render-rejected attempts add
-no entry. A warm hit that exceeds the current render limit uses the same per-parent
-fallback without a new provider call. Concurrent cold misses aren't coalesced and
+validated within the deadline and accepted by final allocation are cached;
+omission decisions aren't cached. Failed, invalid, incomplete, timed-out,
+cancelled or render-rejected attempts add no entry.
+Every hit uses the current observation's ranks, quotes and details and reruns
+shared allocation, so a hit doesn't preserve an earlier digest's omissions.
+Concurrent cold misses aren't coalesced and
 may each invoke the provider. The cache has no TTL or opt-out flag and adds no
 configuration, dependencies or database format changes; no migration is required.
 
@@ -309,7 +329,8 @@ no storage migration. Before rollback to a binary without this option, remove
 `llm_summary.max_concurrency` even when set to `1`, then check with that binary's schema.
 Structural checks can't prove semantic fidelity: valid output can still change
 negation, conditions, names, thresholds or dates. The provider receives one event's
-visible title, selected market labels and request-local IDs; Matrix E2EE
+title, all selected market labels and request-local IDs, including labels in detail
+blocks later omitted by allocation; Matrix E2EE
 doesn't cover that processing. See [runtime ownership and recovery](operating-runbook.md#polymarket-标题精简)
 and [fallback diagnostics](logging.md#polymarket-标题精简回退).
 
@@ -332,13 +353,13 @@ before forwarding credentials; HTTP polling doesn't follow redirects.
 
 ## Persisted Configuration And State
 
-Dedup and Source-option changes affect later intake only: no rekeying stored rows,
+Dedup and Source-option changes, including budget-only edits, affect later intake only: no rekeying stored rows,
 resetting version-1 checkpoints, forcing unchanged IDs to emit in normal mode or
 rewriting pending content/historical bindings. Source options aren't in routing
-snapshots. Preserve source IDs, checkpoints and immutable historical snapshots;
+snapshots. Preserve Source/route IDs, checkpoints and immutable historical snapshots;
 incompatible persisted formats need explicit migration. Older binaries reject
-`top_n`; remove it and any other unsupported fields before rollback, then run the
-older binary's offline `config check` against that configuration.
+unsupported fields such as `event_budget_bytes` and `top_n`; remove them before
+rollback, then run the older binary's offline `config check` against that configuration.
 
 Keep operational configuration/state under `runtime/`. Relative SQLite and Matrix
 base paths use the working directory, not the YAML directory. Follow the

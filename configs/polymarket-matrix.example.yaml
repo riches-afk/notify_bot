@@ -55,19 +55,22 @@ sources:
     timeout_seconds: 15
     dedup:
       mode: external_id
-    # With top_n 10, debug false and llm_summary disabled, omit exclude_tag_ids
-    # or use [] for legacy behavior.
+    # Omit exclude_tag_ids or use [] to disable server tag exclusions.
     # Reuse with options: *polymarket_options on another existing polymarket_top10 source.
     options: &polymarket_options
       top_n: 10  # Strict integer 10..100; default 10.
+      # Shared UTF-8 plaintext budget = this value * configured top_n (5000 here).
+      # Response count doesn't shrink it; each whole detail block can use all remaining space.
+      event_budget_bytes: 500  # Strict positive integer; nominal share, not a per-parent cap.
       exclude_tag_ids: ['1', '21', '100639']
       # Set true to emit every successful valid poll, even when the list is unchanged.
       debug: false
       # Optional title shortening, disabled by default; no LLM node is configured here.
       # To enable, supply a real provider/model and credentials via root llm.nodes,
       # select that node explicitly below, then set enabled to true.
-      # Each budget starts on local admission, includes node waiting and SDK retries, excludes local queueing.
-      # Physical drain holds the local slot and may take longer than the budget.
+      # All selected labels (up to 3 per parent) are processed before shared budget allocation.
+      # Each timeout starts on local admission, includes node waiting and SDK retries, excludes local queueing.
+      # Physical drain holds the local slot and may take longer than the timeout.
       # See docs/configuration-validation.md#polymarket-llm-title-shortening for behavior/privacy.
       llm_summary:
         enabled: false

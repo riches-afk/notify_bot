@@ -77,18 +77,23 @@ PYTHONPATH=src python3 -m relay_engine config check -c configs/relay.example.yam
 [Polymarket → Matrix profile](configs/polymarket-matrix.example.yaml) 独立于上述示例。
 该 profile 的 `clients/targets/routes` 初始为空，供登录后登记目标、人工添加路由。
 Polymarket Top N 保留 legacy plugin key `polymarket_top10`；已有部署应保留自身 source/route IDs。
-其中既有 `top10` 的 `options: &polymarket_options` 示例使用 `top_n: 10` 和
+其中既有 `top10` 的 `options: &polymarket_options` 示例使用 `top_n: 10`、`event_budget_bytes: 500` 和
 `exclude_tag_ids: ['1', '21', '100639']`；tag IDs 只接受严格 ASCII 正十进制字符串，多个 ID 按 OR 排除；
 另一个既有 `polymarket_top10` source 可用 `options: *polymarket_options` 复用，无需新增来源。
 `debug: false` 且 `llm_summary` 关闭时，省略 `exclude_tag_ids` 或用 `[]` 保留不排除 tag 的采集行为。
 N 控制每轮 `/events` 单次请求数量及通知标题中的数字；返回页可有 `0..N` 个 parent events，全部按原顺序排名，
 不做本地删项、refill、分页或未过滤 fallback；命中排除 ID 或启用时 tags 格式无效会使整页失败。
-摘要仍须满足 `6000` UTF-8 bytes 和调用方的序列化事件上限；完整标题放不下时失败，不截断，也不交由 LLM 补救。
+`options.event_budget_bytes` 为严格正整数，默认 `500`；启动时总预算为该值乘配置的 `top_n`，不随实际返回数缩小。
+默认 Top 10/20/100 分别为 `5000`/`10000`/`50000` UTF-8 bytes；`500` 是名义份额，不是单个父事件硬上限。
+按最终纯文本精确计入标题头、排名、标题、链接、统计、报价和换行；先保留所有父事件的标题/链接位，
+再按排名贪心放入完整详情块，每块可借用全部剩余共享空间。引擎的序列化事件硬上限仍独立生效；
+最终必需标题基底超限时整轮失败，不截断，也不推进 checkpoint。LLM 关闭时使用同一预算分配。
 缺失、null 或空 tags 可保留事件，不证明分类完整。筛选语义与失败边界见
 [配置校验指南](docs/configuration-validation.md#polymarket-server-tag-exclusions)。
-正常模式（`debug: false`）下，有序 IDs 不变时，单独修改 N、排除策略或文本不会发送或重置 checkpoint v1 baseline；
+正常模式（`debug: false`）下，有序 IDs 不变时，单独修改 N、预算、排除策略或文本不会发送或重置 checkpoint v1 baseline；
 已持久化 pending 内容保持原样，source options 不进入 routing snapshot。
-新 binary 可用 `[]` 或省略 `exclude_tag_ids` 回滚排除策略。旧 binary 拒绝 `top_n`；回退前移除它及旧版不支持的其他字段，
+新 binary 可用 `[]` 或省略 `exclude_tag_ids` 回滚排除策略。回退前移除旧 binary 不支持的
+`event_budget_bytes`、`top_n` 及其他字段，
 再执行旧版只读 `config check`；还须遵守[持久化展示的回退边界](docs/README.md#data-and-delivery-guarantees)，
 保留数据库、source IDs、checkpoints、snapshots 与当前 Matrix crypto state。
 
@@ -96,19 +101,20 @@ N 控制每轮 `/events` 单次请求数量及通知标题中的数字；返回�
 统计行采用 `Vol：6.56M · Mkts：3/5` 形式。
 成交量以 K/M/B 缩写、最多保留两位小数，百分比固定两位小数并加粗；标题与事件块间留空行，顶部不附说明。
 仅当二元 outcomes 恰为 `Yes`/`No` 时固定选择 Yes 报价，只隐藏其标签；其他被选 outcome 保留标签。
-榜单排序、market 选择、标题精简及回退、整块预算冻结和正常模式的有序 IDs 不变抑制均保持既有语义。
+榜单排序、market 选择和正常模式的有序 IDs 不变抑制保持原样，详情在标题精简及回退完成后统一分配预算。
 Matrix 使用加密 HTML 展示，其他文本适配器使用带公开事件 URL 的纯文本 fallback；
 传输边界见 [Matrix 手册](docs/matrix-e2ee-runbook.md#5-启动与信任失败)。
 
 `polymarket_top10.options.llm_summary` 默认关闭，示例未配置 LLM provider。
-启用时须配置根 `llm.nodes` 并显式指定 node，只精简原摘要已展示的标题，保留榜单、报价和详情选择。
+启用时须配置根 `llm.nodes` 并显式指定 node，在分配预算前精简每个父事件标题及所有已选 market labels（每个父事件最多 `3` 个）。
+不在 LLM 前裁掉详情，也不为构造 prompt 生成超限 `SourceEvent`；先确定所有成功替换或逐事件原文回退，再分配预算。
 `sources[].options.llm_summary.max_concurrency` 为严格正整数，默认 `1` 保留顺序调用；
 大于 `1` 时限制单个来源一次观察内并发的父事件请求。它独立于 `llm.nodes.<node>.max_concurrency`，
 后者限制同一服务中所有调用方共享的实际节点请求并发，两者均不提供独立的 provider 速率配额。
 缓存未命中时，单独传入该父事件的 `title` 和 `markets[{id,label}]`；预期调用失败、超时或结果无效时只回退该事件。
-同一会话可跨来源与轮询复用已验证标题，排名、报价等仍取本轮观察。
+同一会话可跨来源与轮询复用已验证的标题替换，缓存不保存省略选择，每轮用当前观察重新分配预算。
 无论完成先后，最终仍按原排名生成一份完整的 durable 通知；投递重试与重启复用已存正文。
-标题会由所选 provider 处理，Matrix E2EE 不覆盖这一步，结构校验也不证明语义正确。
+所选 provider 会处理标题及全部已选 labels，包括最终可能被预算省略的详情；Matrix E2EE 不覆盖这一步，结构校验也不证明语义正确。
 每个父事件默认八秒预算，从取得本地并发槽位开始计时，不含本地待接纳排队，但包含等待节点许可。
 处理工作量随实际返回数量增长，默认顺序调用的耗时跨缓存未命中的事件累加；
 physical drain 完成前保留本地槽位，外部取消须排空所有活跃调用。

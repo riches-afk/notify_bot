@@ -31,12 +31,23 @@ The application layer owns composition, scheduling and resource lifetimes.
 
 An independent async LLM service reads optional `llm` settings from the same relay
 file. Callers can use `application.llm.open_llm` directly. Native Polymarket
-composition can also shorten visible digest titles before durable intake when
+composition can also shorten parent titles and all selected market labels
+(up to three per parent) before digest budget allocation and durable intake when
 explicitly enabled; this defaults to off and adds no global LLM Processor.
 Both uses make direct HTTPS calls outside `network.proxy`. The service has no
 SQLite state; the selected digest text enters the existing durable flow without
-changing historical routing snapshots. Configuration and fallback semantics are in
+changing historical routing snapshots. Successes or per-parent original-text
+fallbacks resolve before allocation; cached replacements are re-budgeted against
+the current observation. The provider receives selected labels even when their
+detail blocks are later omitted. Configuration and fallback semantics are in
 [Polymarket title shortening](configuration-validation.md#polymarket-llm-title-shortening).
+
+Polymarket `options.event_budget_bytes` is a strict positive integer, default `500`.
+At startup, the shared plaintext budget is this value times configured `top_n`,
+regardless of response count. Parents share this space while preserving all title
+slots, and the engine's serialized-event cap remains independent. See
+[observation and dedup](configuration-validation.md#polymarket-observation-and-dedup)
+for allocation, configuration compatibility and unchanged-ID semantics.
 
 SQLite is the source of truth for accepted work, routing state, deliveries and
 attempt history. In-memory notifications accelerate durable scans. Logs, runtime
