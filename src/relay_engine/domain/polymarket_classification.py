@@ -159,6 +159,9 @@ def classify_event(parent: ParsedParent, *, now: datetime, parent_title: str) ->
                         child.ordinal, child.id, structure.question, quote,
                         show_outcome_label=yes_index is None,
                     ))
+            if all(child.structure is not None and child.structure.yes_index is not None
+                   for child in parent.markets):
+                selected.sort(key=lambda market: market.quote.price, reverse=True)
             markets = tuple(selected[:3])
         case unreachable:
             assert_never(unreachable)

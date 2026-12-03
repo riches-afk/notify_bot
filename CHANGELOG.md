@@ -41,6 +41,11 @@
 
 #### Changed
 
+- Unknown Polymarket families now prioritize actual Yes prices when every original
+  child has confirmed Yes/No structure. Equal prices retain descending 24-hour
+  volume, missing-volume-last and original-order ties; mixed or unconfirmed
+  originals retain volume ordering. Full questions and classifications are preserved.
+  No stored-data migration is required.
 - Acquisition can defer event construction until completion, with observed counts
   reported independently of a rendered batch. Deferred source-limit failures leave
   durable events and checkpoints unchanged; completion remains outside the fetch
