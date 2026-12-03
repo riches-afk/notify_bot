@@ -13,6 +13,8 @@ from pydantic import ValidationError
 from relay_engine.application.ctrl_command_reports import ProcessReport, print_process_report
 from relay_engine.cli_ctrl import main
 from relay_engine.contracts.ctrl_process import ProcessError
+from relay_engine.domain.ctrl_diagnostics import FilesystemDetail
+from relay_engine.domain.ctrl_diagnostics_codes import diagnostic_summary
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.domain.models import JsonValue
 
@@ -40,7 +42,6 @@ def diagnostic() -> CtrlDiagnostic:
     from relay_engine.domain.ctrl_diagnostics import (
         CtrlDiagnostic,
         DiagnosticResource,
-        FilesystemDetail,
         ObservedEffects,
     )
 
@@ -63,7 +64,7 @@ def test_preserves_legacy_error_when_diagnostic_is_omitted(
     error, category, text = case
     error.args = ('https://private.invalid/CANARY\x1b[31m',)
     # When the actual CLI handles the exception at its resource boundary.
-    with patch('relay_engine.application.ctrl_entrypoint.open_ctrl_files', side_effect=error):
+    with patch('relay_engine.application.ctrl_entrypoint.open_setup_files', side_effect=error):
         result = main(('settings', 'show'))
     # Then legacy formatting, status, stream and field presence remain unchanged.
     output = capsys.readouterr()
@@ -101,7 +102,7 @@ def test_reports_safe_context_when_cli_receives_attached_diagnostic(
     enrich_error(error, diagnostic())
     error.args = ('https://private.invalid/CANARY\x1b[31m',)
     # When the real parser, exception handler and central reporter execute.
-    with patch('relay_engine.application.ctrl_entrypoint.open_ctrl_files', side_effect=error):
+    with patch('relay_engine.application.ctrl_entrypoint.open_setup_files', side_effect=error):
         result = main(('settings', 'show'))
     # Then only safe observed context is added on stderr, retaining the old failure contract.
     output = capsys.readouterr()
@@ -117,6 +118,45 @@ def test_reports_safe_context_when_cli_receives_attached_diagnostic(
     assert context['detail']['actual_mode'] == 0o644
     assert context['effects'] == {'child_spawned': False}
     assert 'os_cause' not in context and 'CANARY' not in output.err
+
+
+@pytest.mark.parametrize('detail,expected', [
+    (FilesystemDetail(code='path_mode_mismatch', expected_mode=0o700, actual_mode=0o755),
+     'expected 0700; observed 0755'),
+    (FilesystemDetail(code='path_mode_mismatch', expected_mode=0o600, actual_mode=0o644),
+     'expected 0600; observed 0644'),
+    (FilesystemDetail(code='path_mode_mismatch', expected_mode=0, actual_mode=0o7777),
+     'expected 0000; observed 7777'),
+    (FilesystemDetail(code='path_mode_mismatch', actual_mode=0o755),
+     'expected unknown; observed 0755'),
+    (FilesystemDetail(code='path_mode_mismatch', expected_mode=0o700),
+     'expected 0700; observed unknown'),
+    (FilesystemDetail(code='path_mode_mismatch'), 'expected unknown; observed unknown'),
+    (FilesystemDetail(code='path_owner_mismatch', expected_uid=1000, actual_uid=0),
+     'expected UID 1000; observed UID 0'),
+    (FilesystemDetail(code='path_owner_mismatch', expected_uid=0, actual_uid=1000),
+     'expected UID 0; observed UID 1000'),
+    (FilesystemDetail(code='path_owner_mismatch', actual_uid=1000),
+     'expected UID unknown; observed UID 1000'),
+    (FilesystemDetail(code='path_owner_mismatch', expected_uid=1000),
+     'expected UID 1000; observed UID unknown'),
+    (FilesystemDetail(code='path_owner_mismatch'), 'expected UID unknown; observed UID unknown'),
+])
+def test_renders_readable_permissions_when_filesystem_mismatch_is_reported(
+    detail: FilesystemDetail, expected: str, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from relay_engine.application.ctrl_command_reports import command_failure
+    from relay_engine.domain.ctrl_diagnostics import CtrlDiagnostic
+
+    # Given typed mode or ownership evidence, including explicitly unknown values.
+    context = CtrlDiagnostic.model_validate(diagnostic().model_dump() | {'detail': detail})
+    # When the public command failure path renders the diagnostic.
+    assert command_failure(SentinelCtrlError('ownership', diagnostic=context)) == 1
+    # Then the summary is readable while the stable code and numeric details are unchanged.
+    report = json.loads(capsys.readouterr().err)['diagnostic']
+    assert report['summary'] == f'{diagnostic_summary(context.code)}; {expected}'
+    assert report['code'] == detail.code
+    assert report['detail'] == detail.model_dump(mode='json', exclude_none=True)
 
 
 @pytest.mark.parametrize('field,value', [
@@ -200,6 +240,9 @@ def test_preserves_exception_identity_when_context_is_enriched_and_unwound(
 
 
 @pytest.mark.parametrize('detail', [
+    {'code': 'path_missing'}, {'code': 'path_type_mismatch', 'actual_mode': 0o755},
+    {'code': 'path_symlink'}, {'code': 'path_hardlinked'},
+    {'code': 'path_changed'}, {'code': 'filesystem_failed'},
     {'code': 'record_version_unsupported', 'observed_version': 1},
     {'code': 'process_wait_failed', 'pid': 123, 'exit_code': -15},
     {'code': 'observation_deadline', 'phase': 'stopping', 'budget_ms': 1000},
@@ -210,18 +253,20 @@ def test_reports_family_details_when_typed_evidence_is_attached(
     from relay_engine.application.ctrl_command_reports import command_failure
     from relay_engine.domain.ctrl_diagnostics import CtrlDiagnostic
 
-    # Given bounded evidence from each non-filesystem diagnostic family.
+    # Given bounded evidence from variants without permission mismatch summaries.
     context = CtrlDiagnostic.model_validate(diagnostic().model_dump() | {'detail': detail})
     # When reporting; Then the discriminator retains the family-specific evidence.
     assert command_failure(CtrlError('record', diagnostic=context)) == 1
-    assert json.loads(capsys.readouterr().err)['diagnostic']['detail'] == detail
+    report = json.loads(capsys.readouterr().err)['diagnostic']
+    assert report['detail'] == detail
+    assert report['summary'] == diagnostic_summary(context.code)
 
 
 def test_propagates_sentinel_when_cli_encounters_unexpected_fault() -> None:
     # Given an unexpected exception at the resource boundary.
     error = RuntimeError('private sentinel')
     # When invoking the real CLI; Then the new reporter does not swallow or replace it.
-    with (patch('relay_engine.application.ctrl_entrypoint.open_ctrl_files', side_effect=error),
+    with (patch('relay_engine.application.ctrl_entrypoint.open_setup_files', side_effect=error),
           pytest.raises(RuntimeError) as raised):
         main(('settings', 'show'))
     assert raised.value is error
