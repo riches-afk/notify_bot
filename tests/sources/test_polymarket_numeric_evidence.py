@@ -8,13 +8,16 @@ from tests.sources.polymarket_numeric_fixture import numeric_parent, numeric_sum
 from tests.sources.polymarket_summary_fixture import WireObject
 
 
-@pytest.mark.parametrize(("left", "right", "expected_kind"), [
-    ("by 2027-01-01T00:00Z", "by 2026-12-31T19:00-05:00", "numeric_ladder"),
-    ("on 2027-01-01 UTC", "on January 1, 2027 UTC", "numeric_ladder"),
-    ("by 2027-01-01T00:00Z", "by 2027-01-01T00:00+01:00", "unknown"),
+@pytest.mark.parametrize(("left", "right", "expected"), [
+    ("by 2027-01-01T00:00Z", "by 2026-12-31T19:00-05:00",
+     ("numeric_ladder", [("numeric-1", Decimal("0.1")), ("numeric-2", Decimal("0.2"))])),
+    ("on 2027-01-01 UTC", "on January 1, 2027 UTC",
+     ("numeric_ladder", [("numeric-1", Decimal("0.1")), ("numeric-2", Decimal("0.2"))])),
+    ("by 2027-01-01T00:00Z", "by 2027-01-01T00:00+01:00",
+     ("unknown", [("numeric-2", Decimal("0.2")), ("numeric-1", Decimal("0.1"))])),
 ])
 def test_compares_explicit_windows_when_deadline_spellings_or_offsets_differ(
-    left: str, right: str, expected_kind: str,
+    left: str, right: str, expected: tuple[str, list[tuple[str, Decimal]]],
 ) -> None:
     # Given equivalent spellings or equal local dates with different explicit offsets.
     parent = numeric_parent(window=left)
@@ -22,9 +25,7 @@ def test_compares_explicit_windows_when_deadline_spellings_or_offsets_differ(
     # When common windows use the shared absolute-deadline parser.
     summary = numeric_summary(parent)
     # Then only semantic window equality proves a family; actual quotes remain unchanged.
-    assert (summary.kind, [(m.id, m.quote.price) for m in summary.markets]) == (
-        expected_kind, [("numeric-1", Decimal("0.1")), ("numeric-2", Decimal("0.2"))],
-    )
+    assert (summary.kind, [(m.id, m.quote.price) for m in summary.markets]) == expected
 
 
 @pytest.mark.parametrize("location", ["parent", "children"])
@@ -82,16 +83,22 @@ def test_refuses_numeric_family_when_inactive_original_sibling_has_conflicting_e
     assert (summary.kind, [m.id for m in summary.markets]) == ("unknown", ["numeric-2"])
 
 
-@pytest.mark.parametrize(("left", "right", "kind"), [
-    (None, None, "numeric_ladder"), ("Common rules.", "Common rules.", "numeric_ladder"),
+@pytest.mark.parametrize(("left", "right", "expected"), [
+    (None, None,
+     ("numeric_ladder", [("numeric-1", Decimal("0.1")), ("numeric-2", Decimal("0.2"))])),
+    ("Common rules.", "Common rules.",
+     ("numeric_ladder", [("numeric-1", Decimal("0.1")), ("numeric-2", Decimal("0.2"))])),
     ("Resolve above $100k at the published close.",
-     "Resolve above $200k at the published close.", "numeric_ladder"),
+     "Resolve above $200k at the published close.",
+     ("numeric_ladder", [("numeric-1", Decimal("0.1")), ("numeric-2", Decimal("0.2"))])),
     ("The possible thresholds are $100k and $200k.",
-     "The possible thresholds are $100k and $200k.", "numeric_ladder"),
-    ("$100k $100k $200k $200k.", "$100k $100k $200k $200k.", "unknown"),
+     "The possible thresholds are $100k and $200k.",
+     ("numeric_ladder", [("numeric-1", Decimal("0.1")), ("numeric-2", Decimal("0.2"))])),
+    ("$100k $100k $200k $200k.", "$100k $100k $200k $200k.",
+     ("unknown", [("numeric-2", Decimal("0.2")), ("numeric-1", Decimal("0.1"))])),
 ])
 def test_accepts_descriptions_when_only_one_verified_quantity_span_varies(
-    left: str | None, right: str | None, kind: str,
+    left: str | None, right: str | None, expected: tuple[str, list[tuple[str, Decimal]]],
 ) -> None:
     # Given absent, identical or single verified quantity-substituted descriptions.
     parent = numeric_parent(("$100k", "$200k"))
@@ -100,9 +107,9 @@ def test_accepts_descriptions_when_only_one_verified_quantity_span_varies(
     # When only the proven variable quantity is replaceable.
     summary = numeric_summary(parent)
     # Then common descriptions preserve the numeric family.
-    assert (summary.kind, [(market.id, market.quote.price) for market in summary.markets]) == (
-        kind, [("numeric-1", Decimal("0.1")), ("numeric-2", Decimal("0.2"))],
-    )
+    assert (
+        summary.kind, [(market.id, market.quote.price) for market in summary.markets],
+    ) == expected
 
 
 @pytest.mark.parametrize("quantities", [
@@ -159,7 +166,7 @@ def test_refuses_numeric_family_when_negative_risk_or_duplicate_ids_contradict_i
     summary = numeric_summary(parent)
     # Then no ladder is recognized and duplicate supplied IDs remain excluded from fallback.
     assert (summary.kind, [m.id for m in summary.markets]) == (
-        "unknown", [] if location == "duplicate-id" else ["numeric-1", "numeric-2"],
+        "unknown", [] if location == "duplicate-id" else ["numeric-2", "numeric-1"],
     )
 
 
