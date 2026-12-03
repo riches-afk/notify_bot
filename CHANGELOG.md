@@ -6,6 +6,15 @@
 
 ## Unreleased
 
+### 2026-12-03
+
+#### Added
+
+- Added typed, bounded controller and process diagnostics with concrete error codes,
+  safe operation/resource context and observed effects. Attached diagnostics extend
+  failure JSON without changing legacy exception construction, output streams or
+  exit statuses; persisted controller formats remain unchanged.
+
 ### 2026-12-02
 
 #### Added

@@ -5,9 +5,13 @@ import sys
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Literal, assert_never
 
+from relay_engine.application.ctrl_diagnostics import diagnostic_report
 from relay_engine.contracts.ctrl_process import ProcessError
+from relay_engine.domain.ctrl_diagnostics import CtrlDiagnostic
+from relay_engine.domain.ctrl_diagnostics_codes import next_action_text
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
+from relay_engine.domain.models import JsonValue
 
 if TYPE_CHECKING:
     from relay_engine.application.ctrl_lifecycle import LifecycleResult
@@ -83,8 +87,9 @@ def command_failure(
     error: CtrlError | ProcessError | ConfigurationError | ValueConstraintError,
 ) -> int:
     category: str
+    diagnostic: CtrlDiagnostic | None = None
     match error:
-        case CtrlError(category=category):
+        case CtrlError(category=category, diagnostic=diagnostic):
             match category:
                 case 'lock':
                     action = 'wait for the current controller or foreground operation to exit'
@@ -101,7 +106,7 @@ def command_failure(
                               'stop before selecting a different binding')
                 case unreachable_category:
                     assert_never(unreachable_category)
-        case ProcessError(category=process_category):
+        case ProcessError(category=process_category, diagnostic=diagnostic):
             category = 'process_' + process_category
             match process_category:
                 case 'capability':
@@ -123,6 +128,10 @@ def command_failure(
             action = 'review command options with help before retrying'
         case unreachable:
             assert_never(unreachable)
-    print(json.dumps({'result': 'failed', 'category': category, 'next_action': action}),
-          file=sys.stderr)
+    report: dict[str, JsonValue] = {'result': 'failed', 'category': category, 'next_action': action}
+    if diagnostic is not None:
+        report['diagnostic'] = diagnostic_report(diagnostic)
+        if diagnostic.next_action is not None:
+            report['next_action'] = next_action_text(diagnostic.next_action)
+    print(json.dumps(report), file=sys.stderr)
     return 1
