@@ -18,6 +18,13 @@
   and Matrix details while preserving existing output channels and exit statuses.
   Configuration reports exclude arbitrary input keys, values and environment names.
 
+#### Fixed
+
+- Controller filesystem failures identify missing entries, unsafe metadata, record
+  decoding/version problems and the failed publication or cleanup operation.
+  Publication reports distinguish completed replacement from unconfirmed durability;
+  caller and primary exceptions survive descriptor and history cleanup.
+
 ### 2026-12-02
 
 #### Added

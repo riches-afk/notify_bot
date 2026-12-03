@@ -25,7 +25,7 @@ type DiagnosticStage = Literal[
     'foreground', 'observation', 'logs',
 ]
 type DiagnosticOperation = Literal[
-    'inspect', 'stat', 'lstat', 'open', 'read', 'decode', 'validate', 'mkdir', 'chmod',
+    'inspect', 'stat', 'lstat', 'open', 'close', 'read', 'decode', 'validate', 'mkdir', 'chmod',
     'lock', 'write', 'fsync', 'replace', 'unlink', 'preflight', 'spawn', 'identity',
     'wait', 'signal', 'observe', 'publish', 'start', 'stop', 'reload', 'recover', 'attach',
 ]

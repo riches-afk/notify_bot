@@ -215,8 +215,11 @@ def test_rejects_write_when_lock_is_retired_and_keeps_history_independent(tmp_pa
         path.rename(path.with_name('retired.lock'))
         path.touch(mode=0o600)
         # When a stale owner tries publication; Then reject the lost lock binding.
-        with pytest.raises(CtrlError):
+        with pytest.raises(CtrlError) as raised:
             files.write(CtrlSettings(version=2, workspace=files.workspace), lock)
+        assert raised.value.diagnostic is not None
+        assert raised.value.diagnostic.code == 'path_changed'
+        assert raised.value.diagnostic.resource.path == 'runtime/notify_bot_ctrl/controller.lock'
 
 
 def test_creates_stable_reservation_when_launch_is_prepared(tmp_path: Path) -> None:

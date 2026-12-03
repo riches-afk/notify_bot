@@ -116,6 +116,8 @@ type DiagnosticDetail = Annotated[
 
 
 class ObservedEffects(DiagnosticValue):
+    record_replaced: bool | None = None
+    durability_confirmed: bool | None = None
     child_spawned: bool | None = None
     signal_sent: bool | None = None
     physical_exit: bool | None = None
