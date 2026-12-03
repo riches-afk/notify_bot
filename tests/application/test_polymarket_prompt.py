@@ -11,6 +11,7 @@ from tests.application.polymarket_llm_runtime_fixture import (
     PolymarketLlmRuntimeFixture,
     UnusedLlmService,
 )
+from tests.application.polymarket_per_event_fixture import prepared_candidates
 from tests.application.polymarket_summary_llm_fixture import (
     Service,
     observation,
@@ -30,8 +31,8 @@ class PolymarketPromptTests(PolymarketLlmRuntimeFixture):
             service = Service()
             service.result = reply(reply_text())
             with (self.subTest(streaming=streaming),
-                  patch.object(PolymarketTop10Source, "fetch_observation",
-                               return_value=observation())):
+                  patch.object(PolymarketTop10Source, "fetch_candidates",
+                               return_value=prepared_candidates(observation()))):
                 # When the native binder completes its acquired work.
                 async with self.summary_scope(streaming, service=service) as session:
                     runner = session._sources[0]
@@ -67,7 +68,8 @@ class PolymarketPromptTests(PolymarketLlmRuntimeFixture):
             resource.write_text(first, encoding="utf-8")
             reads.clear()
             with (self.subTest(streaming=streaming), patch.object(Path, "read_text", read),
-                  patch.object(PolymarketTop10Source, "fetch_observation", return_value=prepared)):
+                  patch.object(PolymarketTop10Source, "fetch_candidates",
+                               return_value=prepared_candidates(prepared))):
                 # When startup and repeated polls span an edit, then a new session starts.
                 async with self.summary_scope(streaming, service=service) as session:
                     self.assertEqual(len(reads), 1)

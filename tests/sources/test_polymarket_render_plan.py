@@ -61,8 +61,8 @@ class PolymarketRenderPlanTests(TestCase):
         self.assertEqual(observation.original_batch,
                          observation_batch(page, None, MAX_EVENT_BYTES))
 
-    def test_freezes_whole_block_omission_when_titles_shrink_under_either_budget(self) -> None:
-        # Given blocks omitted by either plaintext reservation or the serialized-event cap.
+    def test_admits_complete_details_when_shortened_labels_free_either_budget(self) -> None:
+        # Given selected blocks exceeding the original plaintext or serialized-event budget.
         for mode in ("text", "event"):
             title = "x" * (2200 if mode == "text" else 300)
             parents: list[JsonValue] = [
@@ -80,20 +80,17 @@ class PolymarketRenderPlanTests(TestCase):
             observation = prepare_observation(page, None, cap)
             plan = observation.render_plan
             assert plan is not None
-            # When shortening would otherwise free space for the omitted details.
+            # When complete parent and child replacements free space before block admission.
             candidate = shortened(observation)
-            # Then the original admission decision remains frozen, not recomputed.
+            # Then both complete detail blocks fit with their original local fields intact.
             with self.subTest(budget=mode):
-                self.assertEqual([parent.children for parent in plan.parents], [(), ()])
-                self.assertEqual(digest_text(candidate),
-                                 "Polymarket · TOP 10\n\n01 · P1 "
-                                 "(https://polymarket.com/event/signal-arrival)\n\n02 · P2 "
-                                 "(https://polymarket.com/event/signal-arrival)")
-                short_page = replace(page, parents=tuple(replace(parent, title="P")
-                                                        for parent in page.parents))
-                fresh = prepare_observation(short_page, None, cap)
-                assert fresh.render_plan is not None
-                self.assertTrue(fresh.render_plan.parents[0].children)
+                self.assertEqual(digest_text(candidate), "Polymarket · TOP 10" + "".join(
+                    f"\n\n{rank:02d} · P{rank} (https://polymarket.com/event/signal-arrival)"
+                    "\nVol：120.5 · Mkts：1/1\n- C1 — 25.50%" for rank in (1, 2)
+                ))
+                self.assertLessEqual(len(digest_text(candidate).encode("utf-8")),
+                                     PolymarketSettings().total_text_budget)
+                self.assertLessEqual(len(candidate.events[0].model_dump_json().encode()), cap)
 
     def test_preserves_all_metadata_when_building_separate_candidate(self) -> None:
         # Given an original event carrying timestamp, attributes and a durable checkpoint.

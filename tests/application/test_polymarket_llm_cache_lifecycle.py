@@ -9,7 +9,12 @@ from relay_engine.contracts.llm import LlmService
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.application.dispatcher_fixture import turn
 from tests.application.polymarket_llm_runtime_fixture import PolymarketLlmRuntimeFixture
-from tests.application.polymarket_per_event_fixture import PARENTS, REPLIES, observation
+from tests.application.polymarket_per_event_fixture import (
+    PARENTS,
+    REPLIES,
+    observation,
+    prepared_candidates,
+)
 from tests.application.polymarket_summary_llm_fixture import Service, reply
 
 
@@ -51,13 +56,13 @@ class PolymarketLlmCacheLifecycleTests(PolymarketLlmRuntimeFixture):
                     service.result = reply(REPLIES[0])
                     caches.clear()
                     closed.clear()
-                    warm = observation((PARENTS[0],))
-                    blocked = observation((PARENTS[1],))
+                    warm = prepared_candidates(observation((PARENTS[0],)))
+                    blocked = prepared_candidates(observation((PARENTS[1],)))
                     self.scheduler.paused.clear()
                     with (patch("relay_engine.application.polymarket_shortening_cache."
                                 "PolymarketShorteningCache", side_effect=cache_for),
                           patch("relay_engine.application.llm.open_llm", opener),
-                          patch.object(PolymarketTop10Source, "fetch_observation",
+                          patch.object(PolymarketTop10Source, "fetch_candidates",
                                        side_effect=(warm, blocked, warm))):
                         context = self.summary_scope(
                             streaming, service=service if borrowed else None,

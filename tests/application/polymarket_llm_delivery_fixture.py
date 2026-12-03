@@ -93,6 +93,7 @@ class PolymarketLlmDeliveryFixture(IsolatedAsyncioTestCase):
         self.summary_node = "summary"
         self.summary_timeout = 1.0
         self.max_event_bytes = 262_144
+        self.event_budget_bytes = 500
         self.enterContext(patch(
             "relay_engine.application.polymarket_factory.PolymarketTop10Source", self.native,
         ))
@@ -130,6 +131,7 @@ sources:
     dedup: {dedup}
     options:
       debug: {str(self.debug_enabled).lower()}
+      event_budget_bytes: {self.event_budget_bytes}
       llm_summary:
         enabled: {str(self.summary_enabled).lower()}
         node: {self.summary_node}

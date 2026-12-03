@@ -12,14 +12,14 @@ from relay_engine.application.polymarket_llm_runtime import (
 )
 from relay_engine.domain.models import JsonValue, SourceBatch
 from relay_engine.domain.polymarket import PolymarketSettings
-from relay_engine.domain.polymarket_rendering import ParentTitleSlot, PreparedObservation
+from relay_engine.domain.polymarket_rendering import ParentTitleSlot, PreparedPolymarketCandidates
 from relay_engine.infrastructure.llm_service import open_llm_service
 from relay_engine.infrastructure.plugin_schemas import PolymarketTop10Options
 from relay_engine.sources.polymarket_top10 import PolymarketTop10Source
 from tests.application.polymarket_per_event_fixture import (
     HEADER,
-    assert_expected_batch,
     observation,
+    prepared_candidates,
 )
 from tests.infrastructure.llm_fixture import (
     Gate,
@@ -32,6 +32,7 @@ from tests.infrastructure.llm_fixture import (
     resolved,
     trust_loopback,
 )
+from tests.sources.polymarket_summary_fixture import digest_text
 
 if TYPE_CHECKING:
     from relay_engine.contracts.llm import LlmService
@@ -80,10 +81,10 @@ def test_bounds_real_shortening_when_source_and_node_limits_differ(
 
     async def fetch(
         source: PolymarketTop10Source, checkpoint: JsonValue,
-    ) -> PreparedObservation:
-        return prepared
+    ) -> PreparedPolymarketCandidates:
+        return prepared_candidates(prepared)
 
-    monkeypatch.setattr(PolymarketTop10Source, "fetch_observation", fetch)
+    monkeypatch.setattr(PolymarketTop10Source, "fetch_candidates", fetch)
     with llm_server() as server:
         trust_loopback(monkeypatch, server)
         gates = tuple(Gate() for _ in parents)
@@ -121,6 +122,8 @@ def test_bounds_real_shortening_when_source_and_node_limits_differ(
 
     # Then source admission honors its own cap and all parents retain their ordered output slots.
     assert peak == expected
-    assert_expected_batch(result, HEADER + "".join(
+    assert digest_text(result) == HEADER + "".join(
         f"\n\n{index:02d} \u00b7 Short" for index in range(1, 4)
-    ))
+    )
+    assert result.checkpoint == prepared.original_batch.checkpoint
+    assert result.events[0].external_id == prepared.original_batch.events[0].external_id

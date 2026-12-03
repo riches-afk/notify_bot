@@ -86,10 +86,10 @@ class PolymarketParentLifecycleTests(IsolatedAsyncioTestCase):
                 self.assertEqual(len(service.calls), 2)
                 self.assertEqual(reports.items, [])
 
-    async def test_rolls_back_only_current_parent_when_json_escaping_exceeds_event_cap(
+    async def test_accepts_json_growth_when_later_shortening_keeps_final_event_within_cap(
         self,
     ) -> None:
-        # Given an admitted original and equal-length quotes that grow only its JSON encoding.
+        # Given quotes that exceed an interim cap but fit after the later parent is shortened.
         prepared = observation()
         plan = prepared.render_plan
         assert plan is not None
@@ -101,23 +101,20 @@ class PolymarketParentLifecycleTests(IsolatedAsyncioTestCase):
         middle = json.dumps({"title": '"' * len(plan.parents[1].title), "markets": []})
         service = RecordingService((reply(first), reply(middle), reply(REPLIES[2])))
         reports = Reports()
-        # When each candidate is rendered with prior accepted patches and original later parents.
+        # When every valid replacement is resolved before applying the event budget.
         result = await shorten_observation(
             prepared, service, system_prompt="test instruction", node="summary",
             timeout_seconds=1, source_id="feed", reporter=reports,
         )
-        # Then only the oversized middle patch rolls back, and the next valid patch still applies.
+        # Then later savings fund the middle replacement without a spurious fallback.
         first_block = ORIGINAL_FIRST.replace(
             "Who will win the 2027 French presidential election?", "2027 French election winner",
         )
         assert_expected_batch(result, "\n\n".join((
-            HEADER, first_block, ORIGINAL_SECOND, SHORT_BLOCKS[2],
+            HEADER, first_block, "02 · " + '"' * len(plan.parents[1].title), SHORT_BLOCKS[2],
         )))
-        report, = reports.items
-        assert report.detail is not None
-        self.assertEqual((report.detail.failure_code, report.detail.parent_slot,
-                          report.detail.parent_count, report.detail.child_count),
-                         ("render_limit", 2, 1, 0))
+        self.assertLessEqual(len(result.events[0].model_dump_json().encode("utf-8")), cap)
+        self.assertEqual(reports.items, [])
 
     async def test_preserves_original_object_when_every_parent_is_unchanged_or_fails(self) -> None:
         # Given complete unchanged replies or independent expected failures for every parent.

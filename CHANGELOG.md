@@ -24,6 +24,15 @@
   durable events and checkpoints unchanged; completion remains outside the fetch
   deadline and retains cancellation drain and unexpected-fault propagation.
 
+#### Fixed
+
+- Polymarket now shortens every parent title and selected market label before
+  allocating shared display space. Original text exceeding the display budget can
+  be rescued by valid replacements, and cached titles are allocated against the
+  current observation. All successful sibling replacements contribute before
+  final limits and parent-local fallback are evaluated. Persisted messages,
+  checkpoint format, identities and unchanged-ID suppression remain unchanged.
+
 ### 2026-12-02
 
 #### Added

@@ -10,6 +10,7 @@ from relay_engine.domain.polymarket_rendering import (
     ParentTitleSlot,
     PolymarketRenderPlan,
     PreparedObservation,
+    PreparedPolymarketCandidates,
 )
 from tests.sources.polymarket_summary_fixture import assert_rich_content
 
@@ -113,6 +114,15 @@ def assert_expected_batch(batch: SourceBatch, text: str) -> None:
     assert batch == expected.model_copy(update={"events": (
         expected.events[0].model_copy(update={"content": content}),
     )})
+
+
+def prepared_candidates(prepared: PreparedObservation) -> PreparedPolymarketCandidates:
+    assert prepared.render_plan is not None
+    event, = prepared.original_batch.events
+    assert event.external_id is not None
+    return PreparedPolymarketCandidates(
+        prepared.render_plan, event.external_id, prepared.original_batch.checkpoint,
+    )
 
 
 class RecordingService:

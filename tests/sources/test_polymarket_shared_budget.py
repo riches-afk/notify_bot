@@ -80,7 +80,7 @@ class PolymarketSharedBudgetTests(IsolatedAsyncioTestCase):
                     observation = await source.fetch_observation(None)
                 finally:
                     await source.aclose()
-                # Then the oversized block is absent from both the input event and frozen plan.
+                # Then output omits the oversized block while candidates retain its original labels.
                 self.assertEqual(digest_text(observation.original_batch), (
                     "Polymarket \u00b7 TOP 10\n\n01 \u00b7 Large details "
                     "(https://polymarket.com/event/signal-arrival)\n\n02 \u00b7 Signal arrival "
@@ -89,8 +89,10 @@ class PolymarketSharedBudgetTests(IsolatedAsyncioTestCase):
                     "- Will the signal arrive? \u2014 25.50%"
                 ))
                 assert observation.render_plan is not None
-                self.assertEqual(observation.render_plan.parents[0].children, ())
-                self.assertEqual(observation.render_plan.parents[0].detail_lines, ())
+                child, = observation.render_plan.parents[0].children
+                self.assertEqual(child.label, unit * count)
+                self.assertEqual(observation.render_plan.parents[0].detail_lines,
+                                 ("Vol\uff1a120.5 \u00b7 Mkts\uff1a1/1",))
                 self.assertLessEqual(len(
                     observation.original_batch.events[0].model_dump_json().encode("utf-8"),
                 ), MAX_EVENT_BYTES)
@@ -187,7 +189,7 @@ class PolymarketSharedBudgetTests(IsolatedAsyncioTestCase):
         self.assertEqual(digest_text(observation.original_batch), expected)
         assert observation.render_plan is not None
         self.assertEqual([len(parent.children) for parent in observation.render_plan.parents],
-                         [1, 0, 1])
+                          [1, 1, 1])
 
     async def test_uses_configured_pool_when_returned_page_is_empty(self) -> None:
         # Given empty pages whose header and message fit only some configured products.

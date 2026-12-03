@@ -1,7 +1,18 @@
+import json
 from dataclasses import dataclass, field, replace
+from typing import assert_never
+
+from pydantic import ValidationError
 
 from relay_engine.domain.errors import ValueConstraintError
-from relay_engine.domain.models import SourceBatch, TextContent, TextPresentation, TextSpan
+from relay_engine.domain.models import (
+    JsonValue,
+    SourceBatch,
+    SourceEvent,
+    TextContent,
+    TextPresentation,
+    TextSpan,
+)
 from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket_types import SummaryKind
 
@@ -65,6 +76,20 @@ class PreparedObservation:
 
 
 @dataclass(frozen=True, slots=True)
+class PreparedPolymarketCandidates:
+    render_plan: PolymarketRenderPlan
+    external_id: str
+    checkpoint: JsonValue = field(repr=False)
+
+    @property
+    def original_batch(self) -> SourceBatch:
+        return SourceBatch(
+            events=(allocate_plan(self.render_plan, self.external_id),),
+            has_checkpoint=True, checkpoint=self.checkpoint,
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class ChildTitleReplacement:
     ordinal: int
     label: str = field(repr=False)
@@ -78,13 +103,13 @@ class ParentTitleReplacement:
 
 
 def render_replacements(
-    observation: PreparedObservation, replacements: tuple[ParentTitleReplacement, ...],
+    observation: PreparedObservation | PreparedPolymarketCandidates,
+    replacements: tuple[ParentTitleReplacement, ...],
 ) -> SourceBatch:
-    """Replace validated titles in frozen slots; size failures raise SourceError('limit')."""
+    """Apply complete title replacements before allocating whole detail blocks."""
     plan = observation.render_plan
-    original = observation.original_batch
     if plan is None:
-        return original
+        return observation.original_batch
     if tuple(item.ordinal for item in replacements) != tuple(
         parent.ordinal for parent in plan.parents
     ):
@@ -99,12 +124,67 @@ def render_replacements(
             parent.children, replacement.children, strict=True,
         ))
         parents.append(replace(parent, title=replacement.title, children=children))
-    content = replace(plan, parents=tuple(parents)).render_content()
+    replaced = replace(plan, parents=tuple(parents))
+    match observation:
+        case PreparedObservation(original_batch=original):
+            metadata: SourceEvent | str = original.events[0]
+        case PreparedPolymarketCandidates(external_id=identifier):
+            metadata = identifier
+        case unreachable:
+            assert_never(unreachable)
+    event = allocate_plan(replaced, metadata)
+    match observation:
+        case PreparedObservation(original_batch=original):
+            if event.content == original.events[0].content:
+                return original
+            return original.model_copy(update={"events": (event, *original.events[1:])})
+        case PreparedPolymarketCandidates(checkpoint=checkpoint):
+            return SourceBatch(events=(event,), has_checkpoint=True, checkpoint=checkpoint)
+        case unreachable:
+            assert_never(unreachable)
+
+
+def replacement_expands_base(parent: ParentTitleSlot, replacement: ParentTitleReplacement) -> bool:
+    original = json.dumps(parent.title, ensure_ascii=False)
+    changed = json.dumps(replacement.title, ensure_ascii=False)
+    return (len(replacement.title.encode("utf-8")) > len(parent.title.encode("utf-8"))
+            or len(changed.encode("utf-8")) > len(original.encode("utf-8")))
+
+
+def allocate_plan(plan: PolymarketRenderPlan, metadata: SourceEvent | str) -> SourceEvent:
+    admitted = replace(plan, parents=tuple(
+        replace(parent, children=(), detail_lines=()) for parent in plan.parents
+    ))
+    event = _render_event(admitted, metadata)
+    for position, parent in enumerate(plan.parents):
+        candidate = replace(admitted, parents=(
+            *admitted.parents[:position], parent, *admitted.parents[position + 1:],
+        ))
+        try:
+            expanded = _render_event(candidate, metadata)
+        except SourceError:
+            continue
+        admitted, event = candidate, expanded
+    return event
+
+
+def _render_event(plan: PolymarketRenderPlan, metadata: SourceEvent | str) -> SourceEvent:
+    content = plan.render_content()
     if len(content.text.encode("utf-8")) > plan.max_text_bytes:
         raise SourceError("limit")
-    event = original.events[0].model_copy(update={"content": content})
+    try:
+        match metadata:
+            case str():
+                event = SourceEvent(external_id=metadata, content=content)
+            case SourceEvent():
+                event = SourceEvent(
+                    external_id=metadata.external_id, occurred_at=metadata.occurred_at,
+                    content=content, attributes=metadata.attributes,
+                )
+            case unreachable:
+                assert_never(unreachable)
+    except ValidationError:
+        raise SourceError("limit") from None
     if len(event.model_dump_json().encode("utf-8")) > plan.max_event_bytes:
         raise SourceError("limit")
-    if event.content == original.events[0].content:
-        return original
-    return original.model_copy(update={"events": (event, *original.events[1:])})
+    return event
