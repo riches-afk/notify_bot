@@ -1,6 +1,10 @@
+import errno
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal, assert_never
 from unittest.mock import patch
 
 import pytest
@@ -8,10 +12,43 @@ import pytest
 from relay_engine.contracts.ctrl_process import ProcessError, ProcessExit
 from relay_engine.domain.ctrl_state import CtrlChild
 from relay_engine.domain.ctrl_values import CtrlBusy
+from relay_engine.infrastructure import ctrl_pidfd
 from relay_engine.infrastructure.ctrl_files import CtrlLock
 from relay_engine.infrastructure.ctrl_process import CtrlProcesses
 from relay_engine.infrastructure.runtime_identity import process_identity
-from tests.infrastructure.ctrl_process_fixture import running_child
+from tests.infrastructure.ctrl_process_fixture import FixtureChild, running_child
+from tests.infrastructure.test_ctrl_process_diagnostics import FalsyInterrupt
+
+type ProcessProbe = Literal['open', 'owned_wait', 'physical_exit', 'preflight']
+
+
+@contextmanager
+def pidfd_close_failure() -> Iterator[None]:
+    original = os.close
+
+    def close(descriptor: int) -> None:
+        pidfd = os.readlink(f'/proc/self/fd/{descriptor}') == 'anon_inode:[pidfd]'
+        original(descriptor)
+        if pidfd:
+            raise OSError(errno.EIO, 'CANARY pidfd close')
+
+    with patch('os.close', close):
+        yield
+
+
+def probe_process(owner: ProcessProbe, fixture: FixtureChild) -> None:
+    match owner:
+        case 'open':
+            with fixture.processes.open('launch-1'):
+                return
+        case 'owned_wait':
+            fixture.child.wait(0)
+        case 'physical_exit':
+            ctrl_pidfd.physical_exit(process_identity(fixture.child.pid), os.geteuid())
+        case 'preflight':
+            fixture.processes.preflight()
+        case unreachable:
+            assert_never(unreachable)
 
 
 def test_observes_physical_exit_when_owned_child_holds_reservation(tmp_path: Path) -> None:
@@ -77,6 +114,8 @@ def test_refuses_signal_when_identity_changes_at_pidfd_open(
               pytest.raises(ProcessError) as raised, fixture.processes.open('launch-1') as handle):
             handle.terminate()
         assert raised.value.category == 'identity'
+        assert raised.value.diagnostic is not None
+        assert raised.value.diagnostic.code == 'process_identity_mismatch'
         send.assert_not_called()
         assert fixture.child.wait(0) is None
 
@@ -92,6 +131,8 @@ def test_closes_handle_when_wait_is_interrupted_without_stopping_child(tmp_path:
         with pytest.raises(ProcessError) as raised:
             handle.terminate()
         assert raised.value.category == 'handle'
+        assert raised.value.diagnostic is not None
+        assert raised.value.diagnostic.code == 'process_handle_failed'
 
 
 def test_refuses_open_when_registered_child_has_physically_exited(tmp_path: Path) -> None:
@@ -122,6 +163,9 @@ def test_refuses_handle_when_pidfd_reports_exit_during_verification(tmp_path: Pa
               fixture.processes.open('launch-1') as handle):
             handle.terminate()
         assert raised.value.category == 'exited'
+        assert raised.value.diagnostic is not None
+        assert raised.value.diagnostic.code == 'process_exited'
+        assert raised.value.diagnostic.effects.physical_exit is True
         send.assert_not_called()
         assert fixture.child.wait(0) is None
 
@@ -150,3 +194,75 @@ def test_reaps_child_when_no_owned_wait_was_requested(tmp_path: Path) -> None:
         with pytest.raises(ChildProcessError):
             os.waitpid(fixture.child.pid, os.WNOHANG)
         assert fixture.child.wait(0) == ProcessExit(23)
+
+
+@pytest.mark.parametrize('owner', ['open', 'owned_wait', 'physical_exit', 'preflight'])
+def test_preserves_falsy_interrupt_when_pidfd_cleanup_also_fails(
+    tmp_path: Path, owner: ProcessProbe,
+) -> None:
+    # Given a real child and an interruption at the pidfd polling boundary.
+    primary = FalsyInterrupt()
+    with running_child(tmp_path) as fixture:
+        # When closing that pidfd also fails; Then the original falsy interrupt survives.
+        with (pidfd_close_failure(),
+              patch('selectors.EpollSelector.select', side_effect=primary),
+              pytest.raises(FalsyInterrupt) as raised):
+            probe_process(owner, fixture)
+        assert raised.value is primary
+
+
+@pytest.mark.parametrize('owner', ['open', 'owned_wait', 'physical_exit', 'preflight'])
+def test_preserves_wait_diagnosis_when_pidfd_cleanup_also_fails(
+    tmp_path: Path, owner: ProcessProbe,
+) -> None:
+    # Given denied polling and a distinct IO failure during physical descriptor close.
+    with running_child(tmp_path) as fixture:
+        # When both fail; Then the polling diagnosis and its permission cause win.
+        with (pidfd_close_failure(),
+              patch('selectors.EpollSelector.select',
+                    side_effect=PermissionError(errno.EACCES, 'CANARY poll')),
+              pytest.raises(ProcessError) as raised):
+            probe_process(owner, fixture)
+        assert raised.value.diagnostic is not None
+        assert raised.value.diagnostic.code == 'process_wait_failed'
+        assert raised.value.diagnostic.os_cause == 'permission_denied'
+
+
+@pytest.mark.parametrize('owner', ['open', 'owned_wait', 'physical_exit', 'preflight'])
+def test_reports_close_diagnosis_when_only_pidfd_cleanup_fails(
+    tmp_path: Path, owner: ProcessProbe,
+) -> None:
+    # Given a successful process observation and a failing physical descriptor close.
+    with running_child(tmp_path) as fixture:
+        # When cleanup alone fails; Then report close rather than wait, identity or capability.
+        with pidfd_close_failure(), pytest.raises(ProcessError) as raised:
+            probe_process(owner, fixture)
+        diagnostic = raised.value.diagnostic
+        assert diagnostic is not None
+        assert diagnostic.code == 'process_handle_failed'
+        assert diagnostic.operation == 'close'
+        assert diagnostic.os_cause == 'io_error'
+        assert 'CANARY' not in diagnostic.model_dump_json()
+
+
+def test_preserves_caller_interrupt_when_open_handle_close_also_fails(tmp_path: Path) -> None:
+    # Given a verified handle and an unrelated falsy caller interruption.
+    primary = FalsyInterrupt()
+    with running_child(tmp_path) as fixture:
+        # When caller unwinding and physical close both fail; Then close does not own the error.
+        with (pidfd_close_failure(), pytest.raises(FalsyInterrupt) as raised,
+              fixture.processes.open('launch-1') as handle):
+            raise primary
+        assert raised.value is primary
+        assert handle.active is False
+
+
+def test_preserves_identity_diagnosis_when_observation_close_also_fails(tmp_path: Path) -> None:
+    # Given a real process whose observed UID differs from the required UID.
+    with running_child(tmp_path) as fixture:
+        expected = process_identity(fixture.child.pid)
+        # When identity validation and physical close fail; Then preserve the identity diagnosis.
+        with pidfd_close_failure(), pytest.raises(ProcessError) as raised:
+            ctrl_pidfd.physical_exit(expected, os.geteuid() + 1)
+        assert raised.value.diagnostic is not None
+        assert raised.value.diagnostic.code == 'process_identity_mismatch'
