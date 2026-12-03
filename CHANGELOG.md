@@ -17,6 +17,10 @@
 - CLI and managed-child failures retain audited configuration, storage, delivery
   and Matrix details while preserving existing output channels and exit statuses.
   Configuration reports exclude arbitrary input keys, values and environment names.
+- Added descriptor-bound local repair plans for eligible missing directories,
+  first-use controller initialization and in-place private-mode correction.
+  Plans recheck identities and admission locks, retain partial-work receipts and
+  refuse unsafe links, lost established locks and existing Matrix identity state.
 
 #### Fixed
 
