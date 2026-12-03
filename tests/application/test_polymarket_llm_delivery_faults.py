@@ -3,7 +3,9 @@ import sqlite3
 from contextlib import closing
 from unittest.mock import patch
 
+from relay_engine.contracts.polling import PollingReport
 from relay_engine.domain.inbox import StorageError
+from relay_engine.domain.polling import SourceError
 from tests.application.polymarket_llm_delivery_data import (
     CHECKPOINT,
     IDENTITY,
@@ -17,7 +19,8 @@ from tests.sources.polymarket_fixture import response
 class PolymarketLlmDeliveryFaultTests(PolymarketLlmDeliveryFixture):
     async def test_propagates_original_fault_when_completion_fails_unexpectedly(self) -> None:
         # Given a programming fault or a timeout not owned by the summary deadline.
-        for fault in (RuntimeError("programming-canary"), TimeoutError("foreign-timeout-canary")):
+        for fault in (RuntimeError("programming-canary"), TimeoutError("foreign-timeout-canary"),
+                      SourceError("request"), SourceError("limit")):
             with self.subTest(fault=type(fault)):
                 self.service.error = fault
                 self.server.enqueue(response(election_page()))
@@ -56,19 +59,28 @@ class PolymarketLlmDeliveryFaultTests(PolymarketLlmDeliveryFixture):
 
     async def test_propagates_observer_fault_when_fallback_reporting_raises(self) -> None:
         # Given invalid model output and a faulty configured report observer.
-        fault = RuntimeError("observer-canary")
         self.service.text = "{"
-        self.server.enqueue(response(election_page()))
-        # When the fallback observer raises inside the native completion path.
-        with (patch.object(self.reports, "emit", side_effect=fault),
-              self.assertRaises(RuntimeError) as raised):
-            async with self.scope(self.configure()):
-                await self.poll()
-        # Then the original observer failure escapes without fabricating committed success.
-        self.assertIs(raised.exception, fault)
-        self.assert_counts(0, 0)
-        self.assertEqual(len(self.service.calls), 1)
-        self.assertEqual(self.clients.clients[-1].sent, [])
+        original_emit = self.reports.emit
+        for fault in (RuntimeError("observer-canary"), SourceError("request"),
+                      SourceError("limit")):
+            with self.subTest(fault=type(fault), code=str(fault)):
+                self.server.enqueue(response(election_page()))
+
+                def fail_fallback(report: PollingReport, error: Exception = fault) -> None:
+                    if report.code == "summary_shortening_fallback":
+                        raise error
+                    original_emit(report)
+
+                # When only the fallback observer raises inside native completion.
+                with (patch.object(self.reports, "emit", side_effect=fail_fallback),
+                      self.assertRaises(type(fault)) as raised):
+                    async with self.scope(self.configure()):
+                        await self.poll()
+                # Then the same fault escapes without a fabricated poll_failed report.
+                self.assertIs(raised.exception, fault)
+                self.assert_counts(0, 0)
+                self.assertEqual(self.reports.items, [])
+                self.assertEqual(self.clients.clients[-1].sent, [])
 
     async def test_drains_without_commit_when_native_completion_is_cancelled(self) -> None:
         # Given an admitted inference that holds its physical cancellation cleanup.

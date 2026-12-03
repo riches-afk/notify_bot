@@ -15,6 +15,7 @@ from relay_engine.application.polling import open_polling
 from relay_engine.application.polling_session import PollingSession
 from relay_engine.application.streaming import open_streaming
 from relay_engine.domain.models import DeliveryRequest, InboundMessage, TextContent
+from relay_engine.domain.polling import SourceError
 from relay_engine.domain.polymarket import PolymarketSettings
 from relay_engine.infrastructure.config import ParsedConfiguration, parse_configuration
 from relay_engine.infrastructure.registry import Registry, builtin_registry
@@ -40,7 +41,7 @@ class PolymarketLlmDeliveryFixture(IsolatedAsyncioTestCase):
                 self.texts: list[str] = []
                 self.complete_reply = True
                 self.finish_reason: Literal["stop", "length"] = "stop"
-                self.error: LlmError | RuntimeError | TimeoutError | None = None
+                self.error: LlmError | RuntimeError | TimeoutError | SourceError | None = None
                 self.blocked = False
                 self.entered = asyncio.Event()
                 self.cancelled = asyncio.Event()

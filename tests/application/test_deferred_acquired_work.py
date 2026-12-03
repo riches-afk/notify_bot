@@ -6,7 +6,7 @@ from relay_engine.contracts.polling import PollingReport
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.inbox import StorageError
 from relay_engine.domain.models import TextContent
-from relay_engine.domain.polling import SourceError
+from relay_engine.domain.polling import SourceError, SourceFinalizationError
 from tests.application.deferred_acquired_work_fixture import (
     ControlledDeferredAcquisition,
     DeferredAcquiredWorkFixture,
@@ -63,7 +63,7 @@ class DeferredAcquiredWorkTests(DeferredAcquiredWorkFixture):
     async def test_reports_poll_failed_when_deferred_completion_exceeds_budget(self) -> None:
         """Given a saved cursor; When completion raises limit; Then retain durable state."""
         await self.seed_checkpoint("before")
-        self.work.error = SourceError("limit")
+        self.work.error = SourceFinalizationError()
         self.work.release.set()
 
         await self.deferred_runner().run_once()
@@ -79,7 +79,8 @@ class DeferredAcquiredWorkTests(DeferredAcquiredWorkFixture):
         await self.seed_checkpoint("before")
         self.work.release.set()
         errors = (RuntimeError("completion defect"), TimeoutError("unowned timeout"),
-                  StorageError("full"), ValueConstraintError("completion defect"))
+                  StorageError("full"), ValueConstraintError("completion defect"),
+                  SourceError("request"), SourceError("limit"))
 
         for error in errors:
             with self.subTest(error=type(error)):
@@ -99,7 +100,7 @@ class DeferredAcquiredWorkTests(DeferredAcquiredWorkFixture):
     ) -> None:
         """Given a late limit fault; When cancelled twice; Then drain and raise cancellation."""
         await self.seed_checkpoint("before")
-        self.work.error = SourceError("limit")
+        self.work.error = SourceFinalizationError()
         runner = self.deferred_runner()
         running = await self.begin(runner)
 

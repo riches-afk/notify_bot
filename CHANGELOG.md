@@ -34,6 +34,9 @@
   current observation. All successful sibling replacements contribute before
   final limits and parent-local fallback are evaluated. Persisted messages,
   checkpoint format, identities and unchanged-ID suppression remain unchanged.
+- Deferred completion recovers only renderer-owned size-limit errors. Unexpected
+  service and observer `SourceError` faults propagate with their original identity
+  instead of being converted to ordinary polling failures.
 
 ### 2026-12-02
 

@@ -31,6 +31,11 @@ class SourceError(Exception):
 
 
 @dataclass(slots=True)
+class SourceFinalizationError(SourceError):
+    code: Literal["limit"] = "limit"
+
+
+@dataclass(slots=True)
 class SchedulerError(Exception):
     code: SchedulerErrorCode
 

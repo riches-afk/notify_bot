@@ -13,7 +13,7 @@ from relay_engine.domain.models import (
     TextPresentation,
     TextSpan,
 )
-from relay_engine.domain.polling import SourceError
+from relay_engine.domain.polling import SourceFinalizationError
 from relay_engine.domain.polymarket_types import SummaryKind
 
 
@@ -162,7 +162,7 @@ def allocate_plan(plan: PolymarketRenderPlan, metadata: SourceEvent | str) -> So
         ))
         try:
             expanded = _render_event(candidate, metadata)
-        except SourceError:
+        except SourceFinalizationError:
             continue
         admitted, event = candidate, expanded
     return event
@@ -171,7 +171,7 @@ def allocate_plan(plan: PolymarketRenderPlan, metadata: SourceEvent | str) -> So
 def _render_event(plan: PolymarketRenderPlan, metadata: SourceEvent | str) -> SourceEvent:
     content = plan.render_content()
     if len(content.text.encode("utf-8")) > plan.max_text_bytes:
-        raise SourceError("limit")
+        raise SourceFinalizationError()
     try:
         match metadata:
             case str():
@@ -184,7 +184,7 @@ def _render_event(plan: PolymarketRenderPlan, metadata: SourceEvent | str) -> So
             case unreachable:
                 assert_never(unreachable)
     except ValidationError:
-        raise SourceError("limit") from None
+        raise SourceFinalizationError() from None
     if len(event.model_dump_json().encode("utf-8")) > plan.max_event_bytes:
-        raise SourceError("limit")
+        raise SourceFinalizationError()
     return event

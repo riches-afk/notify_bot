@@ -10,7 +10,7 @@ from relay_engine.contracts.polling import PollingReport, PollingReporter, Polli
 from relay_engine.contracts.source import PollingSource
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.inbox import DedupPolicy
-from relay_engine.domain.polling import PollBinding, SourceError
+from relay_engine.domain.polling import PollBinding, SourceError, SourceFinalizationError
 from relay_engine.domain.repository import BatchCommit
 
 
@@ -115,7 +115,7 @@ class SourceRunner:
             case DeferredWork():
                 try:
                     batch = await _cancellable(work.complete())
-                except SourceError as error:
+                except SourceFinalizationError as error:
                     self._reporter.emit(PollingReport(source_id, "poll_failed", reason=error.code))
                     return
             case unreachable:
