@@ -32,6 +32,11 @@
 - Cold controller forwarding resolves explicit or existing saved configuration
   without initializing controller directories, taking operation admission or
   hiding the selected command behind unrelated controller-state damage.
+- Readiness, start, stop and recovery reports retain concrete observation blockers,
+  freshness measured at the original sample, safe launch-log references and
+  observed effects. Storage and unexpected probe failures propagate rather than
+  appearing as pending; successful-report defaults and persisted formats remain
+  compatible.
 
 #### Fixed
 

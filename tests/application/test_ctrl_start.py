@@ -237,6 +237,9 @@ def test_keeps_original_error_when_interruption_recording_is_interrupted(tmp_pat
         assert raised.value is failure
         state = files.read(CtrlState)
         assert state is not None and state.phase == 'registering'
+        assert failure.diagnostic is not None
+        assert failure.diagnostic.code == 'process_spawn_failed'
+        assert failure.diagnostic.effects.child_spawned is None
 
 
 def test_rejects_changed_yaml_when_spawned_child_has_not_registered(tmp_path: Path) -> None:

@@ -1,21 +1,36 @@
 import asyncio
 import sys
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from pathlib import Path
 from time import time_ns
+from typing import assert_never
 
+from relay_engine.application.ctrl_lifecycle_diagnostics import (
+    completed_exit,
+    lifecycle_diagnostic,
+    observation_deadline,
+    process_observation,
+    retain_failure,
+    with_effects,
+)
 from relay_engine.application.ctrl_preparation import (
     prepare_start,
     workspace_path,
 )
-from relay_engine.application.ctrl_readiness import read_start_readiness
+from relay_engine.application.ctrl_readiness import observe_start_readiness
 from relay_engine.contracts.ctrl_process import (
     ChildProcess,
     ProcessController,
     ProcessError,
     ProcessExit,
+)
+from relay_engine.domain.ctrl_diagnostics import (
+    CtrlDiagnostic,
+    ObservationDetail,
+    ObservedEffects,
+    RecordDetail,
 )
 from relay_engine.domain.ctrl_state import CtrlChild, CtrlIntent, CtrlState, CtrlStopRequest
 from relay_engine.domain.ctrl_values import CtrlBusy, CtrlError, CtrlPhase
@@ -40,12 +55,14 @@ class StartResult:
     ready: bool = False
     child: CtrlChild | None = None
     exit: ProcessExit | None = None
+    diagnostic: CtrlDiagnostic | None = field(default=None, kw_only=True)
 
 
 class ManagedStart:
     def __init__(self, files: CtrlFiles, processes: ProcessController | None = None) -> None:
         self.files = files
         self.processes = CtrlProcesses(files) if processes is None else processes
+        self.effects = ObservedEffects(child_spawned=False, signal_sent=False)
 
     def _phase(self, state: CtrlState, phase: CtrlPhase, lock: CtrlLock) -> CtrlState:
         updated = CtrlState(
@@ -55,16 +72,21 @@ class ManagedStart:
             interrupted_from=state.phase if phase == 'interrupted' else None,
         )
         self.files.write(updated, lock)
+        self.effects = self.effects.model_copy(update={'controller_state_written': True})
         return updated
 
     def _existing(self, state: CtrlState, request: StartRequest) -> None:
         intent = self.files.read(CtrlIntent, launch_id=state.launch_id)
         if intent is None:
-            raise CtrlError('record')
+            raise CtrlError('record', diagnostic=lifecycle_diagnostic(
+                RecordDetail(code='record_inconsistent'), 'intent_record'))
         if intent.config_path != str(workspace_path(self.files, request.config_path)):
-            raise CtrlError('binding')
-        with self.files.lock('reservation', launch_id=state.launch_id):
-            return
+            raise CtrlError('binding', diagnostic=lifecycle_diagnostic(
+                RecordDetail(code='record_binding_mismatch'), 'config_file', 'configuration'))
+        with self.files.lock('reservation', launch_id=state.launch_id) as reservation:
+            self.effects = self.effects.model_copy(update={
+                'reservation_released': not isinstance(reservation, CtrlBusy),
+            })
 
     def _settle(
         self, state: CtrlState, phase: CtrlPhase, lock: CtrlLock | None = None,
@@ -96,23 +118,42 @@ class ManagedStart:
         lock: CtrlLock | None = None,
     ) -> StartResult:
         loop = asyncio.get_running_loop()
+        budget = max(0, deadline - loop.time())
         while True:
             if owned is not None:
                 exited = owned.wait(0)
                 if exited is not None:
                     with self.files.lock('reservation', launch_id=state.launch_id) as reservation:
                         if not isinstance(reservation, CtrlBusy):
-                            return StartResult(self._settle(state, 'exited', lock), exit=exited)
+                            return StartResult(self._settle(state, 'exited', lock), exit=exited,
+                                               diagnostic=completed_exit(exited, self.effects))
             try:
-                child = await read_start_readiness(self.files, self.processes, state.launch_id)
+                readiness = await observe_start_readiness(
+                    self.files, self.processes, state.launch_id,
+                )
             except ProcessError as error:
-                if error.category not in ('identity', 'exited'):
-                    raise
-                child = None
+                match error.category:
+                    case 'identity' | 'exited':
+                        readiness = process_observation(error)
+                    case 'capability' | 'spawn' | 'handle' | 'wait' | 'signal':
+                        raise
+                    case unreachable:
+                        assert_never(unreachable)
+            child: CtrlChild | None
+            diagnostic: CtrlDiagnostic | None
+            match readiness:
+                case CtrlDiagnostic() as diagnostic:
+                    child = None
+                case CtrlChild() as child:
+                    diagnostic = None
+                case unreachable_readiness:
+                    assert_never(unreachable_readiness)
             remaining = deadline - loop.time()
             if remaining <= 0:
                 return StartResult(
                     state, child=self.files.read(CtrlChild, launch_id=state.launch_id),
+                    diagnostic=with_effects(observation_deadline(diagnostic, state.phase, budget),
+                                            self.effects),
                 )
             if child is not None:
                 observed = state if owned is None else self._settle(state, 'running', lock)
@@ -134,14 +175,20 @@ class ManagedStart:
             self.files.create_launch(intent.launch_id, lock)
             self.files.write(intent, lock)
             self.files.write(state, lock)
+            self.effects = self.effects.model_copy(update={'controller_state_written': True})
             state = self._phase(state, 'registering', lock)
+            self.effects = self.effects.model_copy(update={'child_spawned': None})
             owned = self.processes.spawn(intent.launch_id)
+            self.effects = self.effects.model_copy(update={'child_spawned': True})
             state = self._phase(state, 'starting', lock)
             completed = True
             return state, owned
         finally:
             if not completed:
                 primary = sys.exception()
+                retain_failure(primary, with_effects(lifecycle_diagnostic(
+                    ObservationDetail(code='observation_unavailable'), 'process', 'spawn'),
+                    self.effects))
                 try:
                     self._interrupt(state, lock)
                 finally:
@@ -161,6 +208,8 @@ class ManagedStart:
         finally:
             if not completed:
                 primary = sys.exception()
+                retain_failure(primary, with_effects(lifecycle_diagnostic(
+                    ObservationDetail(code='observation_unavailable')), self.effects))
                 try:
                     self._interrupt(state, lock)
                 finally:
@@ -172,6 +221,7 @@ class ManagedStart:
         owned: ChildProcess | None = None
         created = False
         completed = False
+        self.effects = ObservedEffects(child_spawned=False, signal_sent=False)
         try:
             with self.files.lock() as lock:
                 if isinstance(lock, CtrlBusy):
@@ -197,6 +247,8 @@ class ManagedStart:
         finally:
             if not completed and created and state is not None:
                 primary = sys.exception()
+                retain_failure(primary, with_effects(lifecycle_diagnostic(
+                    ObservationDetail(code='observation_unavailable')), self.effects))
                 try:
                     self._interrupt(state)
                 finally:

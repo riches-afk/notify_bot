@@ -41,7 +41,7 @@ def test_preserves_finalizer_when_stop_times_out_and_is_repeated(tmp_path: Path)
 
         # When the first stop budget expires and a second stop reaches the finalizer.
         with (patch.object(VerifiedProcess, 'terminate', terminate),
-              patch('relay_engine.application.ctrl_lifecycle.matching_runtime',
+              patch('relay_engine.application.ctrl_lifecycle.observe_matching_runtime',
                     side_effect=AssertionError('stop read database readiness'))):
             first = asyncio.run(ManagedStop(files).stop(wait_seconds=0.1))
             assert gate.channel.recv(1) == b'F'
@@ -52,6 +52,11 @@ def test_preserves_finalizer_when_stop_times_out_and_is_repeated(tmp_path: Path)
         # Then Runtime cleanup and repeated SIGTERM have not ended physical lifetime.
         assert not first.stopped and not second.stopped
         assert second.phase == 'stopping' and second.exit is None
+        assert second.diagnostic is not None
+        assert second.diagnostic.code == 'observation_deadline'
+        assert second.diagnostic.effects.reservation_released is False
+        assert second.diagnostic.effects.signal_sent is True
+        assert second.diagnostic.effects.controller_state_written is True
         assert files.read(CtrlStopRequest, launch_id=launch) == saved
         gate.channel.sendall(b'Q')
         assert gate.channel.recv(1) == b'A'
@@ -225,6 +230,10 @@ def test_requires_reservation_release_when_pidfd_already_proves_exit(tmp_path: P
             result = await stopper.wait(wait_seconds=0.2)
             assert result.exit == ProcessExit(0)
             assert not result.stopped and not result.reservation_released
+            assert result.diagnostic is not None
+            assert result.diagnostic.resource.kind == 'reservation'
+            assert result.diagnostic.effects.physical_exit is True
+            assert result.diagnostic.effects.reservation_released is False
 
         # When pidfd reports exit while reservation remains held; Then shutdown stays pending.
         with patch.object(VerifiedProcess, 'wait', wait):

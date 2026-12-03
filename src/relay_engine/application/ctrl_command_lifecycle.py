@@ -17,9 +17,9 @@ from relay_engine.application.ctrl_syntax import LocalArguments
 from relay_engine.application.operations import read_database_status, read_operation_settings
 from relay_engine.contracts.ctrl_process import ProcessController
 from relay_engine.domain.errors import ConfigurationError
-from relay_engine.domain.inbox import StorageError
 from relay_engine.infrastructure.ctrl_files import CtrlFiles
 from relay_engine.infrastructure.ctrl_foreground import operation_reservation
+from relay_engine.infrastructure.database_binding import inspect_database_binding
 
 type LifecycleCommandKind = Literal['stop', 'wait', 'recover', 'process_status', 'reload']
 
@@ -70,12 +70,12 @@ class CommandLifecycle:
     async def _external(self, config: Path) -> ProcessReport:
         try:
             settings = read_operation_settings(workspace_path(self.files, config))
-            status = await read_database_status(
-                workspace_path(self.files, settings.database),
-                busy_timeout_ms=settings.busy_timeout_ms,
-            )
-        except (ConfigurationError, StorageError):
+        except ConfigurationError:
             return ProcessReport('unknown', next_action='check selected config with status')
+        database = workspace_path(self.files, settings.database)
+        if inspect_database_binding(database).existing is None:
+            return ProcessReport('unknown', next_action='check selected config with status')
+        status = await read_database_status(database, busy_timeout_ms=settings.busy_timeout_ms)
         if status.runtime is not None:
             return ProcessReport(
                 'external', ready=status.healthy,

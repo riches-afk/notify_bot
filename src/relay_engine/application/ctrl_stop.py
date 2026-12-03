@@ -1,13 +1,19 @@
 import asyncio
 import sys
-from contextlib import closing
 from dataclasses import replace
 from math import isfinite
 from time import time_ns
 from uuid import uuid4
 
 from relay_engine.application.ctrl_lifecycle import LifecycleResult, LockedLifecycle
-from relay_engine.contracts.ctrl_process import ProcessController
+from relay_engine.application.ctrl_lifecycle_diagnostics import (
+    lifecycle_diagnostic,
+    observation_deadline,
+    retain_failure,
+    with_effects,
+)
+from relay_engine.contracts.ctrl_process import ProcessController, ProcessError
+from relay_engine.domain.ctrl_diagnostics import ObservationDetail, ObservedEffects
 from relay_engine.domain.ctrl_state import CtrlState, CtrlStopRequest
 from relay_engine.domain.ctrl_values import CtrlBusy, CtrlError
 from relay_engine.domain.errors import ValueConstraintError
@@ -30,7 +36,8 @@ class ManagedStop:
         with self.files.lock() as lock:
             if isinstance(lock, CtrlBusy):
                 raise CtrlError('lock')
-            with closing(LockedLifecycle(self.files, self.processes, lock)) as lifecycle:
+            written = ObservedEffects()
+            with LockedLifecycle(self.files, self.processes, lock) as lifecycle:
                 lifecycle.released()
                 current = lifecycle.state
                 if current is not None and current.phase != 'exited':
@@ -41,7 +48,15 @@ class ManagedStop:
                         previous_launch_id=current.previous_launch_id,
                         interrupted_from=current.interrupted_from,
                     ), lock)
-            return await self.stop_locked(lock, wait_seconds=wait_seconds)
+                    written = ObservedEffects(controller_state_written=True)
+            try:
+                result = await self.stop_locked(lock, wait_seconds=wait_seconds)
+            except (CtrlError, ProcessError) as error:
+                retain_failure(error, with_effects(lifecycle_diagnostic(
+                    ObservationDetail(code='observation_unavailable'), 'process', 'stop'), written))
+                raise
+            return replace(result, diagnostic=(None if result.diagnostic is None else
+                                               with_effects(result.diagnostic, written)))
 
     async def wait(self, *, wait_seconds: float = 60) -> LifecycleResult:
         _budget(wait_seconds)
@@ -63,7 +78,7 @@ class ManagedStop:
         _budget(wait_seconds)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait_seconds
-        with closing(LockedLifecycle(self.files, self.processes, lock)) as lifecycle:
+        with LockedLifecycle(self.files, self.processes, lock) as lifecycle:
             lifecycle.released()
             completed = False
             try:
@@ -81,24 +96,40 @@ class ManagedStop:
                 while True:
                     result = await lifecycle.observe(readiness=not request_stop)
                     if request_stop and lifecycle.handle is not None and not signaled:
-                        lifecycle.handle.terminate()
+                        lifecycle.effects = lifecycle.effects.model_copy(
+                            update={'signal_sent': None},
+                        )
+                        sent = lifecycle.handle.terminate()
+                        lifecycle.effects = lifecycle.effects.model_copy(
+                            update={'signal_sent': sent},
+                        )
                         signaled = True
                     if result.stopped or result.ready:
-                        result = replace(result, state=lifecycle.phase(result.phase))
+                        result = replace(result, state=lifecycle.phase(result.phase),
+                                         diagnostic=(None if result.diagnostic is None else
+                                             with_effects(result.diagnostic, lifecycle.effects)))
                         completed = True
                         return result
                     if result.phase == 'unknown' and lifecycle.child is not None:
-                        result = replace(result, state=lifecycle.phase('unknown'))
+                        result = replace(result, state=lifecycle.phase('unknown'),
+                                         diagnostic=(None if result.diagnostic is None else
+                                             with_effects(result.diagnostic, lifecycle.effects)))
                         completed = True
                         return result
                     remaining = deadline - loop.time()
                     if remaining <= 0:
                         completed = True
-                        return replace(result, state=lifecycle.state)
+                        diagnostic = observation_deadline(result.diagnostic, result.phase,
+                                                          wait_seconds)
+                        return replace(result, state=lifecycle.state,
+                                       diagnostic=with_effects(diagnostic, lifecycle.effects))
                     await asyncio.sleep(min(remaining, 0.05))
             finally:
                 if not completed:
                     primary = sys.exception()
+                    retain_failure(primary, with_effects(lifecycle_diagnostic(
+                        ObservationDetail(code='observation_unavailable'), 'process', 'stop'),
+                        lifecycle.effects))
                     try:
                         lifecycle.phase('interrupted')
                     finally:
