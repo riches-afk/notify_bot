@@ -6,10 +6,10 @@ from relay_engine.application.ctrl_command_reports import command_failure
 from relay_engine.application.ctrl_commands import CommandParsers, ControllerCommands
 from relay_engine.application.ctrl_forwarding import SessionSelection
 from relay_engine.application.ctrl_help import route_help
-from relay_engine.application.ctrl_syntax import CommandUsageError, outer_arguments
+from relay_engine.application.ctrl_setup import open_setup_files
+from relay_engine.application.ctrl_syntax import CommandUsageError, local_arguments, outer_arguments
 from relay_engine.contracts.ctrl_process import ProcessError
 from relay_engine.domain.ctrl_commands import find_command
-from relay_engine.infrastructure.ctrl_files import open_ctrl_files
 
 
 def invoke_controller(argv: Sequence[str] | None, parsers: CommandParsers) -> int:
@@ -24,12 +24,16 @@ def invoke_controller(argv: Sequence[str] | None, parsers: CommandParsers) -> in
     command = find_command(words) if words else None
     if words and command is None:
         raise CommandUsageError()
+    if command is not None:
+        local_arguments(command, words)
     try:
         if command is not None and command.path in COLD_COMMANDS:
             return ColdCommands(outer.workspace, parsers, SessionSelection(outer.config)).execute(
                 command, words,
             )
-        with open_ctrl_files(outer.workspace, create=True) as files:
+        with open_setup_files(outer.workspace) as files:
+            if files is None:
+                return 1
             commands = ControllerCommands(files, parsers, SessionSelection(
                 outer.config,
             ))

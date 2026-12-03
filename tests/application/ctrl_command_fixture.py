@@ -7,6 +7,8 @@ from tempfile import TemporaryDirectory
 from typing import Final
 from unittest import TestCase
 
+from relay_engine.infrastructure.ctrl_files import open_ctrl_files
+
 ROOT: Final = Path(__file__).resolve().parents[2]
 
 
@@ -30,6 +32,11 @@ class ControllerCase(TestCase):
             text=True, check=False, timeout=20,
         )
 
+    def establish_storage(self) -> None:
+        with open_ctrl_files(self.workspace, create=True):
+            pass
+
     def select_config(self) -> None:
+        self.establish_storage()
         result = self.invoke('config', 'use', 'runtime/config.json')
         self.assertEqual(result.returncode, 0, result.stderr)

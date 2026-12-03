@@ -41,6 +41,7 @@ class CtrlCommandsTests(ControllerCase):
         # Given an existing local path whose literal bytes include quotes and shell metacharacters.
         literal = self.config.with_name('配置 "literal" $HOME; never.json')
         self.config.rename(literal)
+        self.establish_storage()
         selected = self.invoke('config', 'use', str(literal.relative_to(self.workspace)))
         self.assertEqual(selected.returncode, 0, selected.stderr)
 
@@ -81,6 +82,7 @@ class CtrlCommandsTests(ControllerCase):
         """Given distinct files; When overriding; Then validate the explicit config."""
         bad = self.workspace / 'runtime/bad.json'
         bad.write_text('invalid: true', encoding='utf-8')
+        self.establish_storage()
         selected = self.invoke('config', 'use', 'runtime/bad.json')
         self.assertEqual(selected.returncode, 0, selected.stderr)
 

@@ -7,7 +7,8 @@ import pytest
 
 from relay_engine.domain.ctrl_state import CtrlSettings
 from relay_engine.infrastructure.ctrl_files import CtrlLock, open_ctrl_files
-from tests.application.ctrl_console_fixture import ConsoleLaunch, console_process, environment
+from tests.application.ctrl_console_fixture import ConsoleLaunch, environment
+from tests.application.ctrl_console_fixture import established_console_process as console_process
 
 
 @pytest.mark.parametrize('answer', [b'n\n', b'\x04'])

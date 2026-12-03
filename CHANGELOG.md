@@ -21,6 +21,11 @@
   first-use controller initialization and in-place private-mode correction.
   Plans recheck identities and admission locks, retain partial-work receipts and
   refuse unsafe links, lost established locks and existing Matrix identity state.
+- Mutable controller entry and console setup offer eligible storage repairs only
+  after displaying the failure and exact plan. Terminal input must be an exact
+  lowercase `y` line; refusal, EOF, interruption and nonterminal input do not
+  authorize changes. Successful repair finishes cleanup before one acquisition
+  retry and one original command dispatch.
 
 #### Changed
 

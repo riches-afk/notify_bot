@@ -32,6 +32,8 @@ class ControllingTerminalHangupTests(unittest.TestCase):
         config = workspace / 'runtime/config.yaml'
         config.write_text('schema_version: 1\nstorage: {sqlite_path: runtime/inbox.db}\n')
         config.chmod(0o600)
+        with open_ctrl_files(workspace, create=True):
+            pass
         descriptors_before = fd_snapshot()
         with subreaper(workspace), hangup_console(workspace) as console:
             terminal = console.terminal

@@ -2,7 +2,8 @@ import signal
 import termios
 from pathlib import Path
 
-from tests.application.ctrl_console_fixture import ConsoleLaunch, console_process
+from tests.application.ctrl_console_fixture import ConsoleLaunch
+from tests.application.ctrl_console_fixture import established_console_process as console_process
 
 
 def test_restores_console_without_password_leak_when_foreground_prompt_is_cancelled(

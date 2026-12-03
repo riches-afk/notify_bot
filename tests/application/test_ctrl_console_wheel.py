@@ -7,10 +7,10 @@ from zipfile import ZipFile
 from tests.application.ctrl_console_fixture import (
     ROOT,
     ConsoleLaunch,
-    console_process,
     environment,
     managed_workspace,
 )
+from tests.application.ctrl_console_fixture import established_console_process as console_process
 
 
 def test_opens_packaged_repl_when_actual_wheel_entrypoint_is_loaded(tmp_path: Path) -> None:

@@ -68,6 +68,7 @@ class CtrlConfigurationTests(ControllerCase):
         link.symlink_to(safe)
         hard = safe.with_name('hardlink.json')
         hard.hardlink_to(safe)
+        self.establish_storage()
         # When selecting unsafe references without reading contents.
         for path in (safe, link, hard, safe.parent):
             with self.subTest(name=path.name):

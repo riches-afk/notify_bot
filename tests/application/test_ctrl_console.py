@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from relay_engine.domain.ctrl_commands import find_command
+from relay_engine.infrastructure.ctrl_files import open_ctrl_files
 from tests.application.ctrl_console_fixture import environment, invoke
 
 
@@ -14,6 +15,8 @@ def test_runs_console_action_when_invoked_once_without_tty(
     tmp_path: Path, words: tuple[str, ...],
 ) -> None:
     # Given no engine or selected configuration.
+    with open_ctrl_files(tmp_path, create=True):
+        pass
     # When a real one-shot console action runs; Then it succeeds without opening a REPL/DB.
     result = invoke(tmp_path, *words)
     assert result.returncode == 0, result.stderr
@@ -51,7 +54,6 @@ def test_keeps_non_tty_bare_invocation_cold_when_no_command_is_supplied(tmp_path
 
 def test_clears_durable_history_when_longer_one_shot_command_is_used(tmp_path: Path) -> None:
     # Given a private history with an admitted command.
-    from relay_engine.infrastructure.ctrl_files import open_ctrl_files
     from relay_engine.infrastructure.ctrl_history import CtrlHistory
 
     with open_ctrl_files(tmp_path, create=True) as files:
