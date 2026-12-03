@@ -35,6 +35,16 @@ engine:
 stderr 输出 `invalid runtime configuration`，不附路径或操作系统错误原文。
 更早的参数、配置或所有权错误可能发生在 logger 建立前，不能要求启动失败总有 JSON 或日志文件。
 
+Controller command errors are reported to stderr even before an engine log exists. They retain
+`result`, `category` and `next_action`, with an additive `diagnostic` for the observed local
+cause and effects. Lifecycle reports may include a separate `log_reference` to captured
+launch output; it is not the configured engine JSON sink and does not prove the child is ready.
+Diagnostic paths are safe relative display references; unavailable details are omitted,
+not evidence of success or rollback. Typed `os_cause` values do not contain raw OS errors.
+The [controller guide](notify-bot-ctrl.md#controller-diagnostics-and-local-repair) explains
+the fields, permission examples and exact-`y` repair preview/receipt on stderr. Share only
+reviewed, necessary fields; controller diagnostics do not enable payload or SDK tracing.
+
 ## 选择级别
 
 常规引擎记录按 `DEBUG < INFO < WARNING < ERROR < CRITICAL` 阈值过滤，仅减少输出，
@@ -145,6 +155,10 @@ INFO 周期聚合包含 `observation_records_dropped_total`、`diagnostic_record
 
 1. 核对解释器、代码版本、工作目录和操作配置，记录退出码及安全错误类别。
    启动失败先查配置、目录所有权与权限；`config check` 成功不证明文件能打开或 provider 可用。
+   For controller errors, read `diagnostic.code`, `resource`, `stage` and `operation` before
+   acting on `next_action`; check `effects` and the repair receipt for changes already made.
+   A pending observation or unknown exit remains unproven. Use `process status`, `wait`
+   or `recover` as directed, without deleting locks or replaying a failed command.
 2. 无日志或无新增内容时，检查 `engine.log_file`、相对路径基准、级别阈值、空间与采集链路。
    不另起第二个 Runtime，不删除 `owner.lock` 或修改数据库来试探日志。
 3. 按[运行手册](operating-runbook.md)执行只读 `status`、`health`、`queue list`、`dlq list/show`。

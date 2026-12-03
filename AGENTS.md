@@ -75,7 +75,10 @@ configuration or replacing that snapshot; drain before close.
   resume and recovery never unlink/replace their locks. Interrupted deletion needs explicit retry and fresh
   confirmation; it never deletes or reroutes historical inbox work.
 - Matrix uses root `matrix.base_path` (default `runtime/matrix`, with `matrix: {}` valid), which must
-  preexist. Mutating run/start/login/resume operations create private `0700` child directories and `0600`
+  preexist for direct mutating provider operations. The controller may explicitly bootstrap a needed root
+  with exact lowercase `y` consent only when no Matrix clients, including disabled clients, are registered;
+  this never recreates existing identity crypto or lost historical locks.
+  Mutating run/start/login/resume operations create private `0700` child directories and `0600`
   files, never recreate lost crypto for an existing identity. Generated IDs are random 8-byte uint64 decimal
   strings, quoted in YAML/arguments, stable and never reused after retirement. Derive `credential/<id>.json`
   and `crypto/<id>/` paths; no client `credential_file` or `options.crypto_store_path`, global Matrix

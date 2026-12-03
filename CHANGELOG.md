@@ -46,6 +46,8 @@
   and replacement stages. Reports preserve safe configuration reasons and the
   first failure while recording only confirmed stop, signal and spawn effects;
   the original shared deadline and explicit recovery requirements are unchanged.
+- Updated controller, logging and operating guidance for diagnostic interpretation,
+  exact terminal consent, bounded repair scope and first-use Matrix-root creation.
 
 #### Fixed
 
