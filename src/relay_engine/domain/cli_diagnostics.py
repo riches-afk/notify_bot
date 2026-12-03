@@ -62,10 +62,19 @@ class ConfigurationReason(StrEnum):
     ROOM_REFERENCE = 'Matrix room reference is not supplied by ready credentials'
     PROXY_CREDENTIAL = 'proxy credential is unavailable'
     PROXY_ASCII = 'proxy credential must contain 1 to 255 ASCII bytes'
+    LEASE_MARGIN = 'must exceed timeout plus margin'
+    UNKNOWN_CLIENT = 'unknown client id'
+    UNKNOWN_TARGET = 'unknown target id'
+    SOURCE_PROXY = 'source plugin does not support the configured proxy'
+    CLIENT_PROXY = 'client plugin does not support the configured proxy'
+    PLUGIN_UNKNOWN = 'plugin is not registered'
 
 
 type ConfigurationField = Annotated[
-    str, Field(min_length=1, max_length=160, pattern=r'^[A-Za-z0-9_.]+$'),
+    str, Field(min_length=1, max_length=160, pattern=r'^[A-Za-z0-9_.-]+$'),
+]
+type EnvironmentName = Annotated[
+    str, Field(min_length=1, max_length=160, pattern=r'^[A-Za-z_][A-Za-z0-9_]*$'),
 ]
 type RetrySeconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
@@ -74,6 +83,7 @@ class ConfigurationDetail(DiagnosticValue):
     code: Literal['configuration_invalid'] = 'configuration_invalid'
     field: ConfigurationField
     reason: ConfigurationReason
+    environment_name: EnvironmentName | None = None
 
 
 class UnavailableConfigurationDetail(DiagnosticValue):
@@ -160,6 +170,9 @@ class CliDiagnostic(DiagnosticValue):
 
 def cli_diagnostic_summary(detail: CliDetail) -> str:
     match detail:
+        case ConfigurationDetail(field=field, reason=ConfigurationReason.SECRET_MISSING,
+                                 environment_name=str() as name):
+            return f'invalid configuration at {field}: environment variable {name} is unset'
         case ConfigurationDetail(field=field, reason=reason):
             return f'invalid configuration at {field}: {reason}'
         case UnavailableConfigurationDetail():

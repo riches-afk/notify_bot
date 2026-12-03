@@ -51,6 +51,12 @@ _CONFIGURATION_REASONS: Final[Mapping[str, frozenset[ConfigurationReason]]] = Ma
     'storage.sqlite_path': frozenset({ConfigurationReason.DATABASE_PATH}),
     'engine.log_file': frozenset({ConfigurationReason.LOG_OPEN}),
     'config.engine.log_file': frozenset({ConfigurationReason.VALUE_INVALID}),
+    'config.network.proxy': frozenset({ConfigurationReason.VALUE_INVALID}),
+    'config.network.proxy.url': frozenset({ConfigurationReason.VALUE_INVALID}),
+    'config.network.proxy.username_env': frozenset({ConfigurationReason.VALUE_INVALID}),
+    'config.network.proxy.password_env': frozenset({ConfigurationReason.VALUE_INVALID}),
+    'config.llm': frozenset({ConfigurationReason.VALUE_INVALID}),
+    'workers.delivery_lease_seconds': frozenset({ConfigurationReason.LEASE_MARGIN}),
     'matrix.base_path': frozenset({ConfigurationReason.ROOT_REQUIRED}),
     'matrix_credentials': frozenset({
         ConfigurationReason.CLIENT_UNKNOWN, ConfigurationReason.LIFECYCLE_UNAVAILABLE,
@@ -66,9 +72,24 @@ _CONFIGURATION_REASONS: Final[Mapping[str, frozenset[ConfigurationReason]]] = Ma
 })
 _TAG_FIELD: Final = re.compile(r'sources\.[0-9]+\.options\.exclude_tag_ids(?:\.[0-9]+)?')
 _SECRET_FIELD: Final = re.compile(
-    r'(?:targets\.[0-9]+\.destination\.url_env|network\.proxy\.(?:username_env|password_env))',
+    r'(?:targets\.(?:0|[1-9][0-9]*)\.destination\.url_env|'
+    r'network\.proxy\.(?:username_env|password_env))',
 )
-_MISSING_SECRET: Final = re.compile(r'environment variable [A-Za-z_][A-Za-z0-9_]* is unset')
+_MISSING_SECRET: Final = re.compile(
+    r'environment variable ([A-Za-z_][A-Za-z0-9_]{0,159}) is unset',
+)
+_REFERENCE_FIELDS: Final = (
+    (re.compile(r'workers\.delivery_client_rate_limits\.[A-Za-z0-9_-]+'),
+     frozenset({ConfigurationReason.UNKNOWN_CLIENT})),
+    (re.compile(r'workers\.delivery_target_limits\.[A-Za-z0-9_-]+'),
+     frozenset({ConfigurationReason.UNKNOWN_TARGET})),
+    (re.compile(r'sources\.(?:0|[1-9][0-9]*)\.plugin'),
+     frozenset({ConfigurationReason.SOURCE_PROXY, ConfigurationReason.PLUGIN_UNKNOWN})),
+    (re.compile(r'clients\.(?:0|[1-9][0-9]*)\.plugin'),
+     frozenset({ConfigurationReason.CLIENT_PROXY, ConfigurationReason.PLUGIN_UNKNOWN})),
+    (re.compile(r'routes\.(?:0|[1-9][0-9]*)\.processors\.(?:0|[1-9][0-9]*)\.plugin'),
+     frozenset({ConfigurationReason.PLUGIN_UNKNOWN})),
+)
 
 
 def _configuration_detail(
@@ -81,12 +102,22 @@ def _configuration_detail(
                 reason=(ConfigurationReason.LOG_PATH
                         if error.path == 'config.engine.log_file' else reason),
             )
-    if (len(error.path) <= 160 and _TAG_FIELD.fullmatch(error.path)
+    if len(error.path) > 160:
+        return UnavailableConfigurationDetail()
+    for pattern, allowed_reasons in _REFERENCE_FIELDS:
+        if pattern.fullmatch(error.path):
+            for reason in allowed_reasons:
+                if error.reason == reason:
+                    return ConfigurationDetail(field=error.path, reason=reason)
+    if (_TAG_FIELD.fullmatch(error.path)
             and error.reason == ConfigurationReason.VALUE_INVALID):
         return ConfigurationDetail(field=error.path, reason=ConfigurationReason.VALUE_INVALID)
-    if len(error.path) <= 160 and _SECRET_FIELD.fullmatch(error.path):
-        if _MISSING_SECRET.fullmatch(error.reason):
-            return ConfigurationDetail(field=error.path, reason=ConfigurationReason.SECRET_MISSING)
+    if error.path == 'llm' or _SECRET_FIELD.fullmatch(error.path):
+        missing = _MISSING_SECRET.fullmatch(error.reason)
+        if missing is not None:
+            return ConfigurationDetail(field=error.path, reason=ConfigurationReason.SECRET_MISSING,
+                                       environment_name=missing.group(1))
+    if _SECRET_FIELD.fullmatch(error.path):
         reasons = ((ConfigurationReason.SECRET_REFERENCE, ConfigurationReason.ROOM_REFERENCE)
                    if error.path.startswith('targets.') else
                    (ConfigurationReason.SECRET_REFERENCE, ConfigurationReason.PROXY_CREDENTIAL,

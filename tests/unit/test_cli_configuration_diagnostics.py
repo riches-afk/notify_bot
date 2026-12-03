@@ -27,10 +27,10 @@ def test_explains_log_path_contract_when_config_check_rejects_log_file(
     assert list(tmp_path.iterdir()) == [config]
 
 
-def test_omits_environment_name_when_config_check_reports_missing_secret(
+def test_identifies_environment_reference_when_config_check_reports_missing_secret(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # Given a valid target whose required environment reference name is private.
+    # Given a valid target whose named environment reference is absent.
     monkeypatch.delenv('PRIVATE_CANARY', raising=False)
     config = tmp_path / 'relay.yaml'
     config.write_text('schema_version: 1\nclients: [{id: client, plugin: apprise}]\n'
@@ -39,9 +39,9 @@ def test_omits_environment_name_when_config_check_reports_missing_secret(
     # When config check validates references without loading the delivery SDK.
     with pytest.raises(SystemExit) as raised:
         main(('config', 'check', '-c', str(config)))
-    # Then retain the structural selector while discarding the variable name and value.
+    # Then identify the missing reference without exposing any credential value.
     output = capsys.readouterr()
     assert (raised.value.code, output.out, output.err) == (
         1, '', 'invalid configuration at targets.0.destination.url_env: '
-        'required environment variable is unset\n',
+        'environment variable PRIVATE_CANARY is unset\n',
     )
