@@ -16,10 +16,14 @@ from relay_engine.infrastructure.ctrl_process import CtrlProcesses
 def test_preserves_failure_output_when_controller_forwards_main_cli(
     tmp_path: Path, words: tuple[str, ...],
 ) -> None:
-    # Given identical explicit config selection and execution directory for both entrypoints.
+    # Given valid local storage and identical explicit config selection for both entrypoints.
     source = Path(__file__).resolve().parents[2] / 'src'
     environment = {**os.environ, 'PYTHONPATH': str(source), 'PYTHONDONTWRITEBYTECODE': '1'}
     config = tmp_path / 'private-canary.yaml'
+    config.write_text('schema_version: 1\nstorage: {sqlite_path: runtime/inbox.db}\n'
+                      'matrix: {base_path: runtime/matrix}\n', encoding='utf-8')
+    with open_ctrl_files(tmp_path, create=True):
+        (tmp_path / 'runtime/matrix').mkdir(mode=0o700)
     arguments = (*words, '-c', str(config))
     # When the real controller launches its ordinary foreground main CLI.
     direct = subprocess.run((sys.executable, '-m', 'relay_engine', *arguments), cwd=tmp_path,

@@ -25,8 +25,10 @@ from tests.application.ctrl_start_fixture import prepared_launch
 def test_forwards_main_cli_contract_when_managed_identity_command_runs(
     tmp_path: Path, words: tuple[str, ...],
 ) -> None:
-    # Given selected YAML and one normal CLI validator for every foreground command.
+    # Given valid selected YAML, private local storage and one main CLI validator.
     config = tmp_path / 'relay.yaml'
+    config.write_text('schema_version: 1\nstorage: {sqlite_path: runtime/inbox.db}\n'
+                      'matrix: {base_path: runtime/matrix}\n', encoding='utf-8')
     validated: list[tuple[str, ...]] = []
     invocations: list[ForegroundCommand] = []
 
@@ -41,6 +43,7 @@ def test_forwards_main_cli_contract_when_managed_identity_command_runs(
         return 7
 
     with open_ctrl_files(tmp_path, create=True) as files:
+        (tmp_path / 'runtime/matrix').mkdir(mode=0o700)
         commands = ControllerCommands(files, CommandParsers(validate), SessionSelection(config))
         commands.confirmation = lambda command, argv: pytest.fail('controller confirmation')
         command = find_command(words)
