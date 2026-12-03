@@ -34,7 +34,7 @@ def test_reports_safe_details_when_controller_boundary_receives_known_failure(
     failure, category, detail = case
     failure.args = ('https://private.invalid/CANARY\x1b[31m',)
     # When the actual controller parser and top-level handler receive the typed fault.
-    with patch('relay_engine.application.ctrl_entrypoint.open_ctrl_files', side_effect=failure):
+    with patch('relay_engine.application.ctrl_entrypoint.open_setup_files', side_effect=failure):
         status = main(('settings', 'show'))
     # Then category/status/stream stay stable and the shared allowlist alone determines details.
     output = capsys.readouterr()
