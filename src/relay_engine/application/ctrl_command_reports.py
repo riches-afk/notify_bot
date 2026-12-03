@@ -145,10 +145,10 @@ def command_failure(
                     action = 'use process status and wait; shutdown may remain in progress'
                 case unreachable_process:
                     assert_never(unreachable_process)
-        case ConfigurationError():
+        case ConfigurationError(diagnostic=diagnostic):
             category = 'configuration'
             action = 'check explicit config and credential selections with config preflight'
-        case ValueConstraintError():
+        case ValueConstraintError(diagnostic=diagnostic):
             category = 'value'
             action = 'review command options with help before retrying'
         case StorageError():
@@ -161,12 +161,11 @@ def command_failure(
         case ConfigurationError() | ValueConstraintError() | StorageError():
             report['diagnostic'] = cli_error_report(error)
         case CtrlError() | ProcessError():
-            pass
+            if diagnostic is not None:
+                report['diagnostic'] = diagnostic_report(diagnostic)
         case unreachable_error:
             assert_never(unreachable_error)
-    if diagnostic is not None:
-        report['diagnostic'] = diagnostic_report(diagnostic)
-        if diagnostic.next_action is not None:
-            report['next_action'] = next_action_text(diagnostic.next_action)
+    if diagnostic is not None and diagnostic.next_action is not None:
+        report['next_action'] = next_action_text(diagnostic.next_action)
     print(json.dumps(report), file=sys.stderr)
     return 1

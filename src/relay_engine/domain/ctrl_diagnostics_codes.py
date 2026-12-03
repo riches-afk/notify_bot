@@ -23,6 +23,7 @@ type DiagnosticStage = Literal[
     'workspace', 'settings', 'configuration', 'controller', 'history', 'reservation',
     'intent', 'spawn', 'registration', 'readiness', 'stop', 'reload', 'recovery',
     'foreground', 'observation', 'logs',
+    'reload_before_stop', 'reload_stop', 'reload_after_stop', 'reload_replacement',
 ]
 type DiagnosticOperation = Literal[
     'inspect', 'stat', 'lstat', 'open', 'close', 'read', 'decode', 'validate', 'mkdir', 'chmod',
@@ -44,6 +45,7 @@ type OsCause = Literal[
 type NextAction = Literal[
     'inspect_permissions', 'prepare_directory', 'preserve_records', 'check_configuration',
     'check_capabilities', 'recover', 'wait', 'inspect_process', 'inspect_observation',
+    'start', 'check_configuration_then_start',
 ]
 
 
@@ -129,5 +131,9 @@ def next_action_text(action: NextAction) -> str:
             return 'preserve records; inspect process identity; never signal a guessed PID'
         case 'inspect_observation':
             return 'inspect runtime observations; do not infer process exit or provider health'
+        case 'start':
+            return 'use an explicit start after checking configuration; no replacement was started'
+        case 'check_configuration_then_start':
+            return 'check config and bindings, then explicitly start; the previous process stopped'
         case unreachable:
             assert_never(unreachable)

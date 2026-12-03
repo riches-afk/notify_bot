@@ -126,6 +126,8 @@ class ObservedEffects(DiagnosticValue):
     controller_state_written: bool | None = None
     history_written: bool | None = None
     replacement_started: bool | None = None
+    previous_stopped: bool | None = None
+    stop_request_written: bool | None = None
 
 
 class CtrlDiagnostic(DiagnosticValue):

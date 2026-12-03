@@ -37,6 +37,10 @@
   observed effects. Storage and unexpected probe failures propagate rather than
   appearing as pending; successful-report defaults and persisted formats remain
   compatible.
+- Reload diagnostics distinguish pre-stop validation, stop, post-stop validation
+  and replacement stages. Reports preserve safe configuration reasons and the
+  first failure while recording only confirmed stop, signal and spawn effects;
+  the original shared deadline and explicit recovery requirements are unchanged.
 
 #### Fixed
 

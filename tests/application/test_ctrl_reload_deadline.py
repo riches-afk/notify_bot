@@ -50,4 +50,10 @@ def test_reports_pending_when_replacement_readiness_finishes_after_whole_deadlin
             assert result.replacement is not None and result.replacement.exit is None
             assert result.replacement.child is not None
             assert result.replacement.child.readiness is not None
+            diagnostic = result.replacement.diagnostic
+            assert diagnostic is not None and diagnostic.code == 'observation_deadline'
+            assert diagnostic.stage == 'reload_replacement'
+            assert diagnostic.effects.previous_stopped is True
+            assert diagnostic.effects.replacement_started is True
+            assert diagnostic.effects.stop_request_written is True
         asyncio.run(scenario())

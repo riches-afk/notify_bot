@@ -154,8 +154,21 @@ def cli_error_report(error: CliError) -> dict[str, JsonValue]:
         case unreachable:
             assert_never(unreachable)
     value = CliDiagnostic(stage='foreground', operation='observe', resource=resource, detail=detail)
-    return {'code': detail.code, 'summary': cli_diagnostic_summary(detail),
-            **value.model_dump(mode='json', exclude_none=True)}
+    report = {'code': detail.code, 'summary': cli_diagnostic_summary(detail),
+              **value.model_dump(mode='json', exclude_none=True)}
+    match error:
+        case ConfigurationError(diagnostic=metadata) | ValueConstraintError(diagnostic=metadata):
+            if metadata is not None:
+                report.update(metadata.model_dump(
+                    mode='json', exclude_none=True, exclude={'detail'},
+                ))
+        case (SendError() | StorageError() | RuntimeStateError() | MatrixStorageError()
+              | MatrixSessionError() | MatrixVerificationError() | CtrlError() | SourceError()
+              | SchedulerError() | RoutingError()):
+            pass
+        case unreachable_error:
+            assert_never(unreachable_error)
+    return report
 
 
 def cli_error_text(error: CliError, leading: str) -> str:

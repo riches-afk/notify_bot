@@ -1,14 +1,20 @@
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, field
 from math import isfinite
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from relay_engine.domain.delivery_errors import DeliveryErrorCode, delivery_error_category
+
+if TYPE_CHECKING:
+    from relay_engine.domain.ctrl_diagnostics import CtrlDiagnostic
 
 
 @dataclass(slots=True)
 class ConfigurationError(Exception):
     path: str
     reason: str
+    diagnostic: CtrlDiagnostic | None = field(default=None, kw_only=True)
 
     def __str__(self) -> str:
         return f"invalid configuration at {self.path}: {self.reason}"
@@ -17,6 +23,7 @@ class ConfigurationError(Exception):
 @dataclass(slots=True)
 class ValueConstraintError(ValueError):
     reason: str
+    diagnostic: CtrlDiagnostic | None = field(default=None, kw_only=True)
 
     def __str__(self) -> str:
         return self.reason

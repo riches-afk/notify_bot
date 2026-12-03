@@ -56,6 +56,16 @@ def test_rejects_changed_candidate_when_digest_pin_is_rechecked(
         assert launches(files) == {old.state.launch_id}
         request = files.read(CtrlStopRequest, launch_id=old.state.launch_id)
         assert (request is not None) == (boundary == 'after-stop')
+        diagnostic = raised.value.diagnostic
+        assert diagnostic is not None and diagnostic.code == 'record_binding_mismatch'
+        assert diagnostic.stage == ('reload_after_stop' if boundary == 'after-stop'
+                                    else 'reload_before_stop')
+        assert diagnostic.effects.previous_stopped is (True if boundary == 'after-stop' else None)
+        assert diagnostic.effects.stop_request_written is (boundary == 'after-stop')
+        assert diagnostic.effects.replacement_started is False
+        assert diagnostic.next_action == (
+            'check_configuration_then_start' if boundary == 'after-stop' else 'check_configuration'
+        )
         if boundary == 'before-stop':
             with processes.open(old.state.launch_id) as handle:
                 assert handle.wait(0) is None
@@ -95,6 +105,15 @@ def test_creates_zero_replacement_intents_when_whole_budget_expires(
         assert launches(files) == {old.state.launch_id}
         request = files.read(CtrlStopRequest, launch_id=old.state.launch_id)
         assert (request is not None) == (boundary == 'physical-exit')
+        diagnostic = result.previous.diagnostic
+        assert diagnostic is not None and diagnostic.code == 'observation_deadline'
+        assert diagnostic.stage == ('reload_after_stop' if boundary == 'physical-exit'
+                                    else 'reload_before_stop')
+        assert diagnostic.effects.previous_stopped is (
+            True if boundary == 'physical-exit' else None
+        )
+        assert diagnostic.effects.stop_request_written is (boundary == 'physical-exit')
+        assert diagnostic.effects.replacement_started is False
 
 
 @pytest.mark.parametrize('boundary', ['before-intent', 'after-intent', 'after-state'])
