@@ -14,6 +14,9 @@
   safe operation/resource context and observed effects. Attached diagnostics extend
   failure JSON without changing legacy exception construction, output streams or
   exit statuses; persisted controller formats remain unchanged.
+- CLI and managed-child failures retain audited configuration, storage, delivery
+  and Matrix details while preserving existing output channels and exit statuses.
+  Configuration reports exclude arbitrary input keys, values and environment names.
 
 ### 2026-12-02
 

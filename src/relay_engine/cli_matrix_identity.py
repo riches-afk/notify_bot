@@ -4,6 +4,7 @@ import sys
 from dataclasses import asdict
 from typing import Literal, assert_never
 
+from relay_engine.application.cli_diagnostics import cli_error_report
 from relay_engine.cli_arguments import Arguments
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
@@ -80,7 +81,9 @@ async def invoke_identity(
         print(json.dumps({'result': 'failed', 'category': 'storage', 'reason': error.reason}))
         return 1
     except CtrlError as error:
-        print(json.dumps({'result': 'failed', 'category': 'controller', 'reason': error.category}))
+        print(json.dumps({'result': 'failed', 'category': 'controller', 'reason': error.category,
+                          **({'diagnostic': cli_error_report(error)}
+                             if error.diagnostic is not None else {})}))
         return 1
     except RuntimeStateError as error:
         print(json.dumps({'result': 'failed', 'category': 'runtime', 'reason': error.category}))
@@ -94,15 +97,18 @@ async def invoke_identity(
         return 1
     except MatrixVerificationError as error:
         print(str(error), file=sys.stderr)
-        print(json.dumps({'result': 'failed', 'category': 'verification'}))
+        print(json.dumps({'result': 'failed', 'category': 'verification',
+                          'diagnostic': cli_error_report(error)}))
         return 1
     except MatrixOnboardingTerminalError as error:
         print(json.dumps({'result': 'failed', 'category': 'terminal', 'reason': error.reason}))
         return 1
     except MatrixSessionError as error:
-        print(json.dumps({'result': 'failed', 'category': error.category}))
+        print(json.dumps({'result': 'failed', 'category': error.category,
+                          'diagnostic': cli_error_report(error)}))
         return 1
-    except (ConfigurationError, ValueConstraintError):
-        print(json.dumps({'result': 'failed', 'category': 'configuration'}))
+    except (ConfigurationError, ValueConstraintError) as configuration_error:
+        print(json.dumps({'result': 'failed', 'category': 'configuration',
+                          'diagnostic': cli_error_report(configuration_error)}))
         return 1
     return 0

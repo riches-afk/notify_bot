@@ -65,7 +65,17 @@ class CtrlCommandsTests(ControllerCase):
 
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertEqual(json.loads(result.stdout),
-                                 {'result': 'failed', 'category': 'configuration'})
+                                 {'result': 'failed', 'category': 'configuration', 'diagnostic': {
+                                     'code': 'configuration_invalid',
+                                     'summary': ('invalid configuration at client_id: '
+                                                 'a canonical Matrix client ID is required'),
+                                     'stage': 'foreground', 'operation': 'observe',
+                                     'resource': {'kind': 'config_file'}, 'effects': {},
+                                     'detail': {
+                                         'code': 'configuration_invalid', 'field': 'client_id',
+                                         'reason': 'a canonical Matrix client ID is required',
+                                     },
+                                 }})
 
     def test_prefers_explicit_config_when_selected_default_is_invalid(self) -> None:
         """Given distinct files; When overriding; Then validate the explicit config."""
