@@ -8,6 +8,7 @@ from relay_engine.application.ctrl_syntax import CommandUsageError, syntax_failu
 from relay_engine.cli_arguments import Arguments, build_parser
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
+from relay_engine.domain.inbox import StorageError
 
 
 def _legacy(argv: Sequence[str]) -> None:
@@ -21,7 +22,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return syntax_failure()
     except SystemExit as error:
         return error.code if isinstance(error.code, int) else 1
-    except (CtrlError, ConfigurationError, ValueConstraintError) as error:
+    except (CtrlError, ConfigurationError, ValueConstraintError, StorageError) as error:
         return command_failure(error)
     except KeyboardInterrupt:
         print('controller observation interrupted; no command was replayed', file=sys.stderr)

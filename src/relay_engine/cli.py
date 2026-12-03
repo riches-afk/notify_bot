@@ -10,6 +10,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = Arguments()
     parser.parse_args(argv, namespace=arguments)
 
+    from relay_engine.application.cli_diagnostics import cli_error_text, configuration_message
     from relay_engine.domain.delivery_errors import delivery_error_summary
     from relay_engine.domain.errors import ConfigurationError, SendError, ValueConstraintError
     from relay_engine.domain.inbox import StorageError
@@ -27,13 +28,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from relay_engine.bootstrap import run
 
                 run(arguments.config)
-            except ConfigurationError:
-                parser.exit(1, "invalid runtime configuration\n")
-            except ValueConstraintError:
-                parser.exit(1, "invalid runtime settings\n")
+            except ConfigurationError as error:
+                parser.exit(1, cli_error_text(error, "invalid runtime configuration"))
+            except ValueConstraintError as error:
+                parser.exit(1, cli_error_text(error, "invalid runtime settings"))
             except (StorageError, MatrixStorageError, RuntimeStateError, SendError, SourceError,
-                    SchedulerError, RoutingError):
-                parser.exit(1, "runtime operation failed\n")
+                    SchedulerError, RoutingError) as error:
+                parser.exit(1, cli_error_text(error, "runtime operation failed"))
             return 0
         case "config":
             from relay_engine.application.config_check import check_configuration
@@ -41,33 +42,33 @@ def main(argv: Sequence[str] | None = None) -> int:
             try:
                 checked = check_configuration(arguments.config)
             except ConfigurationError as error:
-                parser.exit(1, f"{error}\n")
+                parser.exit(1, configuration_message(error) + "\n")
             print(f"configuration valid: sha256={checked.snapshot.config_hash}")
             return 0
         case "dlq":
             try:
                 return asyncio.run(_invoke_dlq(arguments))
-            except ConfigurationError:
-                parser.exit(1, "invalid DLQ configuration\n")
+            except ConfigurationError as error:
+                parser.exit(1, cli_error_text(error, "invalid DLQ configuration"))
             except StorageError as error:
                 parser.exit(1, f"storage operation failed: {error.category}\n")
             except SendError as error:
                 parser.exit(1, f"{error.code}: {delivery_error_summary(error.code)}\n")
-            except ValueConstraintError:
-                parser.exit(1, "invalid DLQ operation settings\n")
+            except ValueConstraintError as error:
+                parser.exit(1, cli_error_text(error, "invalid DLQ operation settings"))
         case ("status" | "health" | "queue" | "db") as command:
             from relay_engine.cli_operations import invoke_operations
 
             try:
                 return asyncio.run(invoke_operations(command, arguments))
-            except ConfigurationError:
-                parser.exit(1, "invalid operations configuration\n")
+            except ConfigurationError as error:
+                parser.exit(1, cli_error_text(error, "invalid operations configuration"))
             except StorageError as error:
                 parser.exit(1, f"storage operation failed: {error.category}\n")
             except RuntimeStateError as error:
                 parser.exit(1, f"runtime state operation failed: {error.category}\n")
-            except ValueConstraintError:
-                parser.exit(1, "invalid operation settings\n")
+            except ValueConstraintError as error:
+                parser.exit(1, cli_error_text(error, "invalid operation settings"))
         case "matrix":
             from relay_engine.cli_matrix import invoke_matrix
 

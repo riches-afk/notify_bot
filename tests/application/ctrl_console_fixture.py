@@ -110,6 +110,14 @@ def invoke(workspace: Path, *arguments: str) -> subprocess.CompletedProcess[str]
 
 
 @contextmanager
+def established_console_process(launch: ConsoleLaunch) -> Iterator[ConsoleProcess]:
+    with open_ctrl_files(launch.workspace, create=True):
+        pass
+    with console_process(launch) as child:
+        yield child
+
+
+@contextmanager
 def managed_workspace(workspace: Path) -> Iterator[Path]:
     (workspace / 'runtime').mkdir(mode=0o700)
     config = workspace / 'runtime/config.yaml'

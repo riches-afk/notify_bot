@@ -28,6 +28,9 @@ Source 凭证用 `${ENV:NAME}` 引用；Apprise 的 `destination.url_env` 保存
 这些实际值由进程环境或 secret manager 注入。
 Matrix 直接读取各 client 的受管身份文件，不使用全局 Matrix 环境映射或凭证选择。
 根 `matrix.base_path` 默认 `runtime/matrix`，`matrix: {}` 有效，根须预先存在且为当前 UID 所有的 `0700` 目录。
+This existing-root requirement applies to direct mutating provider operations. The
+controller may offer explicit first-use creation of a needed root only when no Matrix
+clients, including disabled clients, are registered; it never recreates existing identity crypto.
 `run/start/login/resume` 按需创建 `credential/`、`crypto/` 子目录，目录 `0700`、文件 `0600`；
 已有身份丢失 crypto state 时拒绝重建。自动生成的 ID 为须引用的 uint64 十进制字符串，路径由 ID 派生，
 详情和首次 bootstrap 见 [Matrix 手册](matrix-e2ee-runbook.md#2-受管身份与只读检查)。
@@ -58,6 +61,16 @@ Matrix 身份、设备信任与专用启动方式见 [Matrix 手册](matrix-e2ee
 
 固定 workspace 的后台启停、配置选择与恢复观察见
 [notify_bot_ctrl 操作指南](notify-bot-ctrl.md)。以下命令保留原有前台运行方式。
+
+For controller local setup failures, inspect the concrete diagnostic and
+[exact-`y` repair plan](notify-bot-ctrl.md#controller-diagnostics-and-local-repair).
+Eligible setup covers controller storage, the selected database parent and any needed
+Matrix root before launch; reload checks candidate prerequisites before stopping the old launch.
+Consent is bound to the selected configuration. Lost historical database parents or stable
+locks are refused, and failed or partial repair preserves changes in its receipt for inspection.
+Only successful apply and cleanup permit a safe setup recheck, then the original command
+once; there is no automatic restart or side-effect replay. Direct engine `config check`
+and `run` do not acquire controller repair prompts.
 
 Linux inbox 所有权锁只协调 Runtime 与 `db migrate`，不能阻止显式 API openers、DLQ 写操作
 或任意 SQLite 写入者。先识别所有写入者，**绝不删除或替换 inbox `owner.lock`**，
@@ -104,6 +117,10 @@ PYTHONPATH=src python3 -m relay_engine queue list -c PATH --limit 50 --status re
 
 这些命令与 `dlq list/show` 只读打开**已有且兼容**的数据库，可读取已提交的 WAL 数据；
 不创建或迁移数据库、不创建 runtime sidecar 或日志文件，不读取 Matrix 凭证、不解析 secrets、不发现插件或 SDK。
+Through the controller, help and one-shot cold forwarding also skip controller creation,
+repair prompts and operation admission, including `config check` and `matrix lsid`.
+The usual explicit/session/saved configuration precedence still applies. `config check`
+retains its separate local Ready-file and trusted-plugin validation described above.
 `queue list` 省略 `--status` 时查看全部活动工作；可选值为 `pending`、`sending`、`retry`。
 queue/DLQ list 的 `--limit` 默认 `50`，范围 `1..1000`，输出安全元数据而非消息正文。
 

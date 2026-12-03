@@ -1,7 +1,8 @@
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol, assert_never
 
+from relay_engine.domain.ctrl_diagnostics import CtrlDiagnostic
 from relay_engine.domain.runtime_status import ProcessIdentity
 
 type ProcessErrorCategory = Literal[
@@ -14,6 +15,7 @@ class ProcessError(Exception):
     """Mutable for traceback restoration; never formats raw OS errors or child output."""
 
     category: ProcessErrorCategory
+    diagnostic: CtrlDiagnostic | None = field(default=None, kw_only=True)
 
     def __str__(self) -> str:
         match self.category:

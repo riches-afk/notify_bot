@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from relay_engine.contracts.ctrl_process import ProcessError
+from relay_engine.domain.ctrl_diagnostics_codes import OsCause
 from relay_engine.domain.ctrl_state import CtrlChild
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.infrastructure.ctrl_files import CtrlLock, open_ctrl_files
@@ -48,29 +49,53 @@ def test_pins_execution_when_cwd_and_pythonpath_are_hostile(
 
 
 @pytest.mark.parametrize('api', ['open', 'signal'])
-def test_spawns_nothing_when_pidfd_capability_is_unavailable(tmp_path: Path, api: str) -> None:
+@pytest.mark.parametrize('failure', [
+    (errno.ENOSYS, 'unsupported'), (errno.EPERM, 'permission_denied'),
+    (errno.EACCES, 'permission_denied'),
+])
+def test_spawns_nothing_when_pidfd_capability_is_unavailable(
+    tmp_path: Path, api: str, failure: tuple[int, OsCause],
+) -> None:
     # Given a prepared launch on a host denying one required pidfd syscall.
     target = 'os.pidfd_open' if api == 'open' else 'signal.pidfd_send_signal'
+    number, cause = failure
     with open_ctrl_files(tmp_path, create=True) as files:
         prepare(files)
         # When spawn preflights; Then failure is safe and no child can exist.
-        with (patch(target, side_effect=OSError(errno.ENOSYS, 'CANARY raw syscall')),
+        with (patch(target, side_effect=OSError(number, 'CANARY raw syscall')),
               patch('subprocess.Popen') as start, pytest.raises(ProcessError) as raised):
             CtrlProcesses(files).spawn('launch-1')
         assert raised.value.category == 'capability'
         assert str(raised.value) == 'controller process failed: capability'
+        diagnostic = raised.value.diagnostic
+        assert diagnostic is not None
+        assert diagnostic.code == 'process_capability_unavailable'
+        assert diagnostic.os_cause == cause
+        assert 'CANARY' not in diagnostic.model_dump_json()
         start.assert_not_called()
 
 
-def test_releases_parent_reservation_when_spawn_fails(tmp_path: Path) -> None:
+@pytest.mark.parametrize(('failure', 'cause'), [
+    (None, 'unknown'), (errno.ENOENT, 'not_found'), (errno.EACCES, 'permission_denied'),
+])
+def test_releases_parent_reservation_when_spawn_fails(
+    tmp_path: Path, failure: int | None, cause: OsCause,
+) -> None:
     # Given valid durable intent but an OS exec failure.
     with open_ctrl_files(tmp_path, create=True) as files:
         prepare(files)
         # When exec fails; Then the parent closes its reservation without rewriting evidence.
-        with (patch('subprocess.Popen', side_effect=OSError('CANARY private exec error')),
+        with (patch('subprocess.Popen',
+                    side_effect=OSError(failure, 'CANARY private exec error')),
               pytest.raises(ProcessError) as raised):
             CtrlProcesses(files).spawn('launch-1')
         assert raised.value.category == 'spawn'
+        diagnostic = raised.value.diagnostic
+        assert diagnostic is not None
+        assert diagnostic.code == 'process_spawn_failed'
+        assert diagnostic.operation == 'spawn'
+        assert diagnostic.os_cause == cause
+        assert 'CANARY' not in diagnostic.model_dump_json()
         with files.lock('reservation', launch_id='launch-1') as reservation:
             assert isinstance(reservation, CtrlLock)
         assert files.read(CtrlChild, launch_id='launch-1') is None
@@ -103,8 +128,12 @@ def test_refuses_descriptor_when_it_was_not_inherited_from_held_reservation(tmp_
         prepare(files)
         path = tmp_path / 'runtime/notify_bot_ctrl/launches/launch-1/reservation.lock'
         # When attempting child registration; Then an unreserved entry cannot enter Runtime.
-        with path.open('rb') as stream, pytest.raises((ProcessError, CtrlError)):
+        with path.open('rb') as stream, pytest.raises((ProcessError, CtrlError)) as raised:
             inherited_reservation(files, 'launch-1', stream.fileno())
+        assert isinstance(raised.value, (ProcessError, CtrlError))
+        assert raised.value.diagnostic is not None
+        assert raised.value.diagnostic.code == 'record_binding_mismatch'
+        assert raised.value.diagnostic.resource.kind == 'reservation'
 
 
 def test_refuses_signal_when_matching_process_does_not_hold_reservation(tmp_path: Path) -> None:
@@ -120,6 +149,9 @@ def test_refuses_signal_when_matching_process_does_not_hold_reservation(tmp_path
               CtrlProcesses(fixture.files).open('launch-1') as handle):
             handle.terminate()
         assert raised.value.category == 'identity'
+        assert raised.value.diagnostic is not None
+        assert raised.value.diagnostic.code == 'record_binding_mismatch'
+        assert raised.value.diagnostic.resource.kind == 'reservation'
         send.assert_not_called()
 
 
@@ -148,4 +180,7 @@ def test_blocks_duplicate_when_live_child_retains_reservation(tmp_path: Path) ->
         with patch('subprocess.Popen') as start, pytest.raises(CtrlError) as raised:
             fixture.processes.spawn('launch-1')
         assert raised.value.category == 'lock'
+        assert raised.value.diagnostic is not None
+        assert raised.value.diagnostic.code == 'process_handle_failed'
+        assert raised.value.diagnostic.os_cause == 'busy'
         start.assert_not_called()

@@ -96,7 +96,15 @@ class CtrlCommandReloadTests(ControllerCase):
                     result = self.invoke('reload', *flags, '--wait-seconds', '10')
                     # Then no failed candidate can request old shutdown.
                     self.assertEqual(result.returncode, 1, result.stderr)
-                    self.assertEqual(json.loads(result.stderr)['category'], category)
+                    report = json.loads(result.stderr)
+                    self.assertEqual(report['category'], category)
+                    diagnostic = report['diagnostic']
+                    self.assertEqual(diagnostic['stage'], 'reload_before_stop')
+                    self.assertIs(diagnostic['effects']['stop_request_written'], False)
+                    self.assertIs(diagnostic['effects']['replacement_started'], False)
+                    self.assertNotIn('previous_stopped', diagnostic['effects'])
+                    if category == 'configuration':
+                        self.assertEqual(diagnostic['detail']['reason'], 'invalid or unsafe YAML')
                     with processes.open(old.state.launch_id) as handle:
                         self.assertIsNone(handle.wait(0))
             self.assertFalse((self.workspace / 'runtime/different.db').exists())

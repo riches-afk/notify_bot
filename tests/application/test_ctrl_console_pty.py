@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.application.ctrl_console_fixture import ConsoleLaunch, console_process, managed_workspace
+from tests.application.ctrl_console_fixture import ConsoleLaunch, managed_workspace
+from tests.application.ctrl_console_fixture import established_console_process as console_process
 
 
 @pytest.mark.parametrize('columns', [80, 120])

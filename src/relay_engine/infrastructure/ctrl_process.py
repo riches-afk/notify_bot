@@ -6,12 +6,20 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from relay_engine.contracts.ctrl_process import ProcessError, ProcessExit
+from relay_engine.domain.ctrl_diagnostics import CtrlDiagnostic, DiagnosticResource, ProcessDetail
+from relay_engine.domain.ctrl_diagnostics_codes import DiagnosticOperation
 from relay_engine.domain.ctrl_state import CtrlChild, CtrlIntent
-from relay_engine.domain.ctrl_values import CtrlBusy
+from relay_engine.domain.ctrl_values import CtrlBusy, CtrlError
 from relay_engine.domain.runtime_status import ProcessIdentity, RuntimeStateError
 from relay_engine.infrastructure import ctrl_pidfd, ctrl_spawn
 from relay_engine.infrastructure.ctrl_files import CtrlFiles, CtrlLock
 from relay_engine.infrastructure.ctrl_pidfd import effective_uid as _effective_uid
+from relay_engine.infrastructure.ctrl_process_diagnostics import (
+    identity_unavailable,
+    process_descriptor,
+    process_diagnostic,
+    reservation_diagnostic,
+)
 from relay_engine.infrastructure.ctrl_security import private_descriptor, require_identity
 from relay_engine.infrastructure.runtime_files import file_identity
 from relay_engine.infrastructure.runtime_identity import process_identity
@@ -26,19 +34,18 @@ class OwnedChild:
         return self._process.pid
 
     def wait(self, timeout_seconds: float) -> ProcessExit | None:
-        code = self._process.poll()
-        if code is not None:
-            return ProcessExit(code)
         try:
+            code = self._process.poll()
+            if code is not None:
+                return ProcessExit(code)
             descriptor = os.pidfd_open(self.pid, 0)
-            try:
+            with process_descriptor(descriptor):
                 if not ctrl_pidfd.wait_descriptor(descriptor, timeout_seconds):
                     return None
                 return ProcessExit(self._process.wait())
-            finally:
-                os.close(descriptor)
-        except OSError:
-            raise ProcessError('wait') from None
+        except OSError as error:
+            raise ProcessError('wait', diagnostic=process_diagnostic(
+                'process_wait_failed', 'wait', error)) from None
 
 
 @dataclass(slots=True)
@@ -52,7 +59,8 @@ class VerifiedProcess:
 
     def _check(self) -> None:
         if not self.active:
-            raise ProcessError('handle')
+            raise ProcessError('handle', diagnostic=process_diagnostic(
+                'process_handle_failed', 'validate'))
 
     def terminate(self) -> bool:
         self._check()
@@ -63,8 +71,9 @@ class VerifiedProcess:
             return True
         except ProcessLookupError:
             return False
-        except OSError:
-            raise ProcessError('signal') from None
+        except OSError as error:
+            raise ProcessError('signal', diagnostic=process_diagnostic(
+                'process_signal_failed', 'signal', error)) from None
 
     def wait(self, timeout_seconds: float) -> ProcessExit | None:
         self._check()
@@ -94,25 +103,46 @@ class CtrlProcesses:
 
     def reap(self) -> None:
         for child in self._children.values():
-            child._process.poll()
+            try:
+                child._process.poll()
+            except OSError as error:
+                raise ProcessError('wait', diagnostic=process_diagnostic(
+                    'process_wait_failed', 'wait', error)) from None
 
     def _registration(self, launch_id: str, *, released: bool = False) -> CtrlChild:
         record = self.files.read(CtrlChild, launch_id=launch_id)
         intent = self.files.read(CtrlIntent, launch_id=launch_id)
-        if (record is None or intent is None or record.effective_uid != os.geteuid()
+        if record is None or intent is None:
+            raise ProcessError('identity', diagnostic=CtrlDiagnostic(
+                stage='registration', operation='read', resource=DiagnosticResource(
+                    kind='child_record' if record is None else 'intent_record'),
+                detail=ProcessDetail(code='process_registration_missing'),
+                next_action='preserve_records',
+            ))
+        if (record.effective_uid != os.geteuid()
                 or record.identity.boot_id != intent.boot_id):
-            raise ProcessError('identity')
+            raise ProcessError('identity', diagnostic=process_diagnostic(
+                'process_identity_mismatch', 'validate'))
+        operation: DiagnosticOperation = 'open'
         try:
             with (self.files._directory(launch_id) as directory,
                   private_descriptor(directory, 'reservation.lock') as descriptor):
-                require_identity(descriptor, record.reservation)
+                operation = 'validate'
+                try:
+                    require_identity(descriptor, record.reservation)
+                except CtrlError as error:
+                    if error.diagnostic is None:
+                        error.diagnostic = reservation_diagnostic('validate')
+                    raise
+            operation = 'lock'
             with self.files.lock('reservation', launch_id=launch_id) as reservation:
                 if (reservation == CtrlBusy('reservation')) == released:
-                    raise ProcessError('identity')
+                    raise ProcessError('identity', diagnostic=reservation_diagnostic('lock'))
                 if isinstance(reservation, CtrlLock) and reservation.identity != record.reservation:
-                    raise ProcessError('identity')
-        except OSError:
-            raise ProcessError('identity') from None
+                    raise ProcessError('identity', diagnostic=reservation_diagnostic('validate'))
+        except OSError as error:
+            raise ProcessError('identity', diagnostic=reservation_diagnostic(
+                operation, error)) from None
         return record
 
     def observe_exit(self, launch_id: str) -> ProcessExit | None:
@@ -123,7 +153,8 @@ class CtrlProcesses:
         if owned is None:
             return ProcessExit(None)
         if owned.pid != record.identity.pid:
-            raise ProcessError('identity')
+            raise ProcessError('identity', diagnostic=process_diagnostic(
+                'process_identity_mismatch', 'validate'))
         return owned.wait(0)
 
     @contextmanager
@@ -137,7 +168,8 @@ class CtrlProcesses:
                     or expected.pid_namespace != own.pid_namespace
                     or expected.time_namespace != own.time_namespace
                     or _effective_uid(expected.pid) != record.effective_uid):
-                raise ProcessError('identity')
+                raise ProcessError('identity', diagnostic=process_diagnostic(
+                    'process_identity_mismatch', 'identity'))
             holds_reservation = False
             with os.scandir(f'/proc/{expected.pid}/fd') as entries:
                 for entry in entries:
@@ -148,27 +180,45 @@ class CtrlProcesses:
                     except FileNotFoundError:
                         continue
             if not holds_reservation:
-                raise ProcessError('identity')
-            descriptor = os.pidfd_open(expected.pid, 0)
-        except (OSError, RuntimeStateError):
-            raise ProcessError('identity') from None
-        try:
+                raise ProcessError('identity', diagnostic=reservation_diagnostic('validate'))
+            try:
+                descriptor = os.pidfd_open(expected.pid, 0)
+            except OSError as error:
+                raise ProcessError('identity', diagnostic=process_diagnostic(
+                    'process_handle_failed', 'open', error)) from None
+        except OSError as error:
+            raise ProcessError('identity', diagnostic=identity_unavailable(
+                'registration', error)) from None
+        except RuntimeStateError:
+            raise ProcessError('identity', diagnostic=identity_unavailable(
+                'registration')) from None
+        with process_descriptor(descriptor):
             try:
                 if (process_identity(expected.pid) != first
                         or _effective_uid(expected.pid) != record.effective_uid):
-                    raise ProcessError('identity')
+                    raise ProcessError('identity', diagnostic=process_diagnostic(
+                        'process_identity_mismatch', 'identity'))
                 if ctrl_pidfd.wait_descriptor(descriptor, 0):
-                    raise ProcessError('exited')
-            except (OSError, RuntimeStateError):
-                raise ProcessError('identity') from None
+                    raise ProcessError('exited', diagnostic=process_diagnostic(
+                        'process_exited', 'open'))
+            except OSError as error:
+                raise ProcessError('identity', diagnostic=identity_unavailable(
+                    'registration', error)) from None
+            except RuntimeStateError:
+                raise ProcessError('identity', diagnostic=identity_unavailable(
+                    'registration')) from None
             owned = self._children.get(launch_id)
-            if owned is not None and (owned.pid != expected.pid
-                                      or owned._process.poll() is not None):
-                raise ProcessError('identity')
+            try:
+                owned_mismatch = owned is not None and (
+                    owned.pid != expected.pid or owned._process.poll() is not None)
+            except OSError as error:
+                raise ProcessError('wait', diagnostic=process_diagnostic(
+                    'process_wait_failed', 'wait', error)) from None
+            if owned_mismatch:
+                raise ProcessError('identity', diagnostic=process_diagnostic(
+                    'process_identity_mismatch', 'validate'))
             handle = VerifiedProcess(expected, descriptor, owned)
             try:
                 yield handle
             finally:
                 handle.active = False
-        finally:
-            os.close(descriptor)

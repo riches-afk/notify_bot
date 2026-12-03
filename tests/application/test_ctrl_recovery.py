@@ -93,6 +93,8 @@ def test_fails_closed_when_registered_identity_is_stale(tmp_path: Path, damage: 
         # Then recovery and stop remain unresolved, and the actual child remains alive.
         assert result.phase == stopped.phase == 'unknown'
         assert result.exit is None and not stopped.stopped
+        assert result.diagnostic is not None and stopped.diagnostic is not None
+        assert result.diagnostic.code == stopped.diagnostic.code == 'process_identity_mismatch'
         assert gate.child.wait(0) is None
 
 

@@ -59,6 +59,7 @@ def add_matrix_commands(parser: argparse.ArgumentParser) -> None:
 
 
 async def invoke_matrix(arguments: Arguments) -> int:
+    from relay_engine.application.cli_diagnostics import cli_error_report
     from relay_engine.domain.matrix_lifecycle import MatrixStorageError
 
     try:
@@ -113,9 +114,11 @@ async def invoke_matrix(arguments: Arguments) -> int:
         }))
         return 1
     except MatrixSessionError as error:
-        print(json.dumps({"result": "failed", "category": error.category}))
+        print(json.dumps({"result": "failed", "category": error.category,
+                          "diagnostic": cli_error_report(error)}))
         return 1
-    except (ConfigurationError, ValueConstraintError, SendError):
-        print(json.dumps({"result": "failed", "category": "configuration"}))
+    except (ConfigurationError, ValueConstraintError, SendError) as configuration_error:
+        print(json.dumps({"result": "failed", "category": "configuration",
+                          "diagnostic": cli_error_report(configuration_error)}))
         return 1
     return 0

@@ -12,6 +12,7 @@ from relay_engine.domain.errors import ConfigurationError
 from relay_engine.infrastructure.config import parse_configuration
 from relay_engine.infrastructure.config_schema import EngineConfig
 from relay_engine.infrastructure.registry import builtin_registry
+from tests.unit.cli_diagnostics_fixture import expected_diagnostic
 from tests.unit.config_fixture import ENVIRONMENT, MINIMAL
 from tests.unit.phase2_snapshot_fixture import PHASE2_CONFIG_HASH, PHASE2_RULES_JSON
 
@@ -110,7 +111,13 @@ class LogFileCommandTests(TestCase):
 
             result = self.invoke(root, "run", "-c", config.name)
 
-            self.assertEqual((result.returncode, result.stdout, result.stderr),
-                             (1, "", "invalid runtime configuration\n"))
+            leading, diagnostic = result.stderr.split("\n", 1)
+            self.assertEqual((result.returncode, result.stdout, leading),
+                             (1, "", "invalid runtime configuration"))
+            self.assertEqual(json.loads(diagnostic), expected_diagnostic({
+                'code': 'configuration_invalid', 'field': 'engine.log_file',
+                'reason': 'cannot open log file',
+            }, 'invalid configuration at engine.log_file: cannot open log file', 'log_file'))
+            self.assertNotIn('private-canary', result.stderr)
             self.assertFalse((root / "relay.db").exists())
             self.assertFalse((root / "private-canary").exists())

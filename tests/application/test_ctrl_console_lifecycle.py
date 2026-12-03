@@ -8,7 +8,8 @@ from relay_engine.application.ctrl_start import StartRequest
 from relay_engine.domain.ctrl_state import CtrlChild, CtrlState
 from relay_engine.infrastructure.ctrl_files import open_ctrl_files
 from relay_engine.infrastructure.ctrl_process import CtrlProcesses
-from tests.application.ctrl_console_fixture import ConsoleLaunch, console_process, managed_workspace
+from tests.application.ctrl_console_fixture import ConsoleLaunch, managed_workspace
+from tests.application.ctrl_console_fixture import established_console_process as console_process
 from tests.application.ctrl_console_watch import watch_opens
 from tests.application.ctrl_gated_fixture import gated_start
 from tests.application.ctrl_start_fixture import minimal_config

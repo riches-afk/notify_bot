@@ -1,10 +1,11 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, assert_never
 from unicodedata import category
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
+from relay_engine.domain.ctrl_diagnostics import CtrlDiagnostic
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.domain.runtime_status import FileIdentity, ProcessIdentity
 
@@ -73,6 +74,7 @@ class CtrlError(Exception):
     """Mutable for traceback restoration; formatting never includes OS or record input."""
 
     category: ErrorCategory
+    diagnostic: CtrlDiagnostic | None = field(default=None, kw_only=True)
 
     def __str__(self) -> str:
         match self.category:

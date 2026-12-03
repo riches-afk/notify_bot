@@ -9,6 +9,7 @@ from unittest.mock import mock_open, patch
 import pytest
 
 from relay_engine.contracts.ctrl_process import ProcessError, ProcessExit
+from relay_engine.domain.ctrl_diagnostics import normalize_os_cause
 from relay_engine.domain.ctrl_state import CtrlChild, CtrlIntent
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.domain.runtime_status import RuntimeStateError
@@ -68,6 +69,11 @@ def test_refuses_exit_when_pidfd_failure_does_not_prove_absence(
               pytest.raises(ProcessError) as raised):
             CtrlProcesses(fixture.files).observe_exit('launch-1')
         assert raised.value.category == 'identity'
+        diagnostic = raised.value.diagnostic
+        assert diagnostic is not None
+        assert diagnostic.code == 'process_handle_failed'
+        assert diagnostic.os_cause == normalize_os_cause(OSError(failure, ''))
+        assert diagnostic.effects.physical_exit is None
 
 
 @pytest.mark.parametrize('field', ['pid', 'start_ticks', 'boot_id', 'pid_namespace',

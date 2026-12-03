@@ -1,22 +1,32 @@
 import fcntl
 import os
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from typing import Final
-from uuid import uuid4
 
 from pydantic import Field, ValidationError
 
+from relay_engine.domain.ctrl_diagnostics import RecordDetail
 from relay_engine.domain.ctrl_history_policy import (
     HISTORY_LIMIT,
     MAX_HISTORY_CHARS,
     admitted_history,
 )
-from relay_engine.domain.ctrl_values import CtrlError, CtrlValue, Version
+from relay_engine.domain.ctrl_values import CtrlValue, Version
 from relay_engine.infrastructure.ctrl_files import CtrlFiles, CtrlLock
-from relay_engine.infrastructure.ctrl_security import private_descriptor, require_identity
-from relay_engine.infrastructure.runtime_files import FILE_FLAGS, file_identity
+from relay_engine.infrastructure.ctrl_fs_diagnostics import (
+    ctrl_resource,
+    filesystem_error,
+    record_error,
+)
+from relay_engine.infrastructure.ctrl_records import RecordPublication, publish_bytes
+from relay_engine.infrastructure.ctrl_security import (
+    descriptor_identity,
+    descriptor_stat,
+    private_descriptor,
+    require_identity,
+)
 
 MAX_HISTORY_BYTES: Final = 1_048_576
 
@@ -27,20 +37,29 @@ class _Line(CtrlValue):
 
 
 def _read(directory: int) -> bytes:
-    try:
-        with private_descriptor(directory, 'history.jsonl') as descriptor:
-            before = os.fstat(descriptor)
+    with ExitStack() as stack:
+        try:
+            descriptor = stack.enter_context(private_descriptor(
+                directory, 'history.jsonl', optional=True))
+        except FileNotFoundError:
+            return b''
+        before = descriptor_stat(descriptor, ctrl_resource('history.jsonl'))
+        try:
             if before.st_size > MAX_HISTORY_BYTES:
-                raise CtrlError('record')
+                raise record_error(ctrl_resource('history.jsonl'), 'read', RecordDetail(
+                    code='record_too_large', size_bytes=before.st_size,
+                    limit_bytes=MAX_HISTORY_BYTES))
             raw = os.read(descriptor, MAX_HISTORY_BYTES + 1)
-            after = os.fstat(descriptor)
+            after = descriptor_stat(descriptor, ctrl_resource('history.jsonl'))
             if (len(raw) != before.st_size or before.st_size != after.st_size
                     or before.st_mtime_ns != after.st_mtime_ns
                     or before.st_ctime_ns != after.st_ctime_ns):
-                raise CtrlError('record')
+                raise record_error(ctrl_resource('history.jsonl'), 'read',
+                                   RecordDetail(code='record_inconsistent'))
             return raw
-    except FileNotFoundError:
-        return b''
+        except OSError as error:
+            raise filesystem_error(ctrl_resource('history.jsonl'), 'read', error=error,
+                                   category='record') from None
 
 
 def _decode(raw: bytes) -> tuple[str, ...]:
@@ -75,39 +94,28 @@ class CtrlHistory:
               private_descriptor(directory, 'history.lock') as descriptor):
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX)
-                lock = CtrlLock('history', None, descriptor,
-                                file_identity(os.fstat(descriptor)),
-                                file_identity(os.fstat(directory)))
-                lock.check(directory)
+            except OSError as error:
+                raise filesystem_error(ctrl_resource('history.lock'), 'lock', error=error,
+                                       category='lock') from None
+            lock = CtrlLock('history', None, descriptor,
+                            descriptor_identity(descriptor, ctrl_resource('history.lock')),
+                            descriptor_identity(directory, ctrl_resource('notify_bot_ctrl')))
+            lock.check(directory)
+            try:
                 yield directory, lock
-            except OSError:
-                raise CtrlError('publication') from None
+            finally:
+                lock.active = False
 
     def _publish(self, directory: int, lock: CtrlLock, raw: bytes) -> None:
-        name = f'.history-{uuid4().hex}'
-        pending = True
-        descriptor = os.open(name, FILE_FLAGS | os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                             0o600, dir_fd=directory)
-        try:
-            with private_descriptor(directory, name):
-                view = memoryview(raw)
-            while view:
-                written = os.write(descriptor, view)
-                if written == 0:
-                    raise CtrlError('publication')
-                view = view[written:]
-            os.fsync(descriptor)
+        def check() -> None:
             with self.files._directory() as current:
-                require_identity(current, file_identity(os.fstat(directory)))
+                require_identity(current, descriptor_identity(
+                    directory, ctrl_resource('notify_bot_ctrl')))
                 lock.check(current)
                 _read(current)
-            os.replace(name, 'history.jsonl', src_dir_fd=directory, dst_dir_fd=directory)
-            pending = False
-            os.fsync(directory)
-        finally:
-            os.close(descriptor)
-            if pending:
-                os.unlink(name, dir_fd=directory)
+
+        publish_bytes(directory, RecordPublication('history.jsonl', raw,
+                                                   ctrl_resource('history.jsonl')), check)
 
     def read(self) -> tuple[str, ...]:
         with self._locked() as (directory, lock):

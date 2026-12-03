@@ -1,5 +1,4 @@
 import fcntl
-import os
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -8,6 +7,7 @@ from typing import assert_never
 
 from pydantic import TypeAdapter, ValidationError
 
+from relay_engine.domain.ctrl_diagnostics import RecordDetail
 from relay_engine.domain.ctrl_state import (
     ControllerRecord,
     CtrlChild,
@@ -25,15 +25,23 @@ from relay_engine.domain.ctrl_values import (
     WorkspaceBinding,
 )
 from relay_engine.domain.runtime_status import FileIdentity
-from relay_engine.infrastructure.ctrl_records import publish_record, read_record
+from relay_engine.infrastructure.ctrl_fs_diagnostics import (
+    binding_error,
+    ctrl_resource,
+    display_resource,
+    filesystem_error,
+    record_error,
+)
+from relay_engine.infrastructure.ctrl_records import RECORD_NAMES, publish_record, read_record
 from relay_engine.infrastructure.ctrl_security import (
+    descriptor_identity,
     make_directory,
     private_descriptor,
     private_directory,
     require_identity,
+    sync_descriptor,
     workspace_directory,
 )
-from relay_engine.infrastructure.runtime_files import file_identity
 
 
 @dataclass(slots=True)
@@ -48,15 +56,14 @@ class CtrlLock:
     active: bool = True
 
     def check(self, directory: int) -> None:
+        resource = ctrl_resource(f'{self.kind}.lock', self.launch_id)
         if not self.active:
-            raise CtrlError('lock')
-        try:
-            require_identity(directory, self.directory_identity)
-            require_identity(self.descriptor, self.identity)
-            with private_descriptor(directory, f'{self.kind}.lock') as current:
-                require_identity(current, self.identity)
-        except OSError:
-            raise CtrlError('lock') from None
+            raise binding_error(resource, 'lock')
+        require_identity(directory, self.directory_identity, ctrl_resource(
+            'notify_bot_ctrl' if self.launch_id is None else '', self.launch_id))
+        require_identity(self.descriptor, self.identity, resource)
+        with private_descriptor(directory, f'{self.kind}.lock', resource=resource) as current:
+            require_identity(current, self.identity, resource)
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,18 +76,20 @@ class CtrlFiles:
         with ExitStack() as stack:
             try:
                 workspace = stack.enter_context(workspace_directory(Path(self.workspace.path)))
-                require_identity(workspace, self.workspace.identity)
+                require_identity(workspace, self.workspace.identity,
+                                 display_resource('workspace', '.'))
                 runtime = stack.enter_context(private_directory(workspace, 'runtime'))
                 root = stack.enter_context(private_directory(runtime, 'notify_bot_ctrl'))
-                require_identity(root, self.directory_identity)
+                require_identity(root, self.directory_identity, ctrl_resource('notify_bot_ctrl'))
                 if launch_id is None:
                     directory = root
                 else:
                     TypeAdapter(Identifier).validate_python(launch_id, strict=True)
                     launches = stack.enter_context(private_directory(root, 'launches'))
-                    directory = stack.enter_context(private_directory(launches, launch_id))
-            except (OSError, ValidationError):
-                raise CtrlError('ownership') from None
+                    directory = stack.enter_context(private_directory(
+                        launches, launch_id, resource=ctrl_resource('', launch_id)))
+            except ValidationError:
+                raise binding_error(ctrl_resource('', launch_id), 'ownership') from None
             yield directory
 
     @contextmanager
@@ -88,18 +97,25 @@ class CtrlFiles:
         self, kind: LockKind = 'controller', *, launch_id: str | None = None,
     ) -> Iterator[CtrlLock | CtrlBusy]:
         if (kind == 'reservation') != (launch_id is not None):
-            raise CtrlError('lock')
+            raise binding_error(ctrl_resource(f'{kind}.lock', launch_id), 'lock')
         with self._directory(launch_id) as directory, ExitStack() as stack:
             try:
-                descriptor = stack.enter_context(private_descriptor(directory, f'{kind}.lock'))
+                descriptor = stack.enter_context(private_descriptor(
+                    directory, f'{kind}.lock', resource=ctrl_resource(f'{kind}.lock', launch_id)))
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
+                busy = True
+            except OSError as error:
+                raise filesystem_error(ctrl_resource(f'{kind}.lock', launch_id), 'lock',
+                                       error=error, category='lock') from None
+            else:
+                busy = False
+            if busy:
                 yield CtrlBusy(kind)
                 return
-            except OSError:
-                raise CtrlError('lock') from None
-            lock = CtrlLock(kind, launch_id, descriptor, file_identity(os.fstat(descriptor)),
-                            file_identity(os.fstat(directory)))
+            resource = ctrl_resource(f'{kind}.lock', launch_id)
+            lock = CtrlLock(kind, launch_id, descriptor, descriptor_identity(descriptor, resource),
+                            descriptor_identity(directory, ctrl_resource('notify_bot_ctrl')))
             try:
                 lock.check(directory)
                 yield lock
@@ -110,16 +126,21 @@ class CtrlFiles:
         self, model: type[T], *, launch_id: str | None = None,
     ) -> T | None:
         if (model in (CtrlSettings, CtrlState)) != (launch_id is None):
-            raise CtrlError('binding')
+            raise binding_error(ctrl_resource(RECORD_NAMES[model], launch_id))
         with self._directory(launch_id) as directory:
-            record = read_record(directory, model)
+            resource = ctrl_resource(RECORD_NAMES[model], launch_id)
+            record = read_record(directory, model, resource=resource)
             if record is not None:
                 if record.workspace != self.workspace:
-                    raise CtrlError('workspace')
+                    raise record_error(resource, 'validate',
+                                       RecordDetail(code='record_binding_mismatch'),
+                                       category='workspace')
                 match record:
                     case CtrlIntent() | CtrlChild() | CtrlStopRequest():
                         if record.launch_id != launch_id:
-                            raise CtrlError('binding')
+                            raise record_error(resource, 'validate',
+                                               RecordDetail(code='record_binding_mismatch'),
+                                               category='binding')
                     case CtrlSettings() | CtrlState():
                         return record
                     case unreachable:
@@ -127,8 +148,6 @@ class CtrlFiles:
             return record
 
     def _check_writer(self, record: ControllerRecord, lock: CtrlLock) -> str | None:
-        if record.workspace != self.workspace:
-            raise CtrlError('workspace')
         required: LockKind
         match record:
             case CtrlSettings() | CtrlState():
@@ -142,8 +161,10 @@ class CtrlFiles:
                 required = 'reservation'
             case unknown_record:
                 assert_never(unknown_record)
+        if record.workspace != self.workspace:
+            raise binding_error(ctrl_resource(RECORD_NAMES[type(record)], launch_id), 'workspace')
         if lock.kind != required or (lock.launch_id is not None and lock.launch_id != launch_id):
-            raise CtrlError('lock')
+            raise binding_error(ctrl_resource(f'{lock.kind}.lock', lock.launch_id), 'lock')
         with self._directory(lock.launch_id) as directory:
             lock.check(directory)
         return launch_id
@@ -154,7 +175,8 @@ class CtrlFiles:
             def check() -> None:
                 self._check_writer(record, lock)
                 with self._directory(launch_id) as current:
-                    require_identity(current, file_identity(os.fstat(directory)))
+                    require_identity(current, descriptor_identity(
+                        directory, ctrl_resource('notify_bot_ctrl')))
                 self.read(type(record), launch_id=launch_id)
 
             check()
@@ -162,22 +184,23 @@ class CtrlFiles:
 
     def create_launch(self, launch_id: str, lock: CtrlLock) -> None:
         if lock.kind != 'controller':
-            raise CtrlError('lock')
+            raise binding_error(ctrl_resource('controller.lock'), 'lock')
         try:
             TypeAdapter(Identifier).validate_python(launch_id, strict=True)
             with self._directory() as root:
                 lock.check(root)
                 with private_directory(root, 'launches') as launches:
-                    if not make_directory(launches, launch_id):
-                        raise CtrlError('binding')
-                    with private_directory(launches, launch_id) as directory:
-                        with private_descriptor(directory, 'reservation.lock', create=True) as fd:
-                            os.fsync(fd)
-                        os.fsync(directory)
+                    if not make_directory(launches, launch_id, ctrl_resource('', launch_id)):
+                        raise binding_error(ctrl_resource('', launch_id))
+                    with private_directory(launches, launch_id,
+                                           resource=ctrl_resource('', launch_id)) as directory:
+                        resource = ctrl_resource('reservation.lock', launch_id)
+                        with private_descriptor(directory, 'reservation.lock', create=True,
+                                                resource=resource) as fd:
+                            sync_descriptor(fd, resource)
+                        sync_descriptor(directory, ctrl_resource('', launch_id))
         except ValidationError:
-            raise CtrlError('binding') from None
-        except OSError:
-            raise CtrlError('publication') from None
+            raise binding_error(ctrl_resource('', launch_id)) from None
 
 
 @contextmanager
@@ -187,7 +210,8 @@ def open_ctrl_files(workspace: Path, *, create: bool = False) -> Iterator[CtrlFi
         try:
             path = TypeAdapter(LocalPath).validate_python(str(workspace.absolute()), strict=True)
             selected = stack.enter_context(workspace_directory(Path(path)))
-            binding = WorkspaceBinding(path=path, identity=file_identity(os.fstat(selected)))
+            binding = WorkspaceBinding(path=path, identity=descriptor_identity(
+                selected, display_resource('workspace', '.')))
             if create:
                 make_directory(selected, 'runtime')
             runtime = stack.enter_context(private_directory(selected, 'runtime'))
@@ -199,12 +223,15 @@ def open_ctrl_files(workspace: Path, *, create: bool = False) -> Iterator[CtrlFi
                 for name in ('controller.lock', 'history.lock'):
                     with private_descriptor(directory, name, create=fresh) as descriptor:
                         if fresh:
-                            os.fsync(descriptor)
+                            sync_descriptor(descriptor, ctrl_resource(name))
                 if fresh:
-                    os.fsync(directory)
-            files = CtrlFiles(binding, file_identity(os.fstat(directory)))
-        except (OSError, ValueError, ValidationError):
-            raise CtrlError('ownership') from None
+                    sync_descriptor(directory, ctrl_resource('notify_bot_ctrl'))
+            files = CtrlFiles(binding, descriptor_identity(
+                directory, ctrl_resource('notify_bot_ctrl')))
+        except (ValueError, ValidationError):
+            raise record_error(display_resource('workspace'), 'validate',
+                               RecordDetail(code='record_invalid_schema'),
+                               category='ownership') from None
         yield files
 
 
@@ -218,12 +245,18 @@ def open_existing_ctrl_files(workspace: Path) -> Iterator[CtrlFiles | None]:
             try:
                 runtime = stack.enter_context(private_directory(selected, 'runtime'))
                 directory = stack.enter_context(private_directory(runtime, 'notify_bot_ctrl'))
-            except FileNotFoundError:
+            except CtrlError as error:
+                if error.diagnostic is None or error.diagnostic.code != 'path_missing':
+                    raise
                 files = None
             else:
                 files = stack.enter_context(open_ctrl_files(Path(path)))
-                require_identity(selected, files.workspace.identity)
-                require_identity(directory, files.directory_identity)
-        except (OSError, ValueError, ValidationError):
-            raise CtrlError('ownership') from None
+                require_identity(selected, files.workspace.identity,
+                                 display_resource('workspace', '.'))
+                require_identity(directory, files.directory_identity,
+                                 ctrl_resource('notify_bot_ctrl'))
+        except (ValueError, ValidationError):
+            raise record_error(display_resource('workspace'), 'validate',
+                               RecordDetail(code='record_invalid_schema'),
+                               category='ownership') from None
         yield files

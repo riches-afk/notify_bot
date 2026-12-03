@@ -41,6 +41,7 @@ class CtrlCommandsTests(ControllerCase):
         # Given an existing local path whose literal bytes include quotes and shell metacharacters.
         literal = self.config.with_name('配置 "literal" $HOME; never.json')
         self.config.rename(literal)
+        self.establish_storage()
         selected = self.invoke('config', 'use', str(literal.relative_to(self.workspace)))
         self.assertEqual(selected.returncode, 0, selected.stderr)
 
@@ -65,12 +66,23 @@ class CtrlCommandsTests(ControllerCase):
 
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertEqual(json.loads(result.stdout),
-                                 {'result': 'failed', 'category': 'configuration'})
+                                 {'result': 'failed', 'category': 'configuration', 'diagnostic': {
+                                     'code': 'configuration_invalid',
+                                     'summary': ('invalid configuration at client_id: '
+                                                 'a canonical Matrix client ID is required'),
+                                     'stage': 'foreground', 'operation': 'observe',
+                                     'resource': {'kind': 'config_file'}, 'effects': {},
+                                     'detail': {
+                                         'code': 'configuration_invalid', 'field': 'client_id',
+                                         'reason': 'a canonical Matrix client ID is required',
+                                     },
+                                 }})
 
     def test_prefers_explicit_config_when_selected_default_is_invalid(self) -> None:
         """Given distinct files; When overriding; Then validate the explicit config."""
         bad = self.workspace / 'runtime/bad.json'
         bad.write_text('invalid: true', encoding='utf-8')
+        self.establish_storage()
         selected = self.invoke('config', 'use', 'runtime/bad.json')
         self.assertEqual(selected.returncode, 0, selected.stderr)
 

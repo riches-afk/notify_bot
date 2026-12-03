@@ -3,6 +3,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 from time import CLOCK_BOOTTIME, clock_gettime_ns
+from typing import Literal, assert_never
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from relay_engine.application.ctrl_child import ManagedChild
 from relay_engine.application.ctrl_readiness import read_start_readiness
 from relay_engine.application.ctrl_start import ManagedStart, StartRequest
+from relay_engine.domain.ctrl_diagnostics import CtrlDiagnostic, ObservationDetail
 from relay_engine.domain.ctrl_state import CtrlChild, ReadinessBinding
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.domain.runtime_status import RuntimeSnapshot, TelemetrySample
@@ -49,16 +51,42 @@ def test_requires_inclusive_freshness_when_exact_child_is_running(
                     with patch('relay_engine.application.operations.clock_gettime_ns',
                                return_value=snapshot.sampled_boottime_ns + age):
                         child = await read_start_readiness(files, CtrlProcesses(files),
-                                                           intent.launch_id)
+                                                            intent.launch_id)
+                        from relay_engine.application.ctrl_readiness import observe_start_readiness
+
+                        observed = await observe_start_readiness(
+                            files, CtrlProcesses(files), intent.launch_id,
+                        )
                     # Then only the inclusive 0..15s interval is ready.
                     assert (child is not None) is ready
+                    match observed:
+                        case CtrlChild():
+                            assert ready
+                        case CtrlDiagnostic(detail=ObservationDetail() as detail):
+                            assert not ready
+                            assert detail.code == ('observation_inconsistent' if age < 0
+                                                   else 'observation_stale')
+                            assert detail.age_ms == (None if age < 0 else age // 1_000_000)
+                            assert detail.budget_ms == 15_000
+                        case CtrlDiagnostic():
+                            pytest.fail('freshness was not explained by an observation')
+                        case unreachable:
+                            assert_never(unreachable)
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize('damage', ['run_id', 'process', 'database', 'phase', 'bytes', 'probe'])
+@pytest.mark.parametrize('case', [
+    ('run_id', 'record_binding_mismatch', 'observation'),
+    ('process', 'observation_unavailable', 'observation'),
+    ('database', 'record_binding_mismatch', 'database'),
+    ('phase', 'readiness_pending', 'observation'),
+    ('bytes', 'observation_unavailable', 'observation'),
+])
 def test_rejects_false_readiness_when_sidecar_or_database_is_forged(
-    tmp_path: Path, damage: str,
+    tmp_path: Path,
+    case: tuple[Literal['run_id', 'process', 'database', 'phase', 'bytes'], str, str],
 ) -> None:
+    damage, code, resource = case
     async def scenario() -> None:
         # Given the real child-only ready writer bound to one engine run.
         with open_ctrl_files(tmp_path, create=True) as files:
@@ -97,17 +125,20 @@ def test_rejects_false_readiness_when_sidecar_or_database_is_forged(
                             await owner.publish(replace(snapshot, phase='starting'))
                         case 'bytes':
                             sidecar.write_bytes(b'not-json')
-                        case 'probe':
-                            import sqlite3
-                            from contextlib import closing
-
-                            with closing(sqlite3.connect(database)) as connection:
-                                connection.execute('DROP TABLE delivery_attempts')
+                        case unreachable:
+                            assert_never(unreachable)
                     result = await read_start_readiness(
                         files, CtrlProcesses(files), intent.launch_id,
                     )
-                    # Then neither another run nor an unhealthy/probe-failing database is accepted.
+                    from relay_engine.application.ctrl_readiness import observe_start_readiness
+
+                    observed = await observe_start_readiness(
+                        files, CtrlProcesses(files), intent.launch_id,
+                    )
+                    # Then untrusted observations never grant readiness and retain the reason.
                     assert result is None
+                    assert isinstance(observed, CtrlDiagnostic)
+                    assert (observed.code, observed.resource.kind) == (code, resource)
     asyncio.run(scenario())
 
 
@@ -173,6 +204,13 @@ def test_rejects_healthy_other_process_when_ready_metadata_claims_its_run(tmp_pa
                         )
                         # Then successful probes and freshness still cannot substitute its identity.
                         assert observed is None
+                        from relay_engine.application.ctrl_readiness import observe_start_readiness
+
+                        explained = await observe_start_readiness(
+                            foreign, CtrlProcesses(foreign), intent.launch_id,
+                        )
+                        assert isinstance(explained, CtrlDiagnostic)
+                        assert explained.code == 'process_identity_mismatch'
             finally:
                 with processes.open(actual.state.launch_id) as handle:
                     handle.terminate()

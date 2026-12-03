@@ -27,8 +27,11 @@ workspace 默认取调用时工作目录，也可用外层 `--workspace` 显式�
 ## 2. 配置选择与受管身份
 
 先在 `runtime/` 下准备获准的操作 YAML、私有目录和真实凭证，不用示例 provider 地址或
-placeholder 启动。Matrix 根 `matrix.base_path` 默认 `runtime/matrix`，须已存在且为当前 UID 所有的
-`0700` 目录；`matrix: {}` 有效。安全首次准备步骤见 [Matrix 手册](matrix-e2ee-runbook.md#2-受管身份与只读检查)。
+placeholder 启动。Matrix 根 `matrix.base_path` 默认 `runtime/matrix`，`matrix: {}` 有效。
+Direct mutating engine provider operations require an existing, effective-UID-owned `0700` root.
+The controller's explicit first-use creation exception is described in
+[local repair](#controller-diagnostics-and-local-repair); manual preparation is in the
+[Matrix guide](matrix-e2ee-runbook.md#2-受管身份与只读检查).
 以下是已备好配置并完成身份登记、人工添加路由后的 REPL 用法：
 
 ```text
@@ -56,8 +59,13 @@ Matrix client ID 是自动生成、稳定且退休后不复用的 uint64 十进�
 其他插件检查所需环境名称。它不加载 Matrix SDK、不访问网络或 inbox/crypto DB、不创建目录，可能导入受信任插件。
 `config preflight` 进一步检查启动所需的相关秘密与本地约束，不构造 live clients、不创建或迁移 inbox。
 两者成功均不证明认证、provider 可达或投递成功，实际 `start/run` 仍执行 Runtime 启动检查。
-冷 `status`、queue/DLQ 和结构化 `matrix lsid` 不读 Matrix 凭证、不发现 SDK/plugins；
+冷 `status/health`、queue/DLQ 和结构化 `matrix lsid` 不读 Matrix 凭证、不发现 SDK/plugins；
 存储写操作和人工 Matrix 维护仍须满足各自的授权、历史绑定和停机要求。
+
+Help and one-shot `status`, `health`, `queue list`, `dlq list/show`, `config check` and
+`matrix lsid` bypass controller creation, repair prompts and operation admission.
+Forwarding keeps the configuration precedence above, reading existing controller settings
+only when needed for the default; an unsafe existing controller path is not treated as absent.
 
 ## 3. 启动、观察与停止
 
@@ -95,6 +103,8 @@ detached session 仍受主机 logout 策略影响，`systemd-logind KillUserProc
 
 reload 先 preflight 并固定完整配置文件 digest，失败时保留旧进程；之后再次核验、保存停止请求，
 等待旧进程物理退出及 reservation 释放，确认候选与 DB 绑定未变后 fresh start 并等 readiness。
+Candidate local prerequisites are checked before requesting the old process to stop;
+any repair consent remains bound to that candidate configuration.
 digest 覆盖整个文件，不能用省略 source options 的 routing snapshot hash 替代。
 preflight、停止和新启动共用一个观察预算。停止后文件变化、预算耗尽或新启动失败可能留下
 stopped/pending；没有 rollback、旧配置自动重启、force kill 或自动重放。无 active launch 时提示 start。
@@ -159,6 +169,55 @@ matrix deleteid "14653128907430852617"
 配置 `engine.log_file` 时引擎 JSON 仍写原 sink，捕获 stderr 不等于完整引擎日志。
 当前没有日志轮转或大小上限；按[日志指南](logging.md)监控空间，停止并 drain 后维护工件，
 不分享凭证、完整 URL、payload 或 raw SDK logs，插件输出也不保证 secret-free。
+
+### Controller diagnostics and local repair
+
+Command error reports retain `result`, `category` and `next_action`. The additive `diagnostic`
+provides a stable `code`, fixed safe `summary`, `stage`, `operation`, `resource` kind and
+optional relative `path`, typed `detail`, normalized `os_cause` when observed, and `effects`.
+Lifecycle reports may also provide a top-level `log_reference` to the launch output.
+These fields describe observed local facts. Missing effect fields remain unknown;
+for example, `record_replaced: true` alone does not confirm durability, and
+`signal_sent: true` does not prove physical exit or reservation release. Pending readiness
+or an observation deadline does not prove failure, provider health or remote delivery.
+
+The same legacy ownership classification now distinguishes these cases. Selected fields
+are shown below; JSON permission modes are integers, interpreted here in octal.
+
+| Legacy fields | Concrete diagnostic fields | Meaning |
+| --- | --- | --- |
+| `result=failed`, `category=ownership` | `code=path_missing`, `operation=lstat`, `resource.path=runtime/notify_bot_ctrl`, `os_cause=not_found` | The required controller directory is absent. Only eligible first-use setup may create it. |
+| `result=failed`, `category=ownership` | `code=path_mode_mismatch`, `operation=validate`, `resource.path=runtime/notify_bot_ctrl`, `detail.actual_mode=493`, `detail.expected_mode=448` | The directory is `0755`; the required mode is `0700`. |
+
+For eligible missing paths or mode mismatches, the controller prints the diagnostic and
+an exact `repair_preview` plan to stderr before asking for approval. The preview identifies
+each relative path, operation, prior observation and target mode. Only a complete lowercase
+`y` line approves it, and both stdin and stderr must be terminals. `Y`, `yes`, a blank or
+whitespace-padded reply, EOF, Ctrl-C or a non-TTY stream authorizes no changes. There is no force/automatic approval
+flag, separate repair command or `/dev/tty` fallback.
+
+Repair can explicitly bootstrap an absent or existing empty controller root and its initial
+stable locks, or adjust only the inspected, owned paths listed in the plan. Directories use
+`0700`, files `0600` (JSON mode values `448` and `384`). A nonempty root with a missing stable
+lock is refused. Symlinks, hardlinked files, foreign owners, busy locks or changed pinned
+identities are refused; repair never uses `chown`, `sudo`, recursive `chmod`, lock removal
+or crypto recreation.
+
+Before controller `start`/`run`, prerequisites cover the selected database parent and any
+needed Matrix root. Consent is bound to the selected configuration and pinned paths;
+changes across approval are refused. A missing database parent is eligible only for first
+use, never to replace a lost historical database parent or locks. A needed Matrix root may
+be created only with explicit first-use approval and no registered Matrix clients,
+including disabled clients. Existing identity crypto and historical locks are never recreated.
+Direct engine `config check`/`run` keep their existing validation and execution behavior;
+the controller owns these repair prompts.
+
+The stderr repair receipt records consent, completed actions and any failure or cleanup
+diagnostic; completed actions alone do not prove durability. After successful apply and
+cleanup, the controller rechecks only safe setup
+before entering the original command once. Failure or partial application preserves
+completed changes and stops continuation; inspect the receipt before an explicit retry.
+Repair never restarts an old launch or replays a command that has already begun side effects.
 
 控制器状态位于 `runtime/notify_bot_ctrl/`，只保存选择引用与生命周期绑定，不复制 YAML 或秘密。
 `runtime/` 与控制器目录须为 effective-UID-owned `0700`，状态、锁和输出文件为 `0600`，拒绝

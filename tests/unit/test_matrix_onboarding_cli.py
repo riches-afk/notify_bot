@@ -24,8 +24,10 @@ from relay_engine.domain.matrix_lifecycle import MatrixStorageError
 from relay_engine.domain.matrix_onboarding import MatrixOnboardingError
 from relay_engine.domain.matrix_onboarding_verification import MatrixVerificationError
 from relay_engine.domain.matrix_storage import parse_matrix_client_id
+from relay_engine.domain.models import JsonValue
 from relay_engine.domain.runtime_status import RuntimeStateError
 from relay_engine.infrastructure.matrix_yaml import capture_matrix_yaml
+from tests.unit.cli_diagnostics_fixture import expected_diagnostic
 
 
 def test_accepts_controller_contract_when_matrix_commands_are_forwarded() -> None:
@@ -74,7 +76,11 @@ def test_rejects_id_without_diagnostics_when_id_is_not_canonical(
     result = main(('matrix', command, '-c', 'unused.yaml', *selector))
     # Then no service receives invalid selection and no input value is exposed.
     assert result == 1
-    assert json.loads(capsys.readouterr().out) == {'result': 'failed', 'category': 'configuration'}
+    assert json.loads(capsys.readouterr().out) == {
+        'result': 'failed', 'category': 'configuration',
+        'diagnostic': expected_diagnostic({'code': 'settings_invalid'},
+                                          'operation settings are invalid; details unavailable'),
+    }
 
 
 @pytest.mark.parametrize('error, expected', [
@@ -89,13 +95,25 @@ def test_rejects_id_without_diagnostics_when_id_is_not_canonical(
     (MatrixYamlError('publication', published=True),
      {'category': 'yaml', 'reason': 'publication', 'published': True}),
     (MatrixOnboardingError('state'), {'category': 'onboarding', 'reason': 'state'}),
-    (MatrixSessionError('permanent'), {'category': 'permanent'}),
+    (MatrixSessionError('permanent'), {'category': 'permanent', 'diagnostic': expected_diagnostic(
+        {'code': 'matrix_session_failed', 'category': 'permanent'},
+        'Matrix session failed: permanent; details unavailable', 'observation',
+    )}),
     (MatrixOnboardingTerminalError('terminal'), {'category': 'terminal', 'reason': 'terminal'}),
-    (ConfigurationError('private-config', 'private-token'), {'category': 'configuration'}),
-    (ValueConstraintError('private-token'), {'category': 'configuration'}),
+    (ConfigurationError('private-config', 'private-token'), {
+        'category': 'configuration', 'diagnostic': expected_diagnostic(
+            {'code': 'configuration_details_unavailable'},
+            'configuration validation failed; details unavailable',
+        ),
+    }),
+    (ValueConstraintError('private-token'), {
+        'category': 'configuration', 'diagnostic': expected_diagnostic(
+            {'code': 'settings_invalid'}, 'operation settings are invalid; details unavailable',
+        ),
+    }),
 ])
 def test_reports_safe_failure_when_application_service_rejects_request(
-    error: Exception, expected: dict[str, str | bool], capsys: pytest.CaptureFixture[str],
+    error: Exception, expected: dict[str, JsonValue], capsys: pytest.CaptureFixture[str],
 ) -> None:
     # Given typed failures whose messages may contain private target/config/provider details.
     with patch('relay_engine.application.matrix_identity_registration.register_identity',
@@ -107,6 +125,7 @@ def test_reports_safe_failure_when_application_service_rejects_request(
     assert result == 1
     assert json.loads(captured.out) == {'result': 'failed', **expected}
     assert captured.err == ''
+    assert 'private-' not in captured.out
 
 
 def test_preserves_verification_diagnostic_when_native_sas_fails(
@@ -121,6 +140,11 @@ def test_preserves_verification_diagnostic_when_native_sas_fails(
     captured = capsys.readouterr()
     assert result == 1
     assert json.loads(captured.out)['category'] == 'verification'
+    assert json.loads(captured.out)['diagnostic'] == expected_diagnostic(
+        {'code': 'matrix_verification_failed', 'reason': 'timeout',
+         'phase': 'done', 'origin': 'local'},
+        'Matrix verification failed: timeout', 'observation',
+    )
     assert 'Verification [timeout] phase=done origin=local cancel_code=none' in captured.err
 
 

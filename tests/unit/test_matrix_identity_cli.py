@@ -9,6 +9,7 @@ from typing import Final
 import pytest
 
 from relay_engine.cli import main
+from tests.unit.cli_diagnostics_fixture import expected_diagnostic
 
 COLD_LAUNCH: Final = """
 import os
@@ -160,7 +161,13 @@ def test_reports_safe_failure_when_listing_yaml_is_missing_or_invalid(
     # Then the ordinary Matrix failure contract reveals neither input nor paths.
     assert result == 1
     captured = capsys.readouterr()
-    assert captured.out.strip() == '{"result": "failed", "category": "configuration"}'
+    assert json.loads(captured.out) == {
+        'result': 'failed', 'category': 'configuration',
+        'diagnostic': expected_diagnostic({
+            'code': 'configuration_invalid', 'field': 'matrix',
+            'reason': 'registered Matrix identities could not be read',
+        }, 'invalid configuration at matrix: registered Matrix identities could not be read'),
+    }
     assert captured.err == ''
 
 

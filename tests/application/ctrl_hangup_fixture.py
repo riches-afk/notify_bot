@@ -10,12 +10,15 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, assert_never
 
 from pydantic import TypeAdapter
 
 from relay_engine.application.ctrl_command_reports import ProcessReport
+from relay_engine.domain.ctrl_diagnostics import DiagnosticDetail
+from relay_engine.domain.ctrl_diagnostics_codes import diagnostic_summary
 from relay_engine.domain.ctrl_state import CtrlChild, CtrlState
+from relay_engine.domain.models import JsonValue
 from relay_engine.domain.runtime_status import ProcessIdentity
 from relay_engine.infrastructure.ctrl_files import open_ctrl_files
 from relay_engine.infrastructure.runtime_identity import process_identity
@@ -147,7 +150,20 @@ def invoke(workspace: Path, *arguments: str) -> ProcessReport:
         'stdout': result.stdout, 'stderr': result.stderr, 'returncode': result.returncode,
     }, indent=2))
     assert result.returncode == 0, result.stderr or result.stdout
-    return TypeAdapter(ProcessReport).validate_json(result.stdout)
+    report = TypeAdapter(dict[str, JsonValue]).validate_json(result.stdout, strict=True)
+    match report.get('diagnostic'):
+        case dict() as diagnostic:
+            detail = TypeAdapter(DiagnosticDetail).validate_json(
+                json.dumps(diagnostic['detail']), strict=True,
+            )
+            assert diagnostic['code'] == detail.code
+            assert diagnostic['summary'] == diagnostic_summary(detail.code)
+            del diagnostic['code'], diagnostic['summary']
+        case str() | int() | float() | bool() | list() | None:
+            pass
+        case unreachable:
+            assert_never(unreachable)
+    return TypeAdapter(ProcessReport).validate_json(json.dumps(report), strict=True)
 
 
 def record_facts(workspace: Path, name: str, facts: ProcessFacts) -> None:

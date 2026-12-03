@@ -16,6 +16,28 @@
   This replaces the fixed 6000-byte cap, while serialized-event limits remain
   independent. Default Top 10 digests now have 5000 bytes. No stored-data migration
   is required; remove the new field before rollback to an older binary.
+- Added typed, bounded controller and process diagnostics with concrete error codes,
+  safe operation/resource context and observed effects. Attached diagnostics extend
+  failure JSON without changing legacy exception construction, output streams or
+  exit statuses; persisted controller formats remain unchanged.
+- CLI and managed-child failures retain audited configuration, storage, delivery
+  and Matrix details while preserving existing output channels and exit statuses.
+  Configuration reports exclude arbitrary input keys and credential values while
+  identifying audited fields and missing environment references.
+- Added descriptor-bound local repair plans for eligible missing directories,
+  first-use controller initialization and in-place private-mode correction.
+  Plans recheck identities and admission locks, retain partial-work receipts and
+  refuse unsafe links, lost established locks and existing Matrix identity state.
+- Mutable controller entry and console setup offer eligible storage repairs only
+  after displaying the failure and exact plan. Terminal input must be an exact
+  lowercase `y` line; refusal, EOF, interruption and nonterminal input do not
+  authorize changes. Successful repair finishes cleanup before one acquisition
+  retry and one original command dispatch.
+- Selected database-parent and Matrix-root prerequisites can be repaired before
+  controller startup or forwarding, subject to first-use and historical-binding
+  checks. Configuration remains pinned across consent and command admission;
+  reload validates its candidate before requesting the previous process to stop.
+  Settings permissions are checked before constructing the controller session.
 
 #### Changed
 
@@ -25,6 +47,20 @@
   deadline and retains cancellation drain and unexpected-fault propagation.
 - Updated the Polymarket example and guides for shared budgets, post-shortening
   allocation, provider visibility and configuration rollback requirements.
+- Cold controller forwarding resolves explicit or existing saved configuration
+  without initializing controller directories, taking operation admission or
+  hiding the selected command behind unrelated controller-state damage.
+- Readiness, start, stop and recovery reports retain concrete observation blockers,
+  freshness measured at the original sample, safe launch-log references and
+  observed effects. Storage and unexpected probe failures propagate rather than
+  appearing as pending; successful-report defaults and persisted formats remain
+  compatible.
+- Reload diagnostics distinguish pre-stop validation, stop, post-stop validation
+  and replacement stages. Reports preserve safe configuration reasons and the
+  first failure while recording only confirmed stop, signal and spawn effects;
+  the original shared deadline and explicit recovery requirements are unchanged.
+- Updated controller, logging and operating guidance for diagnostic interpretation,
+  exact terminal consent, bounded repair scope and first-use Matrix-root creation.
 
 #### Fixed
 
@@ -37,6 +73,32 @@
 - Deferred completion recovers only renderer-owned size-limit errors. Unexpected
   service and observer `SourceError` faults propagate with their original identity
   instead of being converted to ordinary polling failures.
+- Controller filesystem failures identify missing entries, unsafe metadata, record
+  decoding/version problems and the failed publication or cleanup operation.
+  Publication reports distinguish completed replacement from unconfirmed durability;
+  caller and primary exceptions survive descriptor and history cleanup.
+- Descriptor cleanup reports its own failure even when the caller is handling an
+  unrelated exception, while retaining exceptions raised inside the owned scope.
+- Permission and ownership mismatch summaries show observed and expected octal
+  modes or UIDs directly, without changing the underlying typed numeric facts.
+- External process-status reports retain safe configuration failures and distinguish
+  missing databases or observations, stale/future samples and nonrunning snapshots
+  without creating state or changing the existing process fields.
+- Ordinary console command recall no longer counts as durable database history for
+  first-use directory repair; recorded state, launches, bindings and missing stable
+  controller entries retain their recovery restrictions.
+- Nested command, console and entrypoint reaping preserve the first owned failure,
+  including falsy exceptions, while cleanup-only polling failures remain visible.
+- Audited lease, worker-reference, proxy and plugin configuration failures retain
+  their safe field selectors. Missing environment references identify the variable
+  name, never its value; unrecognized paths and reasons remain unavailable.
+- Repaired prerequisite identities transfer from the executor's retained
+  descriptors through cleanup and command admission. Replaced directories or
+  ancestors stop continuation without a new repair plan or command dispatch.
+- Process control distinguishes capability, identity, reservation, spawn, wait,
+  signal and terminal failures without inferring process exit from unavailable
+  evidence. Foreground and pidfd cleanup preserve the first failure and report
+  cleanup-only faults without changing signaling or reservation lifetimes.
 
 ### 2026-12-02
 

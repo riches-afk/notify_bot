@@ -20,6 +20,7 @@ class CtrlCliTests(ControllerCase):
         from relay_engine.cli_ctrl import main
 
         output = StringIO()
+        self.establish_storage()
         canary = 'https://private.invalid/capability-token'
         with (redirect_stdout(output), redirect_stderr(output),
               patch('os.pidfd_open', side_effect=OSError(canary))):
@@ -83,6 +84,7 @@ class CtrlCliTests(ControllerCase):
         # Given no launch/defaults; When reloading; Then return action start without engine I/O.
         import json
 
+        self.establish_storage()
         result = self.invoke('reload')
 
         self.assertEqual(result.returncode, 1, result.stderr)

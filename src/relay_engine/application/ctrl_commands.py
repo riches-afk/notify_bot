@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -12,6 +13,11 @@ from relay_engine.application.ctrl_forwarding import (
 )
 from relay_engine.application.ctrl_help import command_help
 from relay_engine.application.ctrl_settings import display_settings, read_settings, save_selection
+from relay_engine.application.ctrl_setup_config import (
+    SetupContinuation,
+    SetupKind,
+    setup_configuration,
+)
 from relay_engine.application.ctrl_syntax import (
     CommandUsageError,
     local_arguments,
@@ -22,6 +28,8 @@ from relay_engine.domain.ctrl_commands import (
     Command,
     ForegroundCommand,
 )
+from relay_engine.domain.ctrl_values import CtrlError
+from relay_engine.domain.errors import ConfigurationError, ValueConstraintError
 from relay_engine.infrastructure.ctrl_files import CtrlFiles
 from relay_engine.infrastructure.ctrl_foreground import operation_reservation, run_foreground
 
@@ -50,10 +58,18 @@ class ControllerCommands:
         return self._processes
 
     def execute(self, command: Command, argv: tuple[str, ...]) -> int:
+        completed = False
         try:
-            return self._execute(command, argv)
+            result = self._execute(command, argv)
+            completed = True
+            return result
         finally:
-            self.reap()
+            primary = None if completed else sys.exception()
+            try:
+                self.reap()
+            finally:
+                if primary is not None:
+                    raise primary
 
     def reap(self) -> None:
         if self._processes is not None:
@@ -62,10 +78,32 @@ class ControllerCommands:
     def _execute(self, command: Command, argv: tuple[str, ...]) -> int:
         match command.kind:
             case 'stop' | 'wait' | 'recover' | 'process_status' | 'reload' as kind:
+                arguments = local_arguments(command, argv)
+                continuation = None
+                match kind:
+                    case 'reload':
+                        from relay_engine.application.ctrl_reload_diagnostics import (
+                            ReloadDiagnostics,
+                        )
+
+                        diagnostics = ReloadDiagnostics()
+                        try:
+                            continuation = setup_configuration(
+                                self.files, arguments.config, 'reload',
+                            )
+                        except (CtrlError, ConfigurationError, ValueConstraintError) as error:
+                            diagnostics.failure(error)
+                            raise
+                        if continuation is None:
+                            return 1
+                    case 'stop' | 'wait' | 'recover' | 'process_status':
+                        pass
+                    case unreachable_kind:
+                        assert_never(unreachable_kind)
                 from relay_engine.application.ctrl_command_lifecycle import CommandLifecycle
 
                 lifecycle = CommandLifecycle(self.files, self.processes, self.selection)
-                return asyncio.run(lifecycle.execute(kind, local_arguments(command, argv)))
+                return asyncio.run(lifecycle.execute(kind, arguments, prelaunch=continuation))
             case 'help':
                 return command_help(argv[1:], self.parsers)
             case 'logs' | 'history' | 'history_clear' | 'exit':
@@ -107,6 +145,9 @@ class ControllerCommands:
                                 print('local preflight passed; provider startup is unverified')
                                 return 0
                             case 'start':
+                                continuation = setup_configuration(self.files, config, 'start')
+                                if continuation is None:
+                                    return 1
                                 from relay_engine.application.ctrl_command_reports import (
                                     print_process_report,
                                     start_report,
@@ -121,6 +162,8 @@ class ControllerCommands:
                                     arguments.wait_seconds or settings.start_wait_seconds,
                                 )
                                 with operation_reservation(self.files):
+                                    if not continuation():
+                                        return 1
                                     result = asyncio.run(ManagedStart(
                                         self.files, self.processes,
                                     ).start(request))
@@ -140,8 +183,18 @@ class ControllerCommands:
 
     def _forward(self, command: Command, argv: tuple[str, ...], defaults: SessionSelection) -> int:
         forwarded = forward_arguments(command, argv, defaults)
-        local_arguments(command, forwarded)
+        arguments = local_arguments(command, forwarded)
         safely_validate(self.parsers.legacy, forwarded)
+        setup_modes: dict[tuple[str, ...], SetupKind] = {
+            ('run',): 'run', ('matrix', 'login'): 'matrix', ('matrix', 'resume'): 'matrix',
+        }
+        setup_kind = setup_modes.get(command.path)
+        continuation: SetupContinuation | None = None
+        if setup_kind is not None:
+            require_idle(self.files)
+            continuation = setup_configuration(self.files, arguments.config, setup_kind)
+            if continuation is None:
+                return 1
         if (command.confirm and self.confirmation is not None
                 and not self.confirmation(command, forwarded)):
             print('operation cancelled')
@@ -151,6 +204,8 @@ class ControllerCommands:
         if command.requires_idle:
             with operation_reservation(self.files) as descriptor:
                 require_idle(self.files)
+                if continuation is not None and not continuation():
+                    return 1
                 result = run_foreground(workspace, invocation, descriptor)
         else:
             result = run_foreground(workspace, invocation)

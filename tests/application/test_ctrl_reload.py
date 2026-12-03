@@ -96,13 +96,21 @@ def test_preserves_healthy_old_child_when_preflight_fails(
         with (patch.object(processes, 'spawn', side_effect=AssertionError('spawn')),
               patch.object(processes, 'preflight', side_effect=(
                   ProcessError('capability') if fault == 'capability' else None)),
-              pytest.raises((CtrlError, ConfigurationError, ProcessError))):
+              pytest.raises((CtrlError, ConfigurationError, ProcessError)) as raised):
             asyncio.run(ManagedReload(files, processes).reload(ReloadRequest(candidate)))
         # Then the exact old process stays ready with no durable stop request or new intent.
         assert gate.child.wait(0) is None
         assert files.read(CtrlStopRequest, launch_id=gate.result.state.launch_id) is None
         assert files.read(CtrlState) == before
         assert launches(files) == {gate.result.state.launch_id}
+        failure = raised.value
+        assert isinstance(failure, (CtrlError, ConfigurationError, ProcessError))
+        diagnostic = failure.diagnostic
+        assert diagnostic is not None and diagnostic.stage == 'reload_before_stop'
+        assert diagnostic.effects.stop_request_written is False
+        assert diagnostic.effects.previous_stopped is None
+        assert diagnostic.effects.replacement_started is False
+        assert diagnostic.effects.signal_sent is False
 
 
 def test_leaves_old_in_finalizer_when_reload_budget_expires(tmp_path: Path) -> None:
