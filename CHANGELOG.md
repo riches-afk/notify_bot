@@ -24,6 +24,8 @@
   decoding/version problems and the failed publication or cleanup operation.
   Publication reports distinguish completed replacement from unconfirmed durability;
   caller and primary exceptions survive descriptor and history cleanup.
+- Descriptor cleanup reports its own failure even when the caller is handling an
+  unrelated exception, while retaining exceptions raised inside the owned scope.
 - Process control distinguishes capability, identity, reservation, spawn, wait,
   signal and terminal failures without inferring process exit from unavailable
   evidence. Foreground and pidfd cleanup preserve the first failure and report

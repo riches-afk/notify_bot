@@ -220,9 +220,11 @@ def test_reports_binding_when_record_workspace_is_foreign(tmp_path: Path) -> Non
         assert raised.value.diagnostic.code == 'record_binding_mismatch'
 
 
-@pytest.mark.parametrize('primary', [None, FalsyError(errno.EIO, 'caller')])
+@pytest.mark.parametrize('primary', [
+    None, OSError(errno.EIO, 'caller'), FalsyError(errno.EIO, 'caller'),
+])
 def test_preserves_primary_when_descriptor_cleanup_fails(
-    tmp_path: Path, primary: FalsyError | None,
+    tmp_path: Path, primary: OSError | None,
 ) -> None:
     # Given a pinned descriptor and a close fault after the real close releases it.
     cleanup = OSError(errno.EIO, 'CANARY cleanup')
@@ -233,11 +235,14 @@ def test_preserves_primary_when_descriptor_cleanup_fails(
             close(descriptor)
             raise cleanup
 
-        # When cleanup follows normal completion or a falsy primary failure.
-        with patch('os.close', fail), pytest.raises((CtrlError, FalsyError)) as raised, \
-                private_descriptor(directory, 'controller.lock'):
-            if primary is not None:
-                raise primary
+        # When cleanup runs inside an unrelated exception handler.
+        try:
+            raise ValueError('unrelated')
+        except ValueError:
+            with patch('os.close', fail), pytest.raises((CtrlError, OSError)) as raised, \
+                    private_descriptor(directory, 'controller.lock'):
+                if primary is not None:
+                    raise primary from None
         # Then normal cleanup faults surface, while a primary retains its identity.
         if primary is not None:
             assert raised.value is primary

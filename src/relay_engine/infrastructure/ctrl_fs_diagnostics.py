@@ -132,10 +132,12 @@ def binding_error(resource: DiagnosticResource, category: ErrorCategory = 'bindi
 
 @contextmanager
 def closing_descriptor(descriptor: int, resource: DiagnosticResource) -> Iterator[int]:
+    completed = False
     try:
         yield descriptor
+        completed = True
     finally:
-        primary = sys.exception()
+        primary = None if completed else sys.exception()
         try:
             os.close(descriptor)
         except OSError as error:
