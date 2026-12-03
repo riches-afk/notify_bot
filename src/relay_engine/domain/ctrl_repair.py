@@ -1,5 +1,7 @@
 from typing import Literal
 
+from pydantic import Field
+
 from relay_engine.domain.ctrl_diagnostics import (
     CtrlDiagnostic,
     DisplayPath,
@@ -68,3 +70,4 @@ class RepairPreview(CtrlValue):
 class RepairResult(CtrlValue):
     completed: tuple[RepairAction, ...]
     diagnostic: CtrlDiagnostic | None = None
+    bindings: tuple[DirectoryBinding, ...] = Field(default=(), exclude=True, repr=False)

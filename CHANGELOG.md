@@ -71,6 +71,9 @@
 - Audited lease, worker-reference, proxy and plugin configuration failures retain
   their safe field selectors. Missing environment references identify the variable
   name, never its value; unrecognized paths and reasons remain unavailable.
+- Repaired prerequisite identities transfer from the executor's retained
+  descriptors through cleanup and command admission. Replaced directories or
+  ancestors stop continuation without a new repair plan or command dispatch.
 - Process control distinguishes capability, identity, reservation, spawn, wait,
   signal and terminal failures without inferring process exit from unavailable
   evidence. Foreground and pidfd cleanup preserve the first failure and report

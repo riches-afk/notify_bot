@@ -29,7 +29,7 @@ class RepairPreparation(Protocol):
 def _repair(
     workspace: Path, request: RepairRequest | None = None,
     preparation: RepairPreparation | None = None,
-) -> bool:
+) -> RepairResult | None:
     plan = None
     result = RepairResult(completed=())
     consent: RepairConsent = 'unavailable'
@@ -68,7 +68,7 @@ def _repair(
         receipt['cleanup_diagnostic'] = diagnostic_report(
             cleanup if preparation is None else preparation.annotate(cleanup))
     print(json.dumps(receipt), file=sys.stderr, flush=True)
-    return success
+    return result if success else None
 
 
 def continuation_failure(error: CtrlError) -> None:
@@ -114,7 +114,7 @@ def open_setup_files(
             command_failure(error)
             eligible = (error.diagnostic is not None
                         and error.diagnostic.code in ('path_missing', 'path_mode_mismatch'))
-            if not eligible or not _repair(workspace):
+            if not eligible or _repair(workspace) is None:
                 files = None
             else:
                 try:

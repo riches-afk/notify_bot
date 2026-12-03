@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, assert_never
 
@@ -26,6 +26,7 @@ from relay_engine.infrastructure.ctrl_fs_diagnostics import (
     record_error,
 )
 from relay_engine.infrastructure.ctrl_security import (
+    descriptor_identity,
     private_directory,
     require_identity,
     workspace_directory,
@@ -73,6 +74,7 @@ class ConfigurationPrerequisites:
     digest: str = field(repr=False)
     request: RepairRequest
     reload: bool = False
+    bindings: tuple[DirectoryBinding, ...] = field(default=(), repr=False)
 
     def annotate(self, diagnostic: CtrlDiagnostic) -> CtrlDiagnostic:
         if self.reload:
@@ -95,13 +97,16 @@ class ConfigurationPrerequisites:
     def resume(self) -> bool:
         try:
             self.verify()
+            self.probe()
         except CtrlError as error:
             _annotate_error(error, self.reload)
             continuation_failure(error)
             return False
         return True
 
-    def probe(self) -> None:
+    def probe(self) -> tuple[DirectoryBinding, ...]:
+        bindings: list[DirectoryBinding] = []
+        expected = {binding.path: binding.identity for binding in self.bindings}
         with (workspace_directory(Path(self.files.workspace.path)) as workspace,
               ExitStack() as stack):
             require_identity(workspace, self.files.workspace.identity)
@@ -119,11 +124,18 @@ class ConfigurationPrerequisites:
                 prefix = Path()
                 for name in Path(target.path).parts:
                     prefix /= name
+                    resource = display_resource(kind, str(prefix))
                     descriptor = stack.enter_context(private_directory(
-                        descriptor, name, resource=display_resource(kind, str(prefix))))
+                        descriptor, name, resource=resource))
+                    identity = expected.get(str(prefix))
+                    if identity is not None:
+                        require_identity(descriptor, identity, resource)
+                    bindings.append(DirectoryBinding(
+                        path=str(prefix), identity=descriptor_identity(descriptor, resource)))
                 if target.bound_identity is not None:
                     require_identity(descriptor, target.bound_identity,
                                      display_resource(kind, target.path))
+        return tuple(bindings)
 
 
 def setup_configuration(
@@ -197,18 +209,15 @@ def setup_configuration(
     ), reload=preparing_reload)
     context.verify()
     try:
-        context.probe()
+        context = replace(context, bindings=context.probe())
     except CtrlError as error:
         _annotate_error(error, preparing_reload)
         command_failure(error)
         if (error.diagnostic is None
-                or error.diagnostic.code not in ('path_missing', 'path_mode_mismatch')
-                or not _repair(Path(files.workspace.path), context.request, context)):
+                or error.diagnostic.code not in ('path_missing', 'path_mode_mismatch')):
             return None
-        try:
-            context.probe()
-        except CtrlError as retry_error:
-            _annotate_error(retry_error, preparing_reload)
-            continuation_failure(retry_error)
+        result = _repair(Path(files.workspace.path), context.request, context)
+        if result is None:
             return None
+        context = replace(context, bindings=result.bindings)
     return context.resume if context.resume() else None

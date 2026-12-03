@@ -2,12 +2,19 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from stat import S_ISDIR
 from typing import assert_never
 
 from pydantic import ValidationError
 
 from relay_engine.domain.ctrl_diagnostics import CtrlDiagnostic
-from relay_engine.domain.ctrl_repair import RepairAction, RepairPreview, RepairRequest, RepairResult
+from relay_engine.domain.ctrl_repair import (
+    DirectoryBinding,
+    RepairAction,
+    RepairPreview,
+    RepairRequest,
+    RepairResult,
+)
 from relay_engine.domain.ctrl_values import CtrlError
 from relay_engine.domain.errors import ValueConstraintError
 from relay_engine.infrastructure.ctrl_repair_inspect import Inspection
@@ -19,7 +26,7 @@ from relay_engine.infrastructure.ctrl_repair_pins import (
     os_failure,
     refusal,
 )
-from relay_engine.infrastructure.runtime_files import FILE_FLAGS
+from relay_engine.infrastructure.runtime_files import FILE_FLAGS, file_identity
 
 
 class RepairPlan:
@@ -106,6 +113,7 @@ class RepairPlan:
             return RepairResult(completed=(), diagnostic=refusal('.', 'path_changed').diagnostic)
         self._attempted = True
         completed: list[RepairAction] = []
+        bindings: list[DirectoryBinding] = []
         try:
             self._pins.check()
             self._absences(completed)
@@ -114,13 +122,18 @@ class RepairPlan:
                 self._absences(completed)
                 self._execute(action, completed)
             self._pins.check()
+            for path, pin in self._pins.nodes.items():
+                self._pins.path, self._pins.operation = path, 'stat'
+                info = os.fstat(pin.descriptor)
+                if S_ISDIR(info.st_mode):
+                    bindings.append(DirectoryBinding(path=path, identity=file_identity(info)))
         except OSError as error:
             failure = os_failure(self._pins.path, self._pins.operation, error)
             self.result = RepairResult(completed=tuple(completed), diagnostic=failure.diagnostic)
         except CtrlError as error:
             self.result = RepairResult(completed=tuple(completed), diagnostic=error.diagnostic)
         else:
-            self.result = RepairResult(completed=tuple(completed))
+            self.result = RepairResult(completed=tuple(completed), bindings=tuple(bindings))
         return self.result
 
 
