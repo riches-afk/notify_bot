@@ -26,6 +26,11 @@
   lowercase `y` line; refusal, EOF, interruption and nonterminal input do not
   authorize changes. Successful repair finishes cleanup before one acquisition
   retry and one original command dispatch.
+- Selected database-parent and Matrix-root prerequisites can be repaired before
+  controller startup or forwarding, subject to first-use and historical-binding
+  checks. Configuration remains pinned across consent and command admission;
+  reload validates its candidate before requesting the previous process to stop.
+  Settings permissions are checked before constructing the controller session.
 
 #### Changed
 
@@ -52,6 +57,9 @@
   unrelated exception, while retaining exceptions raised inside the owned scope.
 - Permission and ownership mismatch summaries show observed and expected octal
   modes or UIDs directly, without changing the underlying typed numeric facts.
+- External process-status reports retain safe configuration failures and distinguish
+  missing databases or observations, stale/future samples and nonrunning snapshots
+  without creating state or changing the existing process fields.
 - Process control distinguishes capability, identity, reservation, spawn, wait,
   signal and terminal failures without inferring process exit from unavailable
   evidence. Foreground and pidfd cleanup preserve the first failure and report
