@@ -22,6 +22,12 @@
   Plans recheck identities and admission locks, retain partial-work receipts and
   refuse unsafe links, lost established locks and existing Matrix identity state.
 
+#### Changed
+
+- Cold controller forwarding resolves explicit or existing saved configuration
+  without initializing controller directories, taking operation admission or
+  hiding the selected command behind unrelated controller-state damage.
+
 #### Fixed
 
 - Controller filesystem failures identify missing entries, unsafe metadata, record

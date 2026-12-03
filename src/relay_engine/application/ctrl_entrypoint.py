@@ -1,6 +1,7 @@
 import sys
 from collections.abc import Sequence
 
+from relay_engine.application.ctrl_cold import COLD_COMMANDS, ColdCommands
 from relay_engine.application.ctrl_command_reports import command_failure
 from relay_engine.application.ctrl_commands import CommandParsers, ControllerCommands
 from relay_engine.application.ctrl_forwarding import SessionSelection
@@ -24,6 +25,10 @@ def invoke_controller(argv: Sequence[str] | None, parsers: CommandParsers) -> in
     if words and command is None:
         raise CommandUsageError()
     try:
+        if command is not None and command.path in COLD_COMMANDS:
+            return ColdCommands(outer.workspace, parsers, SessionSelection(outer.config)).execute(
+                command, words,
+            )
         with open_ctrl_files(outer.workspace, create=True) as files:
             commands = ControllerCommands(files, parsers, SessionSelection(
                 outer.config,
