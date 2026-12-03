@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -57,10 +58,18 @@ class ControllerCommands:
         return self._processes
 
     def execute(self, command: Command, argv: tuple[str, ...]) -> int:
+        completed = False
         try:
-            return self._execute(command, argv)
+            result = self._execute(command, argv)
+            completed = True
+            return result
         finally:
-            self.reap()
+            primary = None if completed else sys.exception()
+            try:
+                self.reap()
+            finally:
+                if primary is not None:
+                    raise primary
 
     def reap(self) -> None:
         if self._processes is not None:

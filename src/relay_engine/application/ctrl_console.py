@@ -71,25 +71,36 @@ class ControllerConsole:
                     continue
                 except (CtrlError, ConfigurationError, ValueConstraintError) as error:
                     return command_failure(error)
+                completed = False
                 try:
-                    result = self._submit(line)
-                    if result.leave:
-                        return result.status
-                except CommandSyntaxError as error:
-                    print(str(error), file=sys.stderr)
-                except CommandUsageError:
-                    syntax_failure()
-                except SystemExit as error:
-                    if error.code != 0:
+                    try:
+                        result = self._submit(line)
+                        if result.leave:
+                            completed = True
+                            return result.status
+                    except CommandSyntaxError as error:
+                        print(str(error), file=sys.stderr)
+                    except CommandUsageError:
                         syntax_failure()
-                except (CtrlError, ProcessError, ConfigurationError, ValueConstraintError) as error:
-                    command_failure(error)
-                except KeyboardInterrupt:
-                    print('controller observation interrupted; use process status and wait; '
-                          'no command was replayed', file=sys.stderr)
+                    except SystemExit as error:
+                        if error.code != 0:
+                            syntax_failure()
+                    except (
+                        CtrlError, ProcessError, ConfigurationError, ValueConstraintError,
+                    ) as error:
+                        command_failure(error)
+                    except KeyboardInterrupt:
+                        print('controller observation interrupted; use process status and wait; '
+                              'no command was replayed', file=sys.stderr)
+                    completed = True
                 finally:
+                    primary = None if completed else sys.exception()
                     line = ''
-                    self.commands.reap()
+                    try:
+                        self.commands.reap()
+                    finally:
+                        if primary is not None:
+                            raise primary
         finally:
             self.commands.confirmation = None
 

@@ -66,6 +66,8 @@
 - Ordinary console command recall no longer counts as durable database history for
   first-use directory repair; recorded state, launches, bindings and missing stable
   controller entries retain their recovery restrictions.
+- Nested command, console and entrypoint reaping preserve the first owned failure,
+  including falsy exceptions, while cleanup-only polling failures remain visible.
 - Process control distinguishes capability, identity, reservation, spawn, wait,
   signal and terminal failures without inferring process exit from unavailable
   evidence. Foreground and pidfd cleanup preserve the first failure and report

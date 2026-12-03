@@ -43,13 +43,22 @@ def invoke_controller(argv: Sequence[str] | None, parsers: CommandParsers) -> in
             commands = ControllerCommands(files, parsers, SessionSelection(
                 outer.config,
             ))
+            completed = False
             try:
                 if command is not None:
-                    return commands.execute(command, words)
-                from relay_engine.application.ctrl_console import run_console
+                    result = commands.execute(command, words)
+                else:
+                    from relay_engine.application.ctrl_console import run_console
 
-                return run_console(commands)
+                    result = run_console(commands)
+                completed = True
+                return result
             finally:
-                commands.reap()
+                primary = None if completed else sys.exception()
+                try:
+                    commands.reap()
+                finally:
+                    if primary is not None:
+                        raise primary
     except ProcessError as error:
         return command_failure(error)
